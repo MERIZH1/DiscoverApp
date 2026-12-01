@@ -673,6 +673,9 @@ final class PlayerController: ObservableObject {
         guard laufSitzung != nil, let c = current else { return nil }
         return laufGruende[c.uri]
     }
+    /// Song, den Einfach hören als neu für dich dazugenommen hat. Der Server beginnt den Grund
+    /// dann immer mit „neu“ („neu, ähnlich wie …“, „neu, vom Album …“), sonst nie.
+    var laufNeu: Bool { laufGrund?.hasPrefix("neu") ?? false }
 
     /// Startet Einfach hören. Gibt eine Fehlermeldung zurück oder nil.
     func startLauf() async -> String? {

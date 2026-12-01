@@ -4519,6 +4519,7 @@ struct PlayerView: View {
                         } else if !p.isRadio && !p.source.isEmpty {
                             HStack(spacing: 8) {
                                 SourceBadge(source: p.source, cache: p.streamCache)
+                                if p.laufNeu { NeuPille() }
                                 if p.fassungMoeglich, let t = p.current {
                                     FassungKnopf(unsicher: !p.ytSicher) {
                                         Task {
@@ -5016,6 +5017,18 @@ struct FassungKnopf: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(unsicher ? "Unsichere Zuordnung, andere Fassung spielen" : "Falsche Fassung, andere spielen")
+    }
+}
+
+/// „Neu“ im Player: Einfach hören hat diesen Song als neu für dich dazugenommen (Grund steht oben).
+struct NeuPille: View {
+    var body: some View {
+        Text("NEU")
+            .font(.system(size: 11, weight: .heavy))
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Theme.accent.opacity(0.18)).clipShape(Capsule())
+            .accessibilityLabel("Neu für dich")
     }
 }
 

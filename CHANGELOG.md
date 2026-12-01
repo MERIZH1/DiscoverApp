@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.42 — Neu für dich
+- **Neu:** Spielt „Keine Ahnung, was du hören sollst?“ einen Song, den du noch nie gehört hast, steht im Player neben „YouTube“ ein grünes **NEU**. Oben steht wie bisher, warum er kommt („neu, ähnlich wie …“). Neue Songs kommen jetzt etwas öfter, etwa jeder vierte.
+
 ## v1.1.41 — Aufgeräumt
 - Die Karte „Dein Jahr“ zeigt unter der Hörzeit nur noch die Zahl der Songs.
 
