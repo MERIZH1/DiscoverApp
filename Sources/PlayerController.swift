@@ -706,6 +706,8 @@ final class PlayerController: ObservableObject {
             autoplayRetryAt = Date().addingTimeInterval(30)
             return
         }
+        // Leere Antwort: nicht sofort neu fragen (03.12.2026 fragte das Programm ~20-mal je Sekunde)
+        if (a.tracks ?? []).isEmpty { autoplayRetryAt = Date().addingTimeInterval(120) }
         laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: false)
         if let b = a.behalten, let t = queue.first(where: { b.contains($0.uri) }), !LikeStore.shared.isLiked(t) {
             laufBehalten = t
