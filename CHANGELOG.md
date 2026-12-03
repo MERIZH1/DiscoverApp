@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.44 — „Behalten?“ sofort
+- Hörst du einen neuen Song aus „Keine Ahnung, was du hören sollst?“ bis zum Ende, fragt die App jetzt direkt danach, ob du ihn behalten willst, statt einige Songs später.
+
 ## v1.1.43 — Einfach hören läuft weiter
 - Behoben: Nach sehr langem Hören konnte „Keine Ahnung, was du hören sollst?“ keine Songs mehr finden und blieb stehen. Der Server sucht dann weiter, die App fragt nicht mehr ohne Pause nach.
 
