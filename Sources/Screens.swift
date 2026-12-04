@@ -1119,8 +1119,11 @@ struct HomeView: View {
     @State private var showAccount = false
     @Namespace private var zoom
     @State private var laufFrei = false
+    @State private var entFrei = false
     @State private var laufBusy = false
+    @State private var entBusy = false
     @State private var laufFehler: String?
+    @State private var laufFehlerTitel = PlayerController.laufName
     @State private var rueckblick: Rueckblick?
     @State private var zeigeRueckblick = false
     @ObservedObject private var special = SpecialTheme.shared
@@ -1169,10 +1172,25 @@ struct HomeView: View {
                             guard !laufBusy else { return }
                             laufBusy = true
                             Task {
-                                laufFehler = await app.player.startLauf()
+                                let f = await app.player.startLauf()
+                                laufFehlerTitel = PlayerController.laufName
+                                laufFehler = f
                                 laufBusy = false
                             }
                         }.padding(.horizontal)
+                        // Nur Neues: darunter, mit dem grünen N aus dem Player (Server-Wiki `einfach-hoeren` Abschnitt 9)
+                        if entFrei {
+                            NurNeuesKnopf(busy: entBusy) {
+                                guard !entBusy else { return }
+                                entBusy = true
+                                Task {
+                                    let f = await app.player.startLauf(modus: "entdecker")
+                                    laufFehlerTitel = PlayerController.entName
+                                    laufFehler = f
+                                    entBusy = false
+                                }
+                            }.padding(.horizontal)
+                        }
                     }
 
                     // Sonderkarte (nur wenn das Sonderdesign eine mitbringt)
@@ -1269,14 +1287,18 @@ struct HomeView: View {
                 })
             }
         }
-        .alert(PlayerController.laufName, isPresented: Binding(get: { laufFehler != nil }, set: { if !$0 { laufFehler = nil } })) {
+        .alert(laufFehlerTitel, isPresented: Binding(get: { laufFehler != nil }, set: { if !$0 { laufFehler = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(laufFehler ?? "") }
         .task { await loadHome() }
         .refreshable { await loadHome() }
     }
     private func loadHome() async {
-        Task { @MainActor in laufFrei = (await app.api.laufStatus())?.frei ?? false }
+        Task { @MainActor in
+            let st = await app.api.laufStatus()
+            laufFrei = st?.frei ?? false
+            entFrei = laufFrei && (st?.entdecker ?? false)
+        }
         Task { @MainActor in
             if let rb = await app.api.rueckblick() { rueckblick = rb }
         }
@@ -1353,6 +1375,53 @@ struct LaufKnopf: View {
         }
         .buttonStyle(.pressable)
         .accessibilityIdentifier("home.lauf")
+    }
+}
+
+/// „Nur Neues“: anderes Aussehen als Einfach hören, damit das Neue gleich rüberkommt — das grüne N aus dem
+/// Player als Zeichen, mit Funke, Verlauf ins Türkis.
+struct NurNeuesKnopf: View {
+    let busy: Bool
+    let action: () -> Void
+    private let tuerkis = Color(red: 0.25, green: 0.88, blue: 0.82)
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                ZStack(alignment: .topTrailing) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color(red: 0.114, green: 0.725, blue: 0.329)).frame(width: 52, height: 52)
+                            .shadow(color: Color(red: 0.114, green: 0.725, blue: 0.329).opacity(0.35), radius: 12, y: 6)
+                        if busy {
+                            ProgressView().tint(.black)
+                        } else {
+                            Text("N").font(.system(size: 30, weight: .black))
+                                .foregroundStyle(Color(red: 0.016, green: 0.075, blue: 0.039))
+                        }
+                    }
+                    Image(systemName: "sparkle").font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color(red: 0.73, green: 1.0, blue: 0.94))
+                        .shadow(color: tuerkis.opacity(0.9), radius: 4)
+                        .offset(x: 7, y: -7)
+                }
+                Text("Nur Neues").font(.system(size: 18, weight: .heavy))
+                    .foregroundStyle(Theme.text).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 16).padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                ZStack {
+                    Color.white.opacity(0.05)
+                    RadialGradient(colors: [tuerkis.opacity(0.30), .clear], center: .topTrailing, startRadius: 0, endRadius: 260)
+                    RadialGradient(colors: [Theme.accent.opacity(0.30), .clear], center: .bottomLeading, startRadius: 0, endRadius: 220)
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(tuerkis.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.pressable)
+        .accessibilityIdentifier("home.nurneues")
     }
 }
 
@@ -4431,7 +4500,7 @@ struct PlayerView: View {
                     Spacer()
                     VStack(spacing: 2) {
                         // Einfach hören: Modus und der Grund, warum dieser Song kommt
-                        Text(p.laufSitzung != nil ? "EINFACH HÖREN" : "WIEDERGABE").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.sub).tracking(1)
+                        Text(p.laufSitzung != nil ? p.laufAnzeigeName.uppercased() : "WIEDERGABE").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.sub).tracking(1)
                         Text(p.laufGrund ?? p.displayTitle).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     }
                     Spacer()
@@ -4474,10 +4543,12 @@ struct PlayerView: View {
                         }
                         Menu {
                             if p.laufSitzung != nil, let t = p.current, t.uri.hasPrefix("spotify:track:") {
-                                Section(PlayerController.laufName) {
+                                Section(p.laufAnzeigeName) {
                                     Button { Task { await p.laufFeedback("mehr") } } label: { Label("Mehr davon", systemImage: "plus.circle") }
                                     Button { Task { await p.laufFeedback("weniger") } } label: { Label("Weniger davon", systemImage: "minus.circle") }
-                                    Button { Task { await p.laufFeedback("nie_zeit") } } label: { Label("Nie um diese Zeit", systemImage: "clock.badge.xmark") }
+                                    if !p.laufIstEntdecker {
+                                        Button { Task { await p.laufFeedback("nie_zeit") } } label: { Label("Nie um diese Zeit", systemImage: "clock.badge.xmark") }
+                                    }
                                 }
                             }
                             if let t = p.current {

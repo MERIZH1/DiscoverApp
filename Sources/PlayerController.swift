@@ -8,7 +8,7 @@ enum RepeatMode { case off, all, one }
 
 /// Gesamter Player-Zustand fuer Session-Persistenz (ganze Queue + Position).
 struct PlayerSnapshot: Codable { let tracks: [Track]; let index: Int; let original: [Track]?; var autoplaySeed: String? = nil
-    var laufSitzung: String? = nil; var laufGruende: [String: String]? = nil }
+    var laufSitzung: String? = nil; var laufGruende: [String: String]? = nil; var laufModus: String? = nil }
 
 /// Hochfrequente Wiedergabe-Position. Bewusst SEPARAT vom PlayerController,
 /// damit die Sekunden-Ticks NICHT alle Views (Listen, offene Menues) neu
@@ -637,6 +637,7 @@ final class PlayerController: ObservableObject {
     private func stopAutoplay() {
         laufSitzung = nil
         laufGruende = [:]
+        laufModus = nil
         autoplaySeed = nil
         autoplayFallback = []
         autoplayRetryAt = .distantPast
@@ -684,7 +685,12 @@ final class PlayerController: ObservableObject {
     // Nachschub läuft über denselben Weg wie Suche+Shuffle (startAutoplayFill).
     private static let laufRefillAt = 2
     static let laufName = "Einfach hören"
+    static let entName = "Nur Neues"
     @Published private(set) var laufSitzung: String?
+    /// nil = Einfach hören, "entdecker" = Nur Neues (eigene Endpunkte /api/entdecker/…, Kontext „entdecker“)
+    @Published private(set) var laufModus: String?
+    var laufAnzeigeName: String { laufModus == "entdecker" ? Self.entName : Self.laufName }
+    var laufIstEntdecker: Bool { laufSitzung != nil && laufModus == "entdecker" }
     @Published private(set) var laufGruende: [String: String] = [:]
     /// Neuer Song im Lauf zu Ende gehört: „Behalten?“ anbieten
     @Published var laufBehalten: Track?
@@ -704,16 +710,20 @@ final class PlayerController: ObservableObject {
     /// dann immer mit „neu“ („neu, ähnlich wie …“, „neu, vom Album …“), sonst nie.
     var laufNeu: Bool { laufGrund?.hasPrefix("neu") ?? false }
 
-    /// Startet Einfach hören. Gibt eine Fehlermeldung zurück oder nil.
-    func startLauf() async -> String? {
-        let r = await api.lauf("start", [:])
+    /// Startet Einfach hören (modus nil) oder Nur Neues (modus "entdecker"). Gibt eine Fehlermeldung zurück oder nil.
+    func startLauf(modus: String? = nil) async -> String? {
+        let r = await api.lauf("start", [:], modus: modus)
         guard let a = r.antwort, a.ok, let s = a.sitzung, let tr = a.tracks, !tr.isEmpty else {
-            if r.status == 409 { return "Dein Geschmack wird gerade zum ersten Mal ausgewertet. Gleich nochmal versuchen." }
+            if r.status == 409 {
+                return modus == "entdecker" ? "Ich suche gerade neue Songs für dich. In ein paar Minuten nochmal versuchen."
+                                            : "Dein Geschmack wird gerade zum ersten Mal ausgewertet. Gleich nochmal versuchen."
+            }
             return r.antwort?.error ?? (r.status == 0 ? "Server nicht erreichbar" : "Gerade nichts gefunden")
         }
         stopAutoplay()
         isRadio = false; radioNowPlaying = ""
-        ctxName = Self.laufName; ctxURI = "lauf"
+        laufModus = modus
+        ctxName = laufAnzeigeName; ctxURI = modus ?? "lauf"
         original = tr
         manualQueue = []
         queue = tr          // Reihenfolge plant der Server, Shuffle ändert daran nichts
@@ -726,7 +736,7 @@ final class PlayerController: ObservableObject {
     private func fillLauf() async {
         guard let s = laufSitzung else { return }
         let gen = autoplayGen
-        let r = await api.lauf("next", ["sitzung": s])
+        let r = await api.lauf("next", ["sitzung": s], modus: laufModus)
         guard gen == autoplayGen else { return }
         autoplayTask = nil
         guard let a = r.antwort, a.ok else {
@@ -761,7 +771,7 @@ final class PlayerController: ObservableObject {
     func laufFeedback(_ aktion: String) async {
         guard let s = laufSitzung, let c = current, c.uri.hasPrefix("spotify:track:") else { return }
         let gen = autoplayGen
-        let r = await api.lauf("feedback", ["sitzung": s, "uri": c.uri, "aktion": aktion, "aktuell": c.uri])
+        let r = await api.lauf("feedback", ["sitzung": s, "uri": c.uri, "aktion": aktion, "aktuell": c.uri], modus: laufModus)
         guard gen == autoplayGen, let a = r.antwort, a.ok else { return }
         if a.ersetzen == true { laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: true) }
         if aktion != "mehr", current?.uri == c.uri { next() }
@@ -828,7 +838,8 @@ final class PlayerController: ObservableObject {
         autoplaySeed = snap.autoplaySeed
         laufSitzung = snap.laufSitzung
         laufGruende = snap.laufGruende ?? [:]
-        if laufSitzung != nil { ctxName = Self.laufName; ctxURI = "lauf" }
+        laufModus = snap.laufSitzung == nil ? nil : snap.laufModus
+        if laufSitzung != nil { ctxName = laufAnzeigeName; ctxURI = laufModus ?? "lauf" }
         let t = queue[index]
         currentTime = 0; duration = t.durationSec; source = ""; isPlaying = false
         primedNotLoaded = true
@@ -842,7 +853,8 @@ final class PlayerController: ObservableObject {
         pause()
         guard !isRadio, !queue.isEmpty else { return }
         let snap = PlayerSnapshot(tracks: queue, index: index, original: original, autoplaySeed: autoplaySeed,
-                                  laufSitzung: laufSitzung, laufGruende: laufSitzung == nil ? nil : laufGruende)
+                                  laufSitzung: laufSitzung, laufGruende: laufSitzung == nil ? nil : laufGruende,
+                                  laufModus: laufSitzung == nil ? nil : laufModus)
         if let d = try? JSONEncoder().encode(snap) {
             UserDefaults.standard.set(d, forKey: "playerSnap_\(profileScope)")
         }
@@ -852,7 +864,8 @@ final class PlayerController: ObservableObject {
         guard !isRadio, !queue.isEmpty else { return }
         // Grosse Warteschlangen zu kodieren kostet Zeit: nicht beim Knopfdruck im Main-Thread
         let snap = PlayerSnapshot(tracks: queue, index: index, original: original, autoplaySeed: autoplaySeed,
-                                  laufSitzung: laufSitzung, laufGruende: laufSitzung == nil ? nil : laufGruende)
+                                  laufSitzung: laufSitzung, laufGruende: laufSitzung == nil ? nil : laufGruende,
+                                  laufModus: laufSitzung == nil ? nil : laufModus)
         let key = "playerSnap_\(profileScope)"
         Self.snapshotQueue.async {
             if let d = try? JSONEncoder().encode(snap) { UserDefaults.standard.set(d, forKey: key) }

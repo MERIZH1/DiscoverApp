@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.48 — Nur Neues
+- Neuer Knopf **„Nur Neues“** auf der Startseite unter „Keine Ahnung, was du hören sollst?“: spielt nur Songs, die du noch nie gehört hast, passend zu dem, was du sonst hörst. Lernt mit jedem Song, welche Richtungen dir gefallen.
+
 ## v1.1.47 — N auch unten
 - Das grüne **N** für neue Songs steht jetzt auch in der Player-Leiste unten vor dem Titel, nicht nur im großen Player.
 
