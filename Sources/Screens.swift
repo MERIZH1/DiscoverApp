@@ -4253,8 +4253,11 @@ struct NowPlayingBar: View {
                 Artwork(url: showRemote ? remote?.track?.image : player.displayImage, size: 44, corner: 9)
                     .zoomQuelle("player")
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(showRemote ? (remote?.track?.name ?? "") : player.displayTitle)
-                        .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if !showRemote && player.laufNeu { NeuZeichen(groesse: 15) }
+                        Text(showRemote ? (remote?.track?.name ?? "") : player.displayTitle)
+                            .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                    }
                     HStack(spacing: 5) {
                         if showRemote {
                             Image(systemName: "wifi").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent)
@@ -5025,13 +5028,14 @@ struct FassungKnopf: View {
 /// Grünes „N“ vor dem Titel im Player (wie Spotifys „E“ für explizit): Einfach hören hat diesen Song als
 /// neu für dich dazugenommen. Gleiche Farben wie `.neu-n` am PC.
 struct NeuZeichen: View {
+    var groesse: CGFloat = 20          // 20 im großen Player, 15 in der Leiste unten (wie am PC)
     var body: some View {
         Text("N")
-            .font(.system(size: 13, weight: .heavy))
+            .font(.system(size: groesse * 0.65, weight: .heavy))
             .foregroundStyle(Color(red: 0.016, green: 0.075, blue: 0.039))
-            .frame(width: 20, height: 20)
+            .frame(width: groesse, height: groesse)
             .background(Color(red: 0.114, green: 0.725, blue: 0.329))
-            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: groesse / 4, style: .continuous))
             .accessibilityLabel("Neu für dich")
     }
 }

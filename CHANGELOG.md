@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.47 — N auch unten
+- Das grüne **N** für neue Songs steht jetzt auch in der Player-Leiste unten vor dem Titel, nicht nur im großen Player.
+
 ## v1.1.46 — Neue Songs genauer
 - Bei neuen Songs aus „Keine Ahnung, was du hören sollst?“ merkt sich die App jetzt genau, wie du sie hörst: wo du vorspulst, pausierst und weiterschaltest. Ausgewertet wird das später. Zweimal hintereinander übersprungene neue Songs pausieren das Neue nicht mehr.
 
