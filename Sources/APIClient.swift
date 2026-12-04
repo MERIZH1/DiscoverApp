@@ -881,10 +881,10 @@ final class APIClient: ObservableObject {
     /// entschied nur anhand des Web-Players.
     func postPlayStats(videoId: String, track: Track, listened: Int, duration: Int,
                        completed: Bool, contextName: String = "", contextURI: String = "",
-                       source: String = "", partial: Bool = false) async {
+                       source: String = "", partial: Bool = false, spur: [String: Any]? = nil) async {
         guard !videoId.isEmpty, listened > 2 else { return }
         // Kennung: videoId, "navi-<id>" (Navidrome) oder "-" (unbekannt, der Server schlaegt nach)
-        _ = try? await data("/api/yt/stats/\(videoId)", method: "POST", json: [
+        var body: [String: Any] = [
             "listened_sec": listened, "duration_sec": duration,
             "completed": completed, "partial": partial,
             "artist": track.artist, "title": track.name,
@@ -894,7 +894,9 @@ final class APIClient: ObservableObject {
             "source": source,
             "client": "ios",
             "device_id": UserDefaults.standard.string(forKey: "syncDeviceID") ?? "",
-        ])
+        ]
+        if let spur { body["spur"] = spur }   // genaue Spur neuer Songs (Start, Spulen, Pausen, Ende)
+        _ = try? await data("/api/yt/stats/\(videoId)", method: "POST", json: body)
     }
 
     /// Abonnierte Playlists (fuer "Abo"-Markierung in der Bibliothek).

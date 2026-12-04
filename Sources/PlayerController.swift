@@ -444,6 +444,24 @@ final class PlayerController: ObservableObject {
     private var statTrack: Track?
     private var statSent = false
     private var statCtxName = "", statCtxURI = "", statSource = ""   // Stand beim Start des Songs
+    /// Genaue Spur bei neuen Songs aus Einfach hören (04.12.2026, wie im Web): Start, Spulen (von, bis),
+    /// Pause, weiter, Ende; dazu die echte Hörzeit ohne Gespultes. Ausgewertet wird später auf dem Server.
+    private struct SpurRec { var start = Date(); var ev: [[Any]] = [["s", 0.0, 0.0]]; var gehoert = 0.0; var pos = 0.0 }
+    private var statSpur: SpurRec?
+    private static func r1(_ x: Double) -> Double { x.isFinite ? (max(0, x) * 10).rounded() / 10 : 0 }
+    private func spurEv(_ ev: [Any]) {
+        guard var sp = statSpur, !statSent, sp.ev.count < 99 else { return }
+        sp.ev.append(ev); statSpur = sp
+    }
+    private var spurRel: Double { Self.r1(Date().timeIntervalSince(statSpur?.start ?? Date())) }
+    private var spurLetzte: String { (statSpur?.ev.last?.first as? String) ?? "" }
+    private func spurTick() {
+        guard var sp = statSpur, !statSent else { return }
+        let d = currentTime - sp.pos
+        if isPlaying, liveSeeks == 0, d > 0, d < 2.5 { sp.gehoert += d }
+        sp.pos = currentTime
+        statSpur = sp
+    }
     /// Kennung fuer vorgepufferte Songs: videoId, "navi-<id>" oder "-" (Server schlaegt nach)
     private var prebufKeyFor: [String: String] = [:]
 
@@ -455,6 +473,7 @@ final class PlayerController: ObservableObject {
         statTrack = track
         statSent = false
         statCtxName = ctxName; statCtxURI = ctxURI; statSource = source
+        statSpur = laufSitzung != nil && (laufGruende[track.uri]?.hasPrefix("neu") ?? false) ? SpurRec() : nil
     }
     private static func statKey(videoId: String?, navidromeId: String?) -> String {
         if let v = videoId, !v.isEmpty { return v }
@@ -779,6 +798,7 @@ final class PlayerController: ObservableObject {
     }
     func resume() {
         if primedNotLoaded && !isRadio { loadCurrent(autoplay: true); return }
+        if spurLetzte == "p" { spurEv(["w", spurRel, Self.r1(currentTime)]) }
         wantPlay = true
         startOutput()
         isPlaying = true; updateRate()
@@ -788,7 +808,10 @@ final class PlayerController: ObservableObject {
     private func startOutput() {
         if isRadio { player.play() } else { player.playImmediately(atRate: Float(playbackRate)) }
     }
-    func pause() { wantPlay = false; player.pause(); isPlaying = false; updateBuffering(); updateRate() }
+    func pause() {
+        if statSpur != nil, spurLetzte != "p" { spurEv(["p", spurRel, Self.r1(currentTime)]) }
+        wantPlay = false; player.pause(); isPlaying = false; updateBuffering(); updateRate()
+    }
 
     /// Gesamten Player wiederherstellen (ganze Queue, Mini-Player sofort da).
     func restoreLast() {
@@ -1258,13 +1281,19 @@ final class PlayerController: ObservableObject {
         guard listened > 2 else { return }
         let dur = Int(duration.isFinite && duration > 0 ? duration : metaDur)
         let done = completed || (dur > 0 && listened >= dur - 3)
+        var spur: [String: Any]?
+        if !partial, var sp = statSpur {
+            sp.ev.append(["e", spurRel, Self.r1(currentTime), done ? "ende" : "abbruch"])
+            spur = ["start": Int(sp.start.timeIntervalSince1970 * 1000), "ev": sp.ev, "gehoert": Self.r1(sp.gehoert)]
+            statSpur = nil
+        }
         if !partial { statSent = true }
         if !partial && done { laufBehaltenAnbieten(t) }
         let vid = statVid, cn = statCtxName, cu = statCtxURI, src = statSource
         Task { await api.postPlayStats(videoId: vid, track: t, listened: listened,
                                        duration: dur, completed: done,
                                        contextName: cn, contextURI: cu, source: src,
-                                       partial: partial) }
+                                       partial: partial, spur: spur) }
     }
 
     private var lastAutoAdvance = Date.distantPast   // Doppel-Advance-Schutz (EOF + Stall-Fallback)
@@ -1385,6 +1414,10 @@ final class PlayerController: ObservableObject {
     func seek(_ t: Double) {
         var target = max(0, t)
         if duration > 0 { target = min(target, duration) }
+        if statSpur != nil, abs(target - currentTime) >= 1 {
+            spurEv(["v", spurRel, Self.r1(currentTime), Self.r1(target)])
+            statSpur?.pos = target
+        }
         seekFile(target + liveOffset)
     }
     /// Position in der Audiodatei (bei einem einzelnen Konzert-Song != Anzeige).
@@ -1786,6 +1819,7 @@ final class PlayerController: ObservableObject {
                     self.checkLiveWindow(c)
                 }
                 self.savePodcastProgress()
+                self.spurTick()
                 self.syncDuration()
                 self.applyFade()
                 self.checkSleep()
