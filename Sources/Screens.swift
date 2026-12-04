@@ -4502,13 +4502,16 @@ struct PlayerView: View {
                     .animation(Motion.spring, value: p.isPlaying)
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(p.displayTitle)
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .contentTransition(.opacity)
-                            .animation(.easeInOut(duration: 0.25), value: p.displayTitle)
-                            .shadow(color: .black.opacity(0.85), radius: 5, y: 1)
+                        HStack(spacing: 8) {
+                            if p.laufNeu { NeuZeichen().transition(.opacity) }
+                            Text(p.displayTitle)
+                                .font(.title2.bold())
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .contentTransition(.opacity)
+                                .shadow(color: .black.opacity(0.85), radius: 5, y: 1)
+                        }
+                        .animation(.easeInOut(duration: 0.25), value: p.displayTitle)
                         Text(p.displayArtist)
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.92))
@@ -4519,7 +4522,6 @@ struct PlayerView: View {
                         } else if !p.isRadio && !p.source.isEmpty {
                             HStack(spacing: 8) {
                                 SourceBadge(source: p.source, cache: p.streamCache)
-                                if p.laufNeu { NeuPille() }
                                 if p.fassungMoeglich, let t = p.current {
                                     FassungKnopf(unsicher: !p.ytSicher) {
                                         Task {
@@ -5020,14 +5022,16 @@ struct FassungKnopf: View {
     }
 }
 
-/// „Neu“ im Player: Einfach hören hat diesen Song als neu für dich dazugenommen (Grund steht oben).
-struct NeuPille: View {
+/// Grünes „N“ vor dem Titel im Player (wie Spotifys „E“ für explizit): Einfach hören hat diesen Song als
+/// neu für dich dazugenommen. Gleiche Farben wie `.neu-n` am PC.
+struct NeuZeichen: View {
     var body: some View {
-        Text("NEU")
-            .font(.system(size: 11, weight: .heavy))
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Theme.accent.opacity(0.18)).clipShape(Capsule())
+        Text("N")
+            .font(.system(size: 13, weight: .heavy))
+            .foregroundStyle(Color(red: 0.016, green: 0.075, blue: 0.039))
+            .frame(width: 20, height: 20)
+            .background(Color(red: 0.114, green: 0.725, blue: 0.329))
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .accessibilityLabel("Neu für dich")
     }
 }

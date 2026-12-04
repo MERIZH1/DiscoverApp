@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.45 — Grünes N
+- Neue Songs aus „Keine Ahnung, was du hören sollst?“ haben im Player jetzt ein grünes **N** direkt vor dem Titel (wie das „E“ bei expliziten Songs), statt „NEU“ neben YouTube.
+
 ## v1.1.44 — „Behalten?“ sofort
 - Hörst du einen neuen Song aus „Keine Ahnung, was du hören sollst?“ bis zum Ende, fragt die App jetzt direkt danach, ob du ihn behalten willst, statt einige Songs später.
 
