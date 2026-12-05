@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.49 — Neue Karten auf der Startseite
+- „Keine Ahnung, was du hören sollst?“ und „Nur Neues“ sind jetzt Karten in der Farbe ihrer Cover, mit drei aufgefächerten Covern und einem Griff rechts, dessen Play-Zeichen pulsiert. Spielt der Modus gerade, tanzen dort die Balken aus dem Logo.
+
 ## v1.1.48 — Nur Neues
 - Neuer Knopf **„Nur Neues“** auf der Startseite unter „Keine Ahnung, was du hören sollst?“: spielt nur Songs, die du noch nie gehört hast, passend zu dem, was du sonst hörst. Lernt mit jedem Song, welche Richtungen dir gefallen.
 

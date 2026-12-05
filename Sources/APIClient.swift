@@ -928,7 +928,11 @@ final class APIClient: ObservableObject {
 
     /// Suche + Shuffle: naechste Songs aus Spotifys Station. nil bei Fehler.
     // MARK: Einfach hören (Knopf „Keine Ahnung, was du hören sollst?“, Server-Wiki `einfach-hoeren`)
-    struct LaufStatus: Decodable { let ok: Bool; let frei: Bool?; let name: String?; let entdecker: Bool? }
+    struct LaufStatus: Decodable {
+        let ok: Bool; let frei: Bool?; let name: String?; let entdecker: Bool?
+        // Karten auf der Startseite: Cover (vorderstes zuerst) und Kartenfarbe als „#rrggbb“
+        let covers: [String]?; let entdecker_covers: [String]?; let farbe: String?; let entdecker_farbe: String?
+    }
     struct LaufAntwort: Decodable {
         let ok: Bool; let sitzung: String?; let tracks: [Track]?; let error: String?
         let behalten: [String]?; let ersetzen: Bool?

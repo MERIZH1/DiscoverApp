@@ -1122,6 +1122,11 @@ struct HomeView: View {
     @State private var entFrei = false
     @State private var laufBusy = false
     @State private var entBusy = false
+    @State private var laufCover: [String] = []
+    @State private var entCover: [String] = []
+    @State private var laufFarbe: Color?
+    @State private var entFarbe: Color?
+    @State private var laufLaeuft: String?          // "lauf" | "entdecker" | nil: welche Karte gerade spielt
     @State private var laufFehler: String?
     @State private var laufFehlerTitel = PlayerController.laufName
     @State private var rueckblick: Rueckblick?
@@ -1168,7 +1173,8 @@ struct HomeView: View {
 
                     // Einfach hören: groß und ganz oben (Server-Wiki `einfach-hoeren`)
                     if laufFrei {
-                        LaufKnopf(busy: laufBusy) {
+                        LaufKarte(titel: "Keine Ahnung, was du hören sollst?", ent: false, covers: laufCover, farbe: laufFarbe,
+                                  busy: laufBusy, laeuft: laufLaeuft == "lauf") {
                             guard !laufBusy else { return }
                             laufBusy = true
                             Task {
@@ -1178,9 +1184,10 @@ struct HomeView: View {
                                 laufBusy = false
                             }
                         }.padding(.horizontal)
-                        // Nur Neues: darunter, mit dem grünen N aus dem Player (Server-Wiki `einfach-hoeren` Abschnitt 9)
+                        // Nur Neues: darunter, grün getönt mit Funken (Server-Wiki `einfach-hoeren` Abschnitt 9)
                         if entFrei {
-                            NurNeuesKnopf(busy: entBusy) {
+                            LaufKarte(titel: "Nur Neues", ent: true, covers: entCover, farbe: entFarbe,
+                                      busy: entBusy, laeuft: laufLaeuft == "entdecker") {
                                 guard !entBusy else { return }
                                 entBusy = true
                                 Task {
@@ -1292,12 +1299,22 @@ struct HomeView: View {
         } message: { Text(laufFehler ?? "") }
         .task { await loadHome() }
         .refreshable { await loadHome() }
+        // Nur diese drei Werte beobachten (nicht den ganzen Player, der sonst jede halbe Sekunde neu zeichnet)
+        .onReceive(app.player.$isPlaying.combineLatest(app.player.$laufSitzung, app.player.$laufModus)
+            .map { spielt, sitzung, modus -> String? in
+                guard spielt, sitzung != nil else { return nil }
+                return modus == "entdecker" ? "entdecker" : "lauf"
+            }.removeDuplicates()) { laufLaeuft = $0 }
     }
     private func loadHome() async {
         Task { @MainActor in
             let st = await app.api.laufStatus()
             laufFrei = st?.frei ?? false
             entFrei = laufFrei && (st?.entdecker ?? false)
+            laufCover = st?.covers ?? []
+            entCover = st?.entdecker_covers ?? []
+            laufFarbe = st?.farbe.flatMap { Color(hexString: $0) }
+            entFarbe = st?.entdecker_farbe.flatMap { Color(hexString: $0) }
         }
         Task { @MainActor in
             if let rb = await app.api.rueckblick() { rueckblick = rb }
@@ -1344,84 +1361,175 @@ struct HomeView: View {
     }
 }
 
-/// Der große Knopf „Keine Ahnung, was du hören sollst?“ oben auf der Startseite.
-struct LaufKnopf: View {
+/// Karten „Keine Ahnung, was du hören sollst?“ und „Nur Neues“ oben auf der Startseite, wie im Web
+/// (05.12.2026, Max wählte Entwurf „M“): Farbe aus dem vordersten Cover (rechnet der Server), drei Cover
+/// gefächert, Griff am rechten Rand mit gefülltem Dreieck, das pulsiert. Spielt der Modus gerade, tanzen
+/// dort die Balken aus dem Logo. „Nur Neues“ ist grün getönt und hat Funken.
+struct LaufKarte: View {
+    let titel: String
+    let ent: Bool
+    let covers: [String]
+    let farbe: Color?
     let busy: Bool
+    let laeuft: Bool
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var wenigBewegung
+    private let gruen = Color(hex6: 0x1ED760)
+    private var c: Color { farbe ?? Color(hex6: ent ? 0x1F5A4D : 0x3B3B3B) }
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 16) {
-                ZStack {
-                    Circle().fill(Theme.accent).frame(width: 52, height: 52)
-                        .shadow(color: Theme.accent.opacity(0.35), radius: 12, y: 6)
-                    if busy {
-                        ProgressView().tint(.black)
-                    } else {
-                        Image(systemName: "play.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(.black).offset(x: 2)
-                    }
-                }
-                Text("Keine Ahnung, was du hören sollst?").font(.system(size: 18, weight: .heavy))
-                    .foregroundStyle(Theme.text).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                faecher
+                Text(titel).font(.system(size: 18, weight: .bold)).tracking(-0.3)
+                    .foregroundStyle(.white).multilineTextAlignment(.leading).lineLimit(3).minimumScaleFactor(0.85)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
+                    .padding(.leading, covers.isEmpty ? 4 : 10).padding(.trailing, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                griff
             }
-            .padding(.vertical, 16).padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: [Theme.accent.opacity(0.28), Theme.accent.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .overlay(Color.white.opacity(0.05))
+            .padding(.leading, 14)
+            .frame(height: 112)
+            .background(hintergrund)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(laeuft ? AnyShapeStyle((ent ? gruen : .white).opacity(0.45))
+                                         : AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)],
+                                                                        startPoint: .top, endPoint: .bottom)), lineWidth: 1)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
         }
         .buttonStyle(.pressable)
-        .accessibilityIdentifier("home.lauf")
+        .accessibilityLabel(titel)
+        .accessibilityIdentifier(ent ? "home.nurneues" : "home.lauf")
+    }
+
+    private var hintergrund: some View {
+        ZStack {
+            Color(hex6: 0x1B1B1B)
+            LinearGradient(stops: [.init(color: c, location: 0), .init(color: c.opacity(0.5), location: 0.42),
+                                   .init(color: c.opacity(0), location: 0.88)],
+                           startPoint: UnitPoint(x: 0, y: 0.3), endPoint: UnitPoint(x: 1, y: 0.7))
+            RadialGradient(colors: [.white.opacity(0.10), .clear], center: UnitPoint(x: 0.05, y: -0.2), startRadius: 0, endRadius: 170)
+            Korn().opacity(0.07).blendMode(.overlay).allowsHitTesting(false)
+        }
+    }
+
+    /// Drei Cover gefächert, das vorderste (erstes im Feld) liegt oben und bestimmt die Farbe.
+    @ViewBuilder private var faecher: some View {
+        if !covers.isEmpty {
+            let lage: [(x: CGFloat, dreh: Double, dunkel: Double)] = [(0, -12, 0), (18, -1, 0.14), (42, 13, 0.28)]
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(Array(covers.prefix(3).enumerated()).reversed()), id: \.offset) { i, u in
+                    Artwork(url: u, size: 74, corner: 5)
+                        .overlay(Color.black.opacity(lage[i].dunkel).clipShape(RoundedRectangle(cornerRadius: 5)))
+                        .overlay(LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .topLeading, endPoint: UnitPoint(x: 0.5, y: 0.45))
+                            .clipShape(RoundedRectangle(cornerRadius: 5)))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.10), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.45 + 0.05 * Double(2 - i)), radius: 8 + 3 * CGFloat(2 - i), y: 5 + 2 * CGFloat(2 - i))
+                        .rotationEffect(.degrees(lage[i].dreh))
+                        .offset(x: lage[i].x, y: 8)
+                }
+            }
+            .frame(width: 116, height: 90, alignment: .topLeading)
+        }
+    }
+
+    /// Griff am rechten Rand: die ganze Seite ist der Knopf.
+    private var griff: some View {
+        ZStack {
+            LinearGradient(colors: ent ? [gruen.opacity(0.34), gruen.opacity(0.16)] : [.white.opacity(0.16), .white.opacity(0.07)],
+                           startPoint: .top, endPoint: .bottom)
+            HStack {
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: (ent ? gruen : .white).opacity(ent ? 0.6 : 0.24), location: 0.3),
+                                       .init(color: (ent ? gruen : .white).opacity(ent ? 0.6 : 0.24), location: 0.7), .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(width: 1).padding(.vertical, 12)
+                Spacer(minLength: 0)
+            }
+            if ent {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "sparkle").font(.system(size: 13, weight: .bold))
+                    Image(systemName: "sparkle").font(.system(size: 7, weight: .bold)).offset(x: -16, y: 13).opacity(0.7)
+                    Circle().frame(width: 2.5, height: 2.5).offset(x: -2, y: 22).opacity(0.6)
+                }
+                .foregroundStyle(gruen).shadow(color: gruen.opacity(0.6), radius: 3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 8).padding(.trailing, 8)
+            }
+            if busy {
+                ProgressView().tint(ent ? gruen : .white)
+            } else if laeuft {
+                LaufBalken(gruen: ent ? gruen : nil, bewegt: !wenigBewegung)
+            } else {
+                Pochen(an: !wenigBewegung) {
+                    Image(systemName: "play.fill").font(.system(size: 24))
+                        .foregroundStyle(ent ? gruen : .white)
+                        .shadow(color: (ent ? gruen : .white).opacity(ent ? 0.55 : 0.35), radius: 6)
+                        .offset(x: 2)
+                }
+            }
+        }
+        .frame(width: 72)
     }
 }
 
-/// „Nur Neues“: anderes Aussehen als Einfach hören, damit das Neue gleich rüberkommt — das grüne N aus dem
-/// Player als Zeichen, mit Funke, Verlauf ins Türkis.
-struct NurNeuesKnopf: View {
-    let busy: Bool
-    let action: () -> Void
-    private let tuerkis = Color(red: 0.25, green: 0.88, blue: 0.82)
+/// Pulsiert wie ein Herzschlag: zweimal kurz, dann Pause (1,25 s je Runde, wie im Web).
+private struct Pochen<Inhalt: View>: View {
+    let an: Bool
+    @ViewBuilder let inhalt: () -> Inhalt
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 16) {
-                ZStack(alignment: .topTrailing) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color(red: 0.114, green: 0.725, blue: 0.329)).frame(width: 52, height: 52)
-                            .shadow(color: Color(red: 0.114, green: 0.725, blue: 0.329).opacity(0.35), radius: 12, y: 6)
-                        if busy {
-                            ProgressView().tint(.black)
-                        } else {
-                            Text("N").font(.system(size: 30, weight: .black))
-                                .foregroundStyle(Color(red: 0.016, green: 0.075, blue: 0.039))
-                        }
-                    }
-                    Image(systemName: "sparkle").font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color(red: 0.73, green: 1.0, blue: 0.94))
-                        .shadow(color: tuerkis.opacity(0.9), radius: 4)
-                        .offset(x: 7, y: -7)
+        if an {
+            inhalt().keyframeAnimator(initialValue: 1.0, repeating: true) { v, s in
+                v.scaleEffect(s)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(1.24, duration: 0.125)
+                    CubicKeyframe(0.98, duration: 0.125)
+                    CubicKeyframe(1.15, duration: 0.125)
+                    CubicKeyframe(1.0, duration: 0.2)
+                    LinearKeyframe(1.0, duration: 0.675)
                 }
-                Text("Nur Neues").font(.system(size: 18, weight: .heavy))
-                    .foregroundStyle(Theme.text).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
             }
-            .padding(.vertical, 16).padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                ZStack {
-                    Color.white.opacity(0.05)
-                    RadialGradient(colors: [tuerkis.opacity(0.30), .clear], center: .topTrailing, startRadius: 0, endRadius: 260)
-                    RadialGradient(colors: [Theme.accent.opacity(0.30), .clear], center: .bottomLeading, startRadius: 0, endRadius: 220)
-                }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(tuerkis.opacity(0.35), lineWidth: 1))
+        } else {
+            inhalt()
         }
-        .buttonStyle(.pressable)
-        .accessibilityIdentifier("home.nurneues")
+    }
+}
+
+/// Die fünf Balken aus dem App-Logo, tanzen, solange der Modus spielt (bei „Nur Neues“ grün).
+private struct LaufBalken: View {
+    let gruen: Color?
+    let bewegt: Bool
+    @State private var hoch = false
+    private let farben: [UInt] = [0xFF453A, 0xFF9F0A, 0xFFD60A, 0x32D74B, 0x0A84FF]
+    private let dauer: [Double] = [0.8, 1.05, 0.7, 0.95, 0.85]
+    private let ruhe: [CGFloat] = [0.4, 0.75, 1.0, 0.55, 0.8]
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<5, id: \.self) { i in
+                Capsule().fill(gruen ?? Color(hex6: farben[i]))
+                    .frame(width: 4, height: 34)
+                    .scaleEffect(y: bewegt ? (hoch ? 1.0 : 0.3) : ruhe[i])
+                    .animation(bewegt ? .easeInOut(duration: dauer[i]).repeatForever(autoreverses: true).delay(Double(i) * 0.12) : nil, value: hoch)
+            }
+        }
+        .frame(height: 36)
+        .onAppear { hoch = true }
+    }
+}
+
+/// Feines Korn über der Karte (feste Punkte, damit es beim Neuzeichnen nicht flimmert).
+private struct Korn: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var x: UInt32 = 2463534242
+            func zufall() -> CGFloat { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return CGFloat(x % 10000) / 10000 }
+            let n = Int(size.width * size.height / 40)
+            for _ in 0..<n {
+                let p = CGRect(x: zufall() * size.width, y: zufall() * size.height, width: 1, height: 1)
+                ctx.fill(Path(p), with: .color(.white.opacity(Double(zufall()))))
+            }
+        }
     }
 }
 
