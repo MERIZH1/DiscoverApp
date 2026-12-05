@@ -64,6 +64,9 @@ struct ContentView: View {
             // check() oeffnet bei einem neuen Build direkt Apples Installations-
             // Dialog (kein eigener Zwischen-Dialog mehr), pro Build nur einmal.
             if phase == .active, !booting {
+                // App-Logo: abgelehnten Wechsel nachholen, am PC geänderte Wahl übernehmen
+                AppLogo.nachholen()
+                if app.connected { Task { await app.syncAppLogo() } }
                 tailscaleWarningDismissedThisActivation = false
                 Task { await checkGallienReachability() }
                 if app.connected { Task { await updater.check(api: app.api) } }

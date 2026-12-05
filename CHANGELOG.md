@@ -3,6 +3,10 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.50 — App-Logo
+- Die tanzenden Balken in den Karten auf der Startseite haben jetzt die Farben deines gewählten App-Logos.
+- Das Symbol auf dem Home-Bildschirm wechselt zuverlässiger: Klappt der Wechsel nicht sofort, holt die App ihn beim nächsten Öffnen nach. Am PC geänderte Logos übernimmt die App beim Öffnen.
+
 ## v1.1.49 — Neue Karten auf der Startseite
 - „Keine Ahnung, was du hören sollst?“ und „Nur Neues“ sind jetzt Karten in der Farbe ihrer Cover, mit drei aufgefächerten Covern und einem Griff rechts, dessen Play-Zeichen pulsiert. Spielt der Modus gerade, tanzen dort die Balken aus dem Logo.
 

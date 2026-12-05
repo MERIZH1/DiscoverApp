@@ -105,6 +105,8 @@ final class AppState: ObservableObject {
         player.restoreLast()   // letzten Song in den Mini-Player laden
         sync.start()   // Cross-Device-Sync starten
         Task { await self.loadPlaylists() }   // Playlists vorladen -> Add-to-Playlist-Sheet ist nie leer
+        let api = self.api
+        AppLogo.meldung = { info in Task { await api.bgLog("logo", info) } }
         Task { await self.syncAppLogo() }
     }
 

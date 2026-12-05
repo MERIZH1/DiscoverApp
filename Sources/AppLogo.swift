@@ -16,6 +16,38 @@ enum AppLogo {
 
     static func valid(_ id: String) -> Bool { all.contains { $0.id == id } }
 
+    /// Farben der fünf Balken je Logo (wie `LOGO_BALKEN` im Web): tanzen in den Karten „Einfach hören“/„Nur Neues“.
+    /// Verläufe sind an der Stelle jedes Balkens abgegriffen, „Schwarz auf Grün“ zeigt grün, „j3“ verläuft je Balken.
+    static let balken: [String: [UInt]] = [
+        "a": [0x1ED760, 0x1ED760, 0x1ED760, 0x1ED760, 0x1ED760],
+        "b": [0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF],
+        "c": [0x1ED760, 0x1ED760, 0x1ED760, 0x1ED760, 0x1ED760],
+        "d": [0x09DAFF, 0x2BB2FF, 0x4D8BFF, 0x6A70FF, 0x8755FF],
+        "e": [0xFFC54C, 0xFF9855, 0xFF6A5E, 0xE4466A, 0xC92277],
+        "f": [0xFF453A, 0xFF9F0A, 0xFFD60A, 0x32D74B, 0x0A84FF],
+        "g": [0xFF612B, 0xFFB50A, 0x98D62A, 0x1AA5B6, 0x8767F6],
+        "h": [0xFFADAD, 0xFFD6A5, 0xF6F29A, 0xCAFFBF, 0xA0C4FF],
+        "i": [0xFF9AA2, 0xFFB870, 0xF2D36B, 0x86D9A2, 0x8AB4F8],
+        "j1": [0xE982D6, 0x5EC6F2, 0xE982D6, 0x5EC6F2, 0xE982D6],
+        "j2": [0xE185D9, 0xC590E5, 0xA99BF0, 0x88AEF1, 0x67C1F2],
+        "j4": [0x5EC6F2, 0x5EC6F2, 0xA4A4E4, 0xE982D6, 0xE982D6]
+    ]
+    static func balkenStil(_ i: Int) -> AnyShapeStyle {
+        let id = current
+        if id == "j3" {
+            return AnyShapeStyle(LinearGradient(colors: [Color(hex6: 0xE982D6), Color(hex6: 0xA99BF0), Color(hex6: 0x5EC6F2)],
+                                                startPoint: .top, endPoint: .bottom))
+        }
+        let f = balken[id] ?? balken[defaultID]!
+        return AnyShapeStyle(Color(hex6: f[min(max(i, 0), f.count - 1)]))
+    }
+
+    /// Meldet Wechsel und Fehler ins Server-Log (Zeilen „[BG] … logo …“), setzt AppState.
+    @MainActor static var meldung: ((String) -> Void)?
+    /// Wechsel, der erst beim nächsten Aktivwerden klappt (iOS wechselt nur, wenn die App vorne ist).
+    @MainActor private static var wartet: String?
+    @MainActor private static var versuche = 0
+
     /// Zuletzt gewähltes Logo (für Ladebild und Auswahl, auch ohne Netz).
     static var current: String {
         let id = UserDefaults.standard.string(forKey: storeKey) ?? defaultID
@@ -33,10 +65,33 @@ enum AppLogo {
         UserDefaults.standard.set(id, forKey: storeKey)
         let want: String? = id == defaultID ? nil : "AppIcon-\(id)"
         let ui = UIApplication.shared
-        guard ui.supportsAlternateIcons, ui.alternateIconName != want else { return }
-        ui.setAlternateIconName(want) { err in
-            if let err { print("[logo] Symbol nicht gesetzt: \(err.localizedDescription)") }
+        guard ui.supportsAlternateIcons else { meldung?("nicht-moeglich id=\(id)"); return }
+        guard ui.alternateIconName != want else { wartet = nil; return }
+        // Im Hintergrund (z. B. beim Start aus dem Sperrbildschirm) lehnt iOS ab: beim nächsten Aktivwerden nachholen
+        guard ui.applicationState == .active else {
+            if wartet != id { meldung?("wartet id=\(id) zustand=\(ui.applicationState.rawValue)") }
+            wartet = id; return
         }
+        wartet = nil
+        versuche += 1
+        let alt = ui.alternateIconName ?? "AppIcon"
+        ui.setAlternateIconName(want) { err in
+            Task { @MainActor in
+                if let err {
+                    let ns = err as NSError
+                    meldung?("fehler id=\(id) von=\(alt) \(ns.domain) \(ns.code) \(err.localizedDescription)")
+                    if versuche < 3 { wartet = id }      // höchstens 3 Versuche je App-Start
+                } else {
+                    meldung?("ok id=\(id) von=\(alt)")
+                }
+            }
+        }
+    }
+
+    /// Beim Aktivwerden aufrufen: holt einen abgelehnten Wechsel nach.
+    @MainActor
+    static func nachholen() {
+        if let w = wartet { apply(w) }
     }
 }
 

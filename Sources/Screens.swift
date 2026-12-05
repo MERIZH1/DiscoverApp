@@ -1364,7 +1364,7 @@ struct HomeView: View {
 /// Karten „Keine Ahnung, was du hören sollst?“ und „Nur Neues“ oben auf der Startseite, wie im Web
 /// (05.12.2026, Max wählte Entwurf „M“): Farbe aus dem vordersten Cover (rechnet der Server), drei Cover
 /// gefächert, Griff am rechten Rand mit gefülltem Dreieck, das pulsiert. Spielt der Modus gerade, tanzen
-/// dort die Balken aus dem Logo. „Nur Neues“ ist grün getönt und hat Funken.
+/// dort die Balken des gewählten App-Logos. „Nur Neues“ ist grün getönt und hat Funken.
 struct LaufKarte: View {
     let titel: String
     let ent: Bool
@@ -1459,7 +1459,7 @@ struct LaufKarte: View {
             if busy {
                 ProgressView().tint(ent ? gruen : .white)
             } else if laeuft {
-                LaufBalken(gruen: ent ? gruen : nil, bewegt: !wenigBewegung)
+                LaufBalken(bewegt: !wenigBewegung)
             } else {
                 Pochen(an: !wenigBewegung) {
                     Image(systemName: "play.fill").font(.system(size: 24))
@@ -1496,18 +1496,16 @@ private struct Pochen<Inhalt: View>: View {
     }
 }
 
-/// Die fünf Balken aus dem App-Logo, tanzen, solange der Modus spielt (bei „Nur Neues“ grün).
+/// Die fünf Balken des gewählten App-Logos, tanzen, solange der Modus spielt.
 private struct LaufBalken: View {
-    let gruen: Color?
     let bewegt: Bool
     @State private var hoch = false
-    private let farben: [UInt] = [0xFF453A, 0xFF9F0A, 0xFFD60A, 0x32D74B, 0x0A84FF]
     private let dauer: [Double] = [0.8, 1.05, 0.7, 0.95, 0.85]
     private let ruhe: [CGFloat] = [0.4, 0.75, 1.0, 0.55, 0.8]
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<5, id: \.self) { i in
-                Capsule().fill(gruen ?? Color(hex6: farben[i]))
+                Capsule().fill(AppLogo.balkenStil(i))
                     .frame(width: 4, height: 34)
                     .scaleEffect(y: bewegt ? (hoch ? 1.0 : 0.3) : ruhe[i])
                     .animation(bewegt ? .easeInOut(duration: dauer[i]).repeatForever(autoreverses: true).delay(Double(i) * 0.12) : nil, value: hoch)
