@@ -1127,6 +1127,7 @@ struct HomeView: View {
     @State private var laufFarbe: Color?
     @State private var entFarbe: Color?
     @State private var laufLaeuft: String?          // "lauf" | "entdecker" | nil: welche Karte gerade spielt
+    @State private var musikSpielt = false          // irgendeine Musik läuft: dann pulsiert kein Dreieck
     @State private var laufFehler: String?
     @State private var laufFehlerTitel = PlayerController.laufName
     @State private var rueckblick: Rueckblick?
@@ -1174,7 +1175,7 @@ struct HomeView: View {
                     // Einfach hören: groß und ganz oben (Server-Wiki `einfach-hoeren`)
                     if laufFrei {
                         LaufKarte(titel: "Keine Ahnung, was du hören sollst?", ent: false, covers: laufCover, farbe: laufFarbe,
-                                  busy: laufBusy, laeuft: laufLaeuft == "lauf") {
+                                  busy: laufBusy, laeuft: laufLaeuft == "lauf", ruhig: musikSpielt) {
                             guard !laufBusy else { return }
                             laufBusy = true
                             Task {
@@ -1187,7 +1188,7 @@ struct HomeView: View {
                         // Nur Neues: darunter, grün getönt mit Funken (Server-Wiki `einfach-hoeren` Abschnitt 9)
                         if entFrei {
                             LaufKarte(titel: "Nur Neues", ent: true, covers: entCover, farbe: entFarbe,
-                                      busy: entBusy, laeuft: laufLaeuft == "entdecker") {
+                                      busy: entBusy, laeuft: laufLaeuft == "entdecker", ruhig: musikSpielt) {
                                 guard !entBusy else { return }
                                 entBusy = true
                                 Task {
@@ -1305,6 +1306,7 @@ struct HomeView: View {
                 guard spielt, sitzung != nil else { return nil }
                 return modus == "entdecker" ? "entdecker" : "lauf"
             }.removeDuplicates()) { laufLaeuft = $0 }
+        .onReceive(app.player.$isPlaying.removeDuplicates()) { musikSpielt = $0 }
     }
     private func loadHome() async {
         Task { @MainActor in
@@ -1372,6 +1374,7 @@ struct LaufKarte: View {
     let farbe: Color?
     let busy: Bool
     let laeuft: Bool
+    var ruhig: Bool = false        // läuft gerade irgendeine Musik, pulsiert das Dreieck nicht
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var wenigBewegung
     private let gruen = Color(hex6: 0x1ED760)
@@ -1461,7 +1464,7 @@ struct LaufKarte: View {
             } else if laeuft {
                 LaufBalken(bewegt: !wenigBewegung)
             } else {
-                Pochen(an: !wenigBewegung) {
+                Pochen(an: !wenigBewegung && !ruhig) {
                     Image(systemName: "play.fill").font(.system(size: 24))
                         .foregroundStyle(ent ? gruen : .white)
                         .shadow(color: (ent ? gruen : .white).opacity(ent ? 0.55 : 0.35), radius: 6)
@@ -1893,7 +1896,7 @@ struct SettingsView: View {
                         // App-Logo: je Profil, dieselbe Auswahl wie in der PWA und im Programm
                         AppLogoPicker(selected: $appLogo) { id in
                             appLogo = id
-                            AppLogo.apply(id)
+                            AppLogo.apply(id, erzwingen: true)
                             Task { await app.api.saveSettings(["app_logo": id]) }
                         }
                     }

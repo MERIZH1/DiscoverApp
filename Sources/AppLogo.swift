@@ -47,6 +47,8 @@ enum AppLogo {
     /// Wechsel, der erst beim nächsten Aktivwerden klappt (iOS wechselt nur, wenn die App vorne ist).
     @MainActor private static var wartet: String?
     @MainActor private static var versuche = 0
+    /// Einmal je App-Start ins Log: was iOS meldet und was das Profil will (Fehlersuche Symbolwechsel).
+    @MainActor private static var gestartet = false
 
     /// Zuletzt gewähltes Logo (für Ladebild und Auswahl, auch ohne Netz).
     static var current: String {
@@ -58,15 +60,22 @@ enum AppLogo {
     static func imageName(_ id: String) -> String { "Logo-\(valid(id) ? id : defaultID)" }
 
     /// Symbol auf dem Home-Bildschirm setzen. iOS zeigt beim Wechsel selbst einen kurzen Hinweis,
-    /// darum nur, wenn sich wirklich etwas ändert.
+    /// darum nur, wenn sich wirklich etwas ändert. `erzwingen` (Tippen in der Auswahl): auch dann setzen,
+    /// wenn iOS meint, das Symbol sei schon richtig. Nach Neuinstallationen per Update meldet iOS teils
+    /// das Hauptsymbol, zeigt aber noch ein altes. Dann geht es über einen Umweg (anderes Symbol, 1,5 s, Ziel).
     @MainActor
-    static func apply(_ id: String) {
+    static func apply(_ id: String, erzwingen: Bool = false) {
         guard valid(id) else { return }
         UserDefaults.standard.set(id, forKey: storeKey)
         let want: String? = id == defaultID ? nil : "AppIcon-\(id)"
         let ui = UIApplication.shared
+        if !gestartet {
+            gestartet = true
+            meldung?("start soll=\(id) ist=\(ui.alternateIconName ?? "-") geht=\(ui.supportsAlternateIcons) zustand=\(ui.applicationState.rawValue)")
+        }
         guard ui.supportsAlternateIcons else { meldung?("nicht-moeglich id=\(id)"); return }
-        guard ui.alternateIconName != want else { wartet = nil; return }
+        let gleich = ui.alternateIconName == want
+        guard !gleich || erzwingen else { wartet = nil; return }
         // Im Hintergrund (z. B. beim Start aus dem Sperrbildschirm) lehnt iOS ab: beim nächsten Aktivwerden nachholen
         guard ui.applicationState == .active else {
             if wartet != id { meldung?("wartet id=\(id) zustand=\(ui.applicationState.rawValue)") }
@@ -75,14 +84,36 @@ enum AppLogo {
         wartet = nil
         versuche += 1
         let alt = ui.alternateIconName ?? "AppIcon"
-        ui.setAlternateIconName(want) { err in
+        guard gleich else { setzen(want, id: id, alt: alt); return }
+        // Umweg: einmal auf ein anderes Symbol und zurück, damit iOS das Bild auf dem Home-Bildschirm neu zeichnet
+        let umweg: String? = want == nil ? "AppIcon-g" : nil
+        let weg = " umweg=\(umweg ?? "AppIcon")"
+        ui.setAlternateIconName(umweg) { err in
             Task { @MainActor in
                 if let err {
                     let ns = err as NSError
-                    meldung?("fehler id=\(id) von=\(alt) \(ns.domain) \(ns.code) \(err.localizedDescription)")
+                    meldung?("fehler id=\(id) von=\(alt)\(weg) \(ns.domain) \(ns.code) \(err.localizedDescription)")
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard UIApplication.shared.applicationState == .active else {
+                    wartet = id; meldung?("wartet id=\(id) nach-umweg"); return
+                }
+                setzen(want, id: id, alt: alt, weg: weg)
+            }
+        }
+    }
+
+    @MainActor
+    private static func setzen(_ name: String?, id: String, alt: String, weg: String = "") {
+        UIApplication.shared.setAlternateIconName(name) { err in
+            Task { @MainActor in
+                if let err {
+                    let ns = err as NSError
+                    meldung?("fehler id=\(id) von=\(alt)\(weg) \(ns.domain) \(ns.code) \(err.localizedDescription)")
                     if versuche < 3 { wartet = id }      // höchstens 3 Versuche je App-Start
                 } else {
-                    meldung?("ok id=\(id) von=\(alt)")
+                    meldung?("ok id=\(id) von=\(alt)\(weg)")
                 }
             }
         }
