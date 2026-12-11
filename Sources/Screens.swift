@@ -269,7 +269,7 @@ struct MainView: View {
         }
         .animation(Motion.spring, value: special.noticeDue && special.notice != nil)
         .overlay {
-            if let m = special.message {
+            if let m = special.message, !special.introOffen {
                 SpecialMessageView(message: m, close: { special.closeMessage() }, play: {
                     special.closeMessage()
                     guard let uri = m.uri else { return }
@@ -284,6 +284,14 @@ struct MainView: View {
             }
         }
         .animation(.easeOut(duration: 0.3), value: special.message)
+        // Vorspann beim Öffnen (Sonderdesign): über allem, letztes Tippen öffnet die Playlist
+        .overlay {
+            if special.introOffen, let i = special.intro {
+                SpecialIntroView(intro: i) { introFertig(i) }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.5), value: special.introOffen)
         .fullScreenCover(isPresented: $special.videoOpen, onDismiss: {
             special.videoClosed()
             if resumeAfterVideo { player.resume(); resumeAfterVideo = false }
@@ -350,6 +358,22 @@ struct MainView: View {
         }
         .environmentObject(router)
         .environment(\.tabRouter, router)
+    }
+
+    /// Vorspann zu Ende: Playlist auf der Startseite öffnen, mit `autoplay` ab Song 1 spielen (nur wenn gerade nichts läuft).
+    private func introFertig(_ i: SpecialIntro) {
+        special.introSchliessen()
+        guard let uri = i.uri, !uri.isEmpty else { return }
+        let karte = special.card
+        router.playerOpen = false
+        router.tab = .home
+        router.home.append(HomeItem(uri: uri, name: karte?.title ?? "", image: karte?.image ?? i.image, sub: karte?.sub, type: "playlist"))
+        guard i.autoplay == true, !player.isPlaying else { return }
+        Task {
+            if let r = try? await app.api.playlistTracks(uri), !r.tracks.isEmpty {
+                player.play(tracks: r.tracks, startAt: 0, contextName: karte?.title ?? r.name ?? "", contextURI: uri)
+            }
+        }
     }
 
     private func updateKeyboard(_ note: Notification) {

@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.52 — Kleinigkeiten
+- Kleine Verbesserungen im Hintergrund.
+
 ## v1.1.51 — Ruhigere Karten, Symbol erzwingen
 - Das Play-Zeichen in den Karten auf der Startseite pulsiert nur noch, wenn gerade keine Musik läuft.
 - Tippst du in den Einstellungen auf ein App-Logo, setzt die App das Symbol auf dem Home-Bildschirm jetzt immer neu, auch wenn iOS meint, es sei schon richtig.

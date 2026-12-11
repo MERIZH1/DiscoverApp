@@ -13,6 +13,7 @@ struct SpecialLook: Codable, Equatable {
     var count: Int?          // wie viele gleichzeitig
     var burst: String?       // Symbol für den kleinen Ausbruch bei Play und Liken
     var rain: Bool?          // beim Öffnen einmal viele auf einmal
+    var taps: Bool?          // jedes Tippen irgendwo lässt `burst` sprühen (über allem, auch über Blättern)
 }
 
 /// Große Karte oben auf der Startseite (z.B. eine Playlist für den Tag).
@@ -41,6 +42,23 @@ struct SpecialNotice: Codable, Equatable {
     var video: String?
 }
 
+/// Vorspann beim Öffnen: Raketen steigen auf und zerfallen zur Form `form` (SF Symbol), dann blendet
+/// `image` ein. Antippen zeigt die Zeit seit `since` (Jahre, Monate, Tage, alle Tage) und einen Vergleich,
+/// nochmal Antippen öffnet `uri` (mit `autoplay` spielt sie ab Song 1, wenn gerade nichts läuft).
+/// Kommt beim Start und beim Zurückkehren in die App, frühestens alle `again_min` Minuten.
+struct SpecialIntro: Codable, Equatable {
+    var image: String?
+    var since: Double?
+    var title: String?
+    var since_text: String?
+    var form: String?
+    var colors: [String]?
+    var compare: [String]?
+    var uri: String?
+    var autoplay: Bool?
+    var again_min: Int?
+}
+
 struct SpecialResponse: Codable {
     var id: String?
     var end: Double?
@@ -50,6 +68,7 @@ struct SpecialResponse: Codable {
     var card: SpecialCard?
     var message: SpecialMessage?
     var notice: SpecialNotice?
+    var intro: SpecialIntro?
 }
 
 /// Ein Ausbruch: wann und von wo (Bildschirm-Koordinaten). Ohne Ort: unten Mitte.
@@ -74,6 +93,10 @@ final class SpecialTheme: ObservableObject {
     @Published private(set) var notice: SpecialNotice?
     @Published private(set) var noticeDue = false       // Uhrzeit erreicht -> Einblendung zeigen
     @Published var videoOpen = false
+    @Published private(set) var intro: SpecialIntro?
+    @Published private(set) var introOffen = false
+    private var introBeimStart = false
+    private let introKey = "specialIntroZeit"
     @Published private(set) var videoPath: String?      // Video, das gerade offen ist
     private var noticeTask: Task<Void, Never>?
     private var api: APIClient?
@@ -124,7 +147,10 @@ final class SpecialTheme: ObservableObject {
             if greeting != nil { greeting = nil }
             if message != nil { message = nil }
             if notice != nil { notice = nil; scheduleNotice() }
+            if intro != nil { intro = nil }
+            if introOffen { introOffen = false }
             if active { look = SpecialLook(); id = "" }
+            SpecialTippen.shared.update(an: false)
             end = 0
             UserDefaults.standard.removeObject(forKey: key)
             return
@@ -139,9 +165,34 @@ final class SpecialTheme: ObservableObject {
         let g = r.greeting.flatMap { $0.isEmpty ? nil : $0 }
         if greeting != g { greeting = g }
         if id != rid { id = rid }
+        if intro != r.intro { intro = r.intro }
+        // Vorspann einmal je App-Start (auch wenn das Sonderdesign erst während der Nutzung beginnt),
+        // sonst nur beim Zurückkehren in die App (appAktiv), nicht bei jeder Nachfrage alle 5 Minuten
+        if intro != nil, !introBeimStart { introBeimStart = true; introPruefen() }
+        SpecialTippen.shared.update(an: l.taps == true)
         applyOnce(r)
         if let d = try? JSONEncoder().encode(r) { UserDefaults.standard.set(d, forKey: key) }
     }
+
+    // MARK: Vorspann
+
+    /// App kommt nach vorne: Vorspann, wenn der letzte länger als `again_min` her ist; Tippen-Fenster anlegen.
+    func appAktiv() {
+        SpecialTippen.shared.update(an: active && look.taps == true)
+        introPruefen()
+    }
+
+    private func introPruefen() {
+        guard active, let i = intro, !introOffen else { return }
+        let d = UserDefaults.standard.dictionary(forKey: introKey) as? [String: Double] ?? [:]
+        let pause = Double(max(1, i.again_min ?? 60)) * 60
+        let jetzt = Date().timeIntervalSince1970
+        guard jetzt - (d[seenID] ?? 0) >= pause else { return }
+        introOffen = true
+        UserDefaults.standard.set([seenID: jetzt], forKey: introKey)
+    }
+
+    func introSchliessen() { introOffen = false }
 
     // MARK: Nachricht, Einblendung mit Video
 
@@ -237,6 +288,7 @@ struct SpecialLayer: View {
     var rain = false
     var floating = true      // schwebende Symbole und Regen
     var sprays = true        // Ausbrüche aus Knöpfen
+    var oben = false         // das Fenster über allem (SpecialTippen)
     @ObservedObject private var special = SpecialTheme.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rainStart: Date?
@@ -249,7 +301,7 @@ struct SpecialLayer: View {
             let burstSymbol = special.look.burst ?? symbol
             let scene = Setup(count: floating ? max(4, Int(Double(special.look.count ?? 14) * density)) : 0,
                               colors: colors.count, still: reduceMotion, rainStart: floating ? rainStart : nil,
-                              bursts: sprays ? special.bursts : [], origin: origin)
+                              bursts: sprays && (special.look.taps != true || oben) ? special.bursts : [], origin: origin)
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { tl in
                 Canvas { ctx, size in
                     Self.draw(&ctx, size: size, now: tl.date, scene: scene)
@@ -613,5 +665,369 @@ struct SpecialVideoView: View {
             dismiss()
         }
         // Keine Kennung am ganzen Fenster: Sie ging auf den Zu-Knopf über, der Test fand ihn nicht
+    }
+}
+
+
+// MARK: - Tippen irgendwo
+
+/// Fenster ganz oben, das nur die Ausbrüche zeichnet und keine Berührung annimmt.
+private final class DurchlassFenster: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+}
+
+/// Mit `taps` sprüht jedes Tippen irgendwo in der App. Ein Tipp-Erkenner am App-Fenster hört nur mit
+/// (hält nichts auf, verzögert nichts), gezeichnet wird in einem eigenen Fenster über allem, damit es
+/// auch über Blättern und dem großen Player zu sehen ist.
+@MainActor
+final class SpecialTippen: NSObject, UIGestureRecognizerDelegate {
+    static let shared = SpecialTippen()
+    private var fenster: UIWindow?
+    private var tap: UITapGestureRecognizer?
+    private weak var ziel: UIWindow?
+
+    func update(an: Bool) {
+        guard an else {
+            if let t = tap { t.view?.removeGestureRecognizer(t) }
+            tap = nil; ziel = nil
+            fenster?.isHidden = true; fenster = nil
+            return
+        }
+        let szenen = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let szene = szenen.first(where: { $0.activationState == .foregroundActive }) ?? szenen.first,
+              let haupt = szene.windows.first(where: { $0.isKeyWindow && !($0 is DurchlassFenster) })
+                ?? szene.windows.first(where: { !($0 is DurchlassFenster) }) else { return }
+        if fenster == nil {
+            let w = DurchlassFenster(windowScene: szene)
+            w.windowLevel = .alert + 1
+            w.backgroundColor = .clear
+            w.isUserInteractionEnabled = false
+            let host = UIHostingController(rootView: SpecialLayer(floating: false, oben: true).ignoresSafeArea())
+            host.view.backgroundColor = .clear
+            w.rootViewController = host
+            w.isHidden = false
+            fenster = w
+        }
+        if ziel !== haupt {
+            if let t = tap { t.view?.removeGestureRecognizer(t) }
+            let g = UITapGestureRecognizer(target: self, action: #selector(getippt(_:)))
+            g.cancelsTouchesInView = false
+            g.delaysTouchesBegan = false
+            g.delaysTouchesEnded = false
+            g.delegate = self
+            haupt.addGestureRecognizer(g)
+            tap = g; ziel = haupt
+        }
+    }
+
+    @objc private func getippt(_ g: UITapGestureRecognizer) {
+        guard g.state == .ended, let w = g.view else { return }
+        SpecialTheme.shared.celebrate(at: g.location(in: w))
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
+}
+
+// MARK: - Vorspann
+
+struct SpecialIntroView: View {
+    let intro: SpecialIntro
+    let fertig: () -> Void
+    @EnvironmentObject var app: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // Kurz warten: Beim Kaltstart liegt noch das Ladebild darüber
+    @State private var start = Date().addingTimeInterval(0.6)
+    @State private var stufe = 0               // 0 Feuerwerk und Bild, 1 Zeit
+    @State private var stufeSeit = Date()
+    @State private var bild: UIImage?
+    @State private var punkte: [CGPoint] = []
+    @State private var vergleich: String?
+    @State private var zeit = Zeit()
+
+    /// Ab hier ist das Bild ganz zu sehen.
+    private static let bildVoll = 5.6
+    private static let bildAb = 3.5
+
+    struct Zeit {
+        var jahre = 0, monate = 0, tage = 0, alleTage = 0
+    }
+
+    private var farben: [Color] {
+        let c = (intro.colors ?? []).compactMap { Color(hexString: $0) }
+        return c.isEmpty ? [Theme.accent, .white] : c
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: false)) { tl in
+            let t = tl.date.timeIntervalSince(start)
+            let ts = tl.date.timeIntervalSince(stufeSeit)
+            GeometryReader { geo in
+                let w = geo.size.width, h = geo.size.height
+                ZStack {
+                    Color.black.opacity(min(0.94, max(0, t + 0.6) * 2.5))
+                    RadialGradient(colors: [farben[0].opacity(0.22), .clear], center: .bottom, startRadius: 0, endRadius: h * 0.7)
+                        .opacity(min(1, max(0, t + 0.6) * 2))
+                    if !reduceMotion {
+                        let szene = Szene(t: t, w: w, h: h, punkte: punkte, farben: farben)
+                        Canvas { ctx, _ in Self.zeichne(&ctx, szene) }
+                    }
+                    if let b = bild { bildAnsicht(b, t: t, ts: ts, w: w, h: h) }
+                    if stufe == 1 { zeitAnsicht(ts: ts, w: w) }
+                    tippHinweis(t: t, ts: ts).position(x: w / 2, y: h - max(54, geo.safeAreaInsets.bottom + 30))
+                }
+                .frame(width: w, height: h)
+            }
+        }
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture { tippen() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(stufe == 0 ? (intro.title ?? "") : zeitText)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { tippen() }
+        .accessibilityIdentifier("special.intro")
+        .onAppear {
+            punkte = Self.formPunkte(intro.form ?? "circle.fill")
+            vergleich = intro.compare?.randomElement()
+            zeit = Self.rechne(intro.since ?? 0)
+            if reduceMotion { start = Date().addingTimeInterval(-Self.bildAb) }
+        }
+        .task { await ladeBild() }
+    }
+
+    private var zeitText: String {
+        "\(Self.teil(zeit.jahre, "Jahr", "Jahre")), \(Self.rest(zeit)), \(zeit.alleTage) Tage. \(vergleich ?? "")"
+    }
+
+    private func tippen() {
+        Haptics.tap()
+        let t = Date().timeIntervalSince(start)
+        if stufe == 0 {
+            if t < Self.bildVoll && bild != nil {
+                // Noch im Feuerwerk: gleich zum fertigen Bild springen
+                withAnimation(.easeOut(duration: 0.25)) { start = Date().addingTimeInterval(-Self.bildVoll) }
+                return
+            }
+            stufe = 1
+            stufeSeit = Date()
+        } else if Date().timeIntervalSince(stufeSeit) > 0.8 {
+            fertig()
+        }
+    }
+
+    private func ladeBild() async {
+        guard let s = intro.image, !s.isEmpty, let u = app.api.absoluteURL(s) else { return }
+        for _ in 0..<2 {   // höchstens zwei Versuche
+            if let r = try? await URLSession.shared.data(from: u), let i = UIImage(data: r.0) {
+                bild = i
+                return
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+        }
+    }
+
+    // MARK: Bild und Zeit
+
+    private func bildAnsicht(_ b: UIImage, t: Double, ts: Double, w: Double, h: Double) -> some View {
+        let p = min(1, max(0, (t - Self.bildAb) / (Self.bildVoll - Self.bildAb)))
+        let sanft = p * p * (3 - 2 * p)
+        let maxB = min(w - 56, 440.0), maxH = h * 0.58
+        let seite = Double(b.size.width / max(1, b.size.height))
+        let bw = min(maxB, maxH * seite), bh = bw / seite
+        let z = stufe == 1 ? min(1, ts / 0.6) : 0
+        return Image(uiImage: b).resizable().scaledToFill()
+            .frame(width: bw, height: bh)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(.white.opacity(0.12)))
+            .shadow(color: farben[0].opacity(0.45 * sanft), radius: 30)
+            .scaleEffect(0.94 + 0.06 * sanft + 0.08 * z)
+            .blur(radius: 16 * z)
+            .opacity(sanft * (1 - 0.72 * z))
+            .position(x: w / 2, y: h * 0.47)
+    }
+
+    private func zeitAnsicht(ts: Double, w: Double) -> some View {
+        func ein(_ ab: Double) -> Double { min(1, max(0, (ts - ab) / 0.5)) }
+        let zaehl = min(1, max(0, (ts - 0.9) / 1.5))
+        let tage = Int((Double(zeit.alleTage) * (1 - pow(1 - zaehl, 3))).rounded())
+        return VStack(spacing: 6) {
+            if let k = intro.title, !k.isEmpty {
+                Text(k.uppercased()).font(.system(size: 13, weight: .bold)).tracking(2.5)
+                    .foregroundStyle(farben[0]).opacity(ein(0.15)).offset(y: (1 - ein(0.15)) * 12)
+            }
+            Text(Self.teil(zeit.jahre, "Jahr", "Jahre")).font(.system(size: 64, weight: .heavy))
+                .foregroundStyle(.white).opacity(ein(0.3)).offset(y: (1 - ein(0.3)) * 14)
+            Text(Self.rest(zeit)).font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85)).opacity(ein(0.5)).offset(y: (1 - ein(0.5)) * 12)
+            Text("\(tage.formatted(.number.locale(Locale(identifier: "de_DE")))) Tage")
+                .font(.system(size: 40, weight: .heavy).monospacedDigit())
+                .foregroundStyle(farben[0]).padding(.top, 18).opacity(ein(0.8))
+            if let s = intro.since_text, !s.isEmpty {
+                Text(s).font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).opacity(ein(1.0))
+            }
+            if let v = vergleich {
+                Text(v).font(.system(size: 17, weight: .medium)).italic()
+                    .foregroundStyle(.white.opacity(0.92)).multilineTextAlignment(.center)
+                    .frame(maxWidth: min(w - 48, 360))
+                    .padding(.top, 20)
+                    .opacity(ein(2.6)).offset(y: (1 - ein(2.6)) * 12)
+            }
+        }
+        .shadow(color: .black.opacity(0.5), radius: 10)
+    }
+
+    private func tippHinweis(t: Double, ts: Double) -> some View {
+        let ab = stufe == 0 ? max(0, t - Self.bildVoll - 1.2) : max(0, ts - 4)
+        let puls = 0.55 + 0.45 * sin(Date().timeIntervalSinceReferenceDate * 3)
+        return Image(systemName: "hand.tap.fill").font(.system(size: 22))
+            .foregroundStyle(.white.opacity(0.5 * min(1, ab) * puls))
+    }
+
+    nonisolated static func teil(_ n: Int, _ eins: String, _ viele: String) -> String { "\(n) \(n == 1 ? eins : viele)" }
+
+    nonisolated static func rest(_ z: Zeit) -> String {
+        if z.monate == 0 && z.tage == 0 { return "auf den Tag genau" }
+        return [z.monate > 0 ? teil(z.monate, "Monat", "Monate") : nil, z.tage > 0 ? teil(z.tage, "Tag", "Tage") : nil]
+            .compactMap { $0 }.joined(separator: " und ")
+    }
+
+    nonisolated static func rechne(_ seit: Double, bis: Date = Date()) -> Zeit {
+        let cal = Calendar.current
+        let a = Date(timeIntervalSince1970: seit)
+        let c = cal.dateComponents([.year, .month, .day], from: cal.startOfDay(for: a), to: cal.startOfDay(for: bis))
+        let alle = cal.dateComponents([.day], from: cal.startOfDay(for: a), to: cal.startOfDay(for: bis)).day ?? 0
+        return Zeit(jahre: max(0, c.year ?? 0), monate: max(0, c.month ?? 0), tage: max(0, c.day ?? 0), alleTage: max(0, alle))
+    }
+
+    // MARK: Form aus einem Symbol
+
+    /// Umriss des Symbols als Punkte (-0.5…0.5), dem Winkel nach geordnet und gleichmäßig ausgedünnt.
+    static func formPunkte(_ symbol: String, anzahl: Int = 160) -> [CGPoint] {
+        let px = 160
+        let conf = UIImage.SymbolConfiguration(pointSize: 120, weight: .bold)
+        guard let sym = UIImage(systemName: symbol, withConfiguration: conf)?
+            .withTintColor(.black, renderingMode: .alwaysOriginal) else { return kreis(anzahl) }
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = false
+        let sw = Double(sym.size.width), sh = Double(sym.size.height)
+        guard sw > 0, sh > 0 else { return kreis(anzahl) }
+        let k = min(Double(px - 10) / sw, Double(px - 10) / sh)
+        let rect = CGRect(x: (Double(px) - sw * k) / 2, y: (Double(px) - sh * k) / 2, width: sw * k, height: sh * k)
+        let img = UIGraphicsImageRenderer(size: CGSize(width: px, height: px), format: fmt).image { _ in sym.draw(in: rect) }
+        guard let cg = img.cgImage else { return kreis(anzahl) }
+        var buf = [UInt8](repeating: 0, count: px * px * 4)
+        buf.withUnsafeMutableBytes { p in
+            if let c = CGContext(data: p.baseAddress, width: px, height: px, bitsPerComponent: 8, bytesPerRow: px * 4,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                c.draw(cg, in: CGRect(x: 0, y: 0, width: px, height: px))
+            }
+        }
+        func voll(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < px && y < px && buf[(y * px + x) * 4 + 3] > 127 }
+        var rand: [(Double, Double)] = []
+        var sx = 0.0, sy = 0.0, n = 0.0
+        for y in 0..<px { for x in 0..<px where voll(x, y) {
+            sx += Double(x); sy += Double(y); n += 1
+            if !voll(x - 1, y) || !voll(x + 1, y) || !voll(x, y - 1) || !voll(x, y + 1) { rand.append((Double(x), Double(y))) }
+        } }
+        guard n > 50, rand.count >= anzahl / 2 else { return kreis(anzahl) }
+        let cx = sx / n, cy = sy / n
+        rand.sort { atan2($0.1 - cy, $0.0 - cx) < atan2($1.1 - cy, $1.0 - cx) }
+        let schritt = Double(rand.count) / Double(anzahl)
+        return (0..<anzahl).map { i in
+            let r = rand[min(rand.count - 1, Int(Double(i) * schritt))]
+            return CGPoint(x: (r.0 - Double(px) / 2) / Double(px), y: (r.1 - Double(px) / 2) / Double(px))
+        }
+    }
+
+    private static func kreis(_ n: Int) -> [CGPoint] {
+        (0..<n).map { i in
+            let a = Double(i) / Double(n) * 2 * Double.pi
+            return CGPoint(x: cos(a) * 0.45, y: sin(a) * 0.45)
+        }
+    }
+
+    // MARK: Feuerwerk
+
+    struct Szene {
+        let t: Double, w: Double, h: Double
+        let punkte: [CGPoint]
+        let farben: [Color]
+    }
+
+    /// Start, Flugzeit, Startpunkt x, Ziel x/y (Anteile), Größe der Form (Anteil der Breite), Teilchen, Haltezeit
+    private struct Rakete { let los, flug, x0, ax, ay, groesse: Double; let n: Int; let halten: Double }
+    nonisolated private static let raketen: [Rakete] = [
+        Rakete(los: 0.15, flug: 1.05, x0: 0.30, ax: 0.27, ay: 0.22, groesse: 0.36, n: 64, halten: 0.8),
+        Rakete(los: 0.55, flug: 1.00, x0: 0.72, ax: 0.74, ay: 0.18, groesse: 0.32, n: 60, halten: 0.8),
+        Rakete(los: 0.95, flug: 1.10, x0: 0.42, ax: 0.36, ay: 0.44, groesse: 0.28, n: 56, halten: 0.7),
+        Rakete(los: 1.35, flug: 1.00, x0: 0.60, ax: 0.68, ay: 0.40, groesse: 0.30, n: 56, halten: 0.7),
+        Rakete(los: 1.85, flug: 1.15, x0: 0.50, ax: 0.50, ay: 0.40, groesse: 0.82, n: 160, halten: 1.5),
+    ]
+
+    nonisolated private static func rnd(_ i: Int, _ k: Int) -> Double {
+        var x = UInt64(truncatingIfNeeded: i &* 73_856_093 ^ k &* 19_349_663) &+ 0x9E37_79B9_7F4A_7C15
+        x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
+        x ^= x >> 31
+        return Double(x % 10_000) / 10_000
+    }
+
+    nonisolated private static func punkt(_ ctx: inout GraphicsContext, _ x: Double, _ y: Double, _ r: Double, _ c: Color, _ a: Double) {
+        guard a > 0.01 else { return }
+        ctx.fill(Path(ellipseIn: CGRect(x: x - r * 3, y: y - r * 3, width: r * 6, height: r * 6)), with: .color(c.opacity(a * 0.22)))
+        ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(c.opacity(a)))
+    }
+
+    nonisolated private static func zeichne(_ ctx: inout GraphicsContext, _ s: Szene) {
+        guard s.t > 0, !s.punkte.isEmpty else { return }
+        ctx.blendMode = .plusLighter
+        let basis = min(s.w, s.h * 0.62)
+        let nf = s.farben.count
+        for (i, r) in raketen.enumerated() {
+            let ax = r.ax * s.w, ay = r.ay * s.h
+            let x0 = r.x0 * s.w, y0 = s.h + 10
+            let farbe = s.farben[i % nf]
+            // Aufstieg: wird oben langsamer, zieht eine Spur
+            let p = (s.t - r.los) / r.flug
+            if p > 0 && p < 1 {
+                func lage(_ q: Double) -> (Double, Double) {
+                    let e = 1 - pow(1 - q, 2.2)
+                    return (x0 + (ax - x0) * q + sin(q * 9 + Double(i)) * 3, y0 + (ay - y0) * e)
+                }
+                for k in stride(from: 14, through: 1, by: -1) {
+                    let q = p - Double(k) * 0.016
+                    guard q > 0 else { continue }
+                    let (x, y) = lage(q)
+                    punkt(&ctx, x + (rnd(i * 31 + k, 2) - 0.5) * 3, y, 1.6 * (1 - Double(k) / 16), farbe, (1 - Double(k) / 15) * 0.6)
+                }
+                let (x, y) = lage(p)
+                punkt(&ctx, x, y, 2.8, .white, 1)
+                punkt(&ctx, x, y, 3.5, farbe, 0.6)
+            }
+            // Zerfall zur Form
+            let te = s.t - r.los - r.flug
+            guard te >= 0 else { continue }
+            if te < 0.35 {
+                let rr = 24 + te * 180
+                ctx.fill(Path(ellipseIn: CGRect(x: ax - rr, y: ay - rr, width: rr * 2, height: rr * 2)),
+                         with: .color(.white.opacity((1 - te / 0.35) * 0.28)))
+            }
+            let gross = r.groesse * basis
+            let weg = 1 - pow(1 - min(1, te / 0.6), 3)
+            let ab = te - 0.6 - r.halten
+            let blass = ab > 0 ? max(0, 1 - ab / 1.1) : 1
+            guard blass > 0 else { continue }
+            let schritt = max(1, s.punkte.count / r.n)
+            for j in 0..<r.n {
+                let f = s.punkte[(j * schritt) % s.punkte.count]
+                let tx = ax + f.x * gross, ty = ay + f.y * gross
+                var x = ax + (tx - ax) * weg, y = ay + (ty - ay) * weg
+                if ab > 0 { y += 60 * ab * ab + 14 * ab; x += (rnd(j, i + 7) - 0.5) * 18 * ab }
+                let funkeln = te > 0.6 ? 0.68 + 0.32 * sin(s.t * 17 + Double(j) * 1.7) : 1
+                let c = i == raketen.count - 1 ? s.farben[j % nf] : farbe
+                punkt(&ctx, x, y, i == raketen.count - 1 ? 2.5 : 2.1, c, blass * funkeln)
+            }
+        }
     }
 }

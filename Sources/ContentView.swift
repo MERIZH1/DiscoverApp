@@ -54,6 +54,7 @@ struct ContentView: View {
             }
             try? await Task.sleep(nanoseconds: 500_000_000)   // kurze Mindestanzeige
             withAnimation(.easeOut(duration: 0.4)) { booting = false }
+            SpecialTheme.shared.appAktiv()   // Fenster für die Ausbrüche beim Tippen (braucht die Szene)
             await checkGallienReachability()
             // Nach dem Start pruefen, ob eine neuere signierte Version bereitsteht.
             AppUpdater.beforeExit = { app.player.prepareForExit() }
@@ -67,6 +68,7 @@ struct ContentView: View {
                 // App-Logo: abgelehnten Wechsel nachholen, am PC geänderte Wahl übernehmen
                 AppLogo.nachholen()
                 if app.connected { Task { await app.syncAppLogo() } }
+                SpecialTheme.shared.appAktiv()   // Vorspann beim Zurückkehren, Tippen-Fenster
                 tailscaleWarningDismissedThisActivation = false
                 Task { await checkGallienReachability() }
                 if app.connected { Task { await updater.check(api: app.api) } }
