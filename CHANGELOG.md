@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.53 — Kleinigkeiten
+- Kleine Verbesserungen im Hintergrund.
+
 ## v1.1.52 — Kleinigkeiten
 - Kleine Verbesserungen im Hintergrund.
 

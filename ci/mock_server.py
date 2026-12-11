@@ -238,6 +238,14 @@ class H(BaseHTTPRequestHandler):
                                 "app": special_look(), "greeting": "Probe-Gruß",
                                 "card": {"kicker": "Probe", "title": "Sonderkarte", "sub": "Nur im Test",
                                          "uri": "ytpl:probe", "image": "/cover/12.png"}})
+            if an and d.get("intro"):
+                # Vorspann: Feuerwerk zur Form, zwei Fotos, Kalender mit Abriss, Zeit seit gut einem Jahr, Video,
+                # dann die Playlist; jedes Tippen sprüht
+                SPECIAL["app"] = {**special_look(), "taps": True}
+                SPECIAL["intro"] = {"image": "/cover/12.png", "since": time.time() - 400 * 86400, "title": "Probe-Zeit",
+                                    "since_text": "seit der Probe", "form": "star.fill", "compare": ["Probe-Vergleich."],
+                                    "uri": "ytpl:probe", "autoplay": True, "again_min": 60,
+                                    "images": ["/cover/12.png", "/cover/3.png"], "video": "/special/video.mp4"}
             if an and d.get("autoplay"):
                 SPECIAL["card"]["autoplay"] = True
             if an and d.get("anhang"):

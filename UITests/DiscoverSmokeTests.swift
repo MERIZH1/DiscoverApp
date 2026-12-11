@@ -23,11 +23,11 @@ final class DiscoverSmokeTests: XCTestCase {
     }
 
     /// Testserver: Sonderdesign an oder aus.
-    private func setSpecial(_ on: Bool, extras: Bool = false, autoplay: Bool = false, anhang: Bool = false) {
+    private func setSpecial(_ on: Bool, extras: Bool = false, autoplay: Bool = false, anhang: Bool = false, intro: Bool = false) {
         var req = URLRequest(url: URL(string: "http://127.0.0.1:8765/test/special")!)
         req.httpMethod = "POST"
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["on": on, "extras": extras,
-                                                                    "autoplay": autoplay, "anhang": anhang])
+                                                                    "autoplay": autoplay, "anhang": anhang, "intro": intro])
         let done = DispatchSemaphore(value: 0)
         URLSession.shared.dataTask(with: req) { _, _, _ in done.signal() }.resume()
         _ = done.wait(timeout: .now() + 5)
@@ -261,6 +261,52 @@ final class DiscoverSmokeTests: XCTestCase {
         app.activate()
         sleep(4)
         shotNow("45-sonderdesign-vorbei")
+    }
+
+    /// Vorspann beim Öffnen: Raketen sammeln sich zu einer Form, dann die Fotos nacheinander; Antippen zeigt den
+    /// Kalender (Blatt von gestern reißt ab) und die Zeit, nochmal Antippen spielt das Video, danach die Playlist.
+    /// Jedes Tippen sprüht (Fenster über allem).
+    func testVorspann() {
+        defer { setSpecial(false) }
+        setSpecial(true, intro: true)
+        app.terminate()
+        app.launch()
+        let v = app.descendants(matching: .any).matching(identifier: "special.intro").firstMatch
+        XCTAssertTrue(v.waitForExistence(timeout: 15), "Vorspann fehlt")
+        sleep(2)
+        shotNow("60-vorspann-platzen")
+        sleep(1)
+        shotNow("61-vorspann-sammeln")
+        sleep(1)
+        shotNow("61b-vorspann-form")
+        sleep(3)
+        shotNow("62-vorspann-foto1")
+        sleep(4)
+        shotNow("62b-vorspann-foto2")
+        v.tap()
+        sleep(1)
+        shotNow("63-kalender-gestern")
+        sleep(1)
+        usleep(500_000)
+        shotNow("63b-kalender-abriss")
+        sleep(3)
+        shotNow("63c-vorspann-zeit")
+        XCTAssertTrue(v.label.contains("Probe-Vergleich."), "Zeit fehlt: \(v.label)")
+        XCTAssertTrue(v.label.contains("1 Jahr"), "Jahre falsch: \(v.label)")
+        v.tap()
+        // Am Ende das Video, nach dem Schließen die Playlist
+        let vzu = app.buttons["special.video.close"].firstMatch
+        XCTAssertTrue(vzu.waitForExistence(timeout: 10), "Video kommt nicht")
+        sleep(2)
+        shotNow("64-vorspann-video")
+        vzu.tap()
+        XCTAssertTrue(app.staticTexts["Kapitel 2"].firstMatch.waitForExistence(timeout: 10), "Playlist geht nicht auf")
+        sleep(1)
+        shotNow("65-vorspann-playlist")
+        // Tippen irgendwo sprüht weiter
+        app.staticTexts["Kapitel 2"].firstMatch.tap()
+        usleep(300_000)
+        shotNow("66-tippen-spruehen")
     }
 
     /// Sonderkarte mit „autoplay“: Antippen öffnet die Playlist und spielt ab Song 1. Die Playlist zeigt ihren

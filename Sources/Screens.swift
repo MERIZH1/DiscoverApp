@@ -229,6 +229,7 @@ struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var special = SpecialTheme.shared
     @State private var resumeAfterVideo = false
+    @State private var nachVideo: SpecialIntro?     // Vorspann mit Video: danach die Playlist
     @Namespace private var playerZoom
 
     var body: some View {
@@ -295,6 +296,7 @@ struct MainView: View {
         .fullScreenCover(isPresented: $special.videoOpen, onDismiss: {
             special.videoClosed()
             if resumeAfterVideo { player.resume(); resumeAfterVideo = false }
+            if let i = nachVideo { nachVideo = nil; playlistNachIntro(i) }
         }) {
             if let p = special.videoPath, let u = app.api.absoluteURL(p) {
                 SpecialVideoView(url: u) { special.videoFinished() }
@@ -363,6 +365,15 @@ struct MainView: View {
     /// Vorspann zu Ende: Playlist auf der Startseite öffnen, mit `autoplay` ab Song 1 spielen (nur wenn gerade nichts läuft).
     private func introFertig(_ i: SpecialIntro) {
         special.introSchliessen()
+        if let v = i.video, !v.isEmpty {
+            nachVideo = i
+            special.openIntroVideo(v)
+            return
+        }
+        playlistNachIntro(i)
+    }
+
+    private func playlistNachIntro(_ i: SpecialIntro) {
         guard let uri = i.uri, !uri.isEmpty else { return }
         let karte = special.card
         router.playerOpen = false

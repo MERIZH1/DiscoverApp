@@ -57,6 +57,8 @@ struct SpecialIntro: Codable, Equatable {
     var uri: String?
     var autoplay: Bool?
     var again_min: Int?
+    var images: [String]?    // mehrere Fotos nacheinander (sonst `image`)
+    var video: String?       // läuft am Ende, danach die Playlist
 }
 
 struct SpecialResponse: Codable {
@@ -98,6 +100,8 @@ final class SpecialTheme: ObservableObject {
     private var introBeimStart = false
     private let introKey = "specialIntroZeit"
     @Published private(set) var videoPath: String?      // Video, das gerade offen ist
+    /// Das offene Video gehört zum Vorspann (nicht zur Einblendung): Ende zählt nicht als „gesehen“
+    private(set) var introVideoLaeuft = false
     private var noticeTask: Task<Void, Never>?
     private var api: APIClient?
     private let seenKey = "specialSeen"
@@ -259,12 +263,20 @@ final class SpecialTheme: ObservableObject {
     /// Video lief bis zum Ende -> die Einblendung verschwindet und kommt nicht wieder.
     /// Wird es vorher geschlossen, bleibt sie stehen.
     func videoFinished() {
+        guard !introVideoLaeuft else { return }
         markSeen("notice")
         notice = nil
         scheduleNotice()
     }
 
-    func videoClosed() { videoPath = nil }
+    func videoClosed() { videoPath = nil; introVideoLaeuft = false }
+
+    /// Video am Ende des Vorspanns im Vollbild.
+    func openIntroVideo(_ v: String) {
+        introVideoLaeuft = true
+        videoPath = v
+        videoOpen = true
+    }
 
     /// Einmal je Sonderdesign: der Regen beim Öffnen.
     func takeRain() -> Date? {
@@ -737,16 +749,22 @@ struct SpecialIntroView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Kurz warten: Beim Kaltstart liegt noch das Ladebild darüber
     @State private var start = Date().addingTimeInterval(0.6)
-    @State private var stufe = 0               // 0 Feuerwerk und Bild, 1 Zeit
+    @State private var stufe = 0               // 0 Feuerwerk und Fotos, 1 Kalender und Zeit
     @State private var stufeSeit = Date()
-    @State private var bild: UIImage?
+    @State private var bilder: [UIImage] = []
+    @State private var stand = 0               // Foto, das in Stufe 1 verschwommen dahinter steht
     @State private var punkte: [CGPoint] = []
     @State private var vergleich: String?
     @State private var zeit = Zeit()
+    @State private var gestern: Zeit?          // Kalenderblatt von gestern, wird abgerissen
+    @State private var abriss: Date?
+    @State private var kalRahmen: CGRect = .zero
 
-    /// Ab hier ist das Bild ganz zu sehen.
-    private static let bildVoll = 5.6
-    private static let bildAb = 3.5
+    /// Ab hier ist das erste Foto ganz zu sehen; jedes weitere kommt `fotoTakt` Sekunden später.
+    private static let bildAb = 4.9
+    private static let bildVoll = 6.7
+    private static let fotoTakt = 3.6
+    private static let reissDauer = 1.15
 
     struct Zeit {
         var jahre = 0, monate = 0, tage = 0, alleTage = 0
@@ -761,6 +779,7 @@ struct SpecialIntroView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: false)) { tl in
             let t = tl.date.timeIntervalSince(start)
             let ts = tl.date.timeIntervalSince(stufeSeit)
+            let ta = abriss.map { tl.date.timeIntervalSince($0) }
             GeometryReader { geo in
                 let w = geo.size.width, h = geo.size.height
                 ZStack {
@@ -771,9 +790,9 @@ struct SpecialIntroView: View {
                         let szene = Szene(t: t, w: w, h: h, punkte: punkte, farben: farben)
                         Canvas { ctx, _ in Self.zeichne(&ctx, szene) }
                     }
-                    if let b = bild { bildAnsicht(b, t: t, ts: ts, w: w, h: h) }
-                    if stufe == 1 { zeitAnsicht(ts: ts, w: w) }
-                    tippHinweis(t: t, ts: ts).position(x: w / 2, y: h - max(54, geo.safeAreaInsets.bottom + 30))
+                    if !bilder.isEmpty { fotos(t: t, ts: ts, w: w, h: h) }
+                    if stufe == 1 { zeitAnsicht(ts: ts, ta: ta, w: w) }
+                    tippHinweis(t: t, ta: ta).position(x: w / 2, y: h - max(54, geo.safeAreaInsets.bottom + 30))
                 }
                 .frame(width: w, height: h)
             }
@@ -787,12 +806,15 @@ struct SpecialIntroView: View {
         .accessibilityAction { tippen() }
         .accessibilityIdentifier("special.intro")
         .onAppear {
-            punkte = Self.formPunkte(intro.form ?? "circle.fill")
+            punkte = Self.formPunkte(intro.form ?? "circle.fill", anzahl: 180)
             vergleich = intro.compare?.randomElement()
             zeit = Self.rechne(intro.since ?? 0)
+            if zeit.alleTage >= 1, let g = Calendar.current.date(byAdding: .day, value: -1, to: Date()) {
+                gestern = Self.rechne(intro.since ?? 0, bis: g)
+            }
             if reduceMotion { start = Date().addingTimeInterval(-Self.bildAb) }
         }
-        .task { await ladeBild() }
+        .task { await ladeBilder() }
     }
 
     private var zeitText: String {
@@ -803,38 +825,82 @@ struct SpecialIntroView: View {
         Haptics.tap()
         let t = Date().timeIntervalSince(start)
         if stufe == 0 {
-            if t < Self.bildVoll && bild != nil {
-                // Noch im Feuerwerk: gleich zum fertigen Bild springen
+            if t < Self.bildVoll && !bilder.isEmpty {
+                // Noch im Feuerwerk: gleich zum fertigen Foto springen
                 withAnimation(.easeOut(duration: 0.25)) { start = Date().addingTimeInterval(-Self.bildVoll) }
                 return
             }
+            stand = bilder.isEmpty ? 0 : fotoIndex(t).0
             stufe = 1
             stufeSeit = Date()
-        } else if Date().timeIntervalSince(stufeSeit) > 0.8 {
+            if gestern == nil { abriss = Date().addingTimeInterval(-Self.reissDauer) }
+            // Erst das Blatt von gestern lesen lassen, dann reißt es von selbst ab
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if stufe == 1 { reissen() }
+            }
+        } else if abriss == nil {
+            reissen()
+        } else if let a = abriss, Date().timeIntervalSince(a) > Self.reissDauer + 0.3 {
             fertig()
         }
     }
 
-    private func ladeBild() async {
-        guard let s = intro.image, !s.isEmpty, let u = app.api.absoluteURL(s) else { return }
-        for _ in 0..<2 {   // höchstens zwei Versuche
-            if let r = try? await URLSession.shared.data(from: u), let i = UIImage(data: r.0) {
-                bild = i
-                return
-            }
-            try? await Task.sleep(nanoseconds: 800_000_000)
+    private func reissen() {
+        guard abriss == nil else { return }
+        abriss = Date()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            Haptics.tap(.medium)
+            let r = kalRahmen
+            if r.width > 0 { SpecialTheme.shared.celebrate(at: CGPoint(x: r.midX, y: r.midY)) }
         }
     }
 
-    // MARK: Bild und Zeit
+    private func ladeBilder() async {
+        var liste = (intro.images ?? []).filter { !$0.isEmpty }
+        if liste.isEmpty, let s = intro.image, !s.isEmpty { liste = [s] }
+        for s in liste.prefix(10) {
+            guard let u = app.api.absoluteURL(s) else { continue }
+            for versuch in 0..<2 {   // höchstens zwei Versuche je Foto
+                if let r = try? await URLSession.shared.data(from: u), let i = UIImage(data: r.0) {
+                    bilder.append(i)
+                    break
+                }
+                if versuch == 0 { try? await Task.sleep(nanoseconds: 800_000_000) }
+            }
+        }
+    }
 
-    private func bildAnsicht(_ b: UIImage, t: Double, ts: Double, w: Double, h: Double) -> some View {
-        let p = min(1, max(0, (t - Self.bildAb) / (Self.bildVoll - Self.bildAb)))
+    // MARK: Fotos
+
+    /// Welches Foto oben liegt und wie weit es eingeblendet ist.
+    private func fotoIndex(_ t: Double) -> (Int, Double) {
+        let n = bilder.count
+        guard n > 0 else { return (0, 0) }
+        if stufe == 1 { return (min(stand, n - 1), 1) }
+        var k = 0
+        while k + 1 < n && t >= Self.bildVoll + Double(k + 1) * Self.fotoTakt - 0.9 { k += 1 }
+        let ab = k == 0 ? Self.bildAb : Self.bildVoll + Double(k) * Self.fotoTakt - 0.9
+        let dauer = k == 0 ? Self.bildVoll - Self.bildAb : 0.9
+        return (k, min(1, max(0, (t - ab) / dauer)))
+    }
+
+    private func fotos(t: Double, ts: Double, w: Double, h: Double) -> some View {
+        let ip = fotoIndex(t)
+        let k = ip.0, p = ip.1
         let sanft = p * p * (3 - 2 * p)
+        let z = stufe == 1 ? min(1, ts / 0.6) : 0
+        return ZStack {
+            if k > 0 && p < 1 { foto(bilder[k - 1], sanft: 1, deckung: 1 - sanft, z: z, w: w, h: h) }
+            foto(bilder[k], sanft: sanft, deckung: sanft, z: z, w: w, h: h)
+        }
+    }
+
+    private func foto(_ b: UIImage, sanft: Double, deckung: Double, z: Double, w: Double, h: Double) -> some View {
         let maxB = min(w - 56, 440.0), maxH = h * 0.58
         let seite = Double(b.size.width / max(1, b.size.height))
         let bw = min(maxB, maxH * seite), bh = bw / seite
-        let z = stufe == 1 ? min(1, ts / 0.6) : 0
         return Image(uiImage: b).resizable().scaledToFill()
             .frame(width: bw, height: bh)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -842,45 +908,105 @@ struct SpecialIntroView: View {
             .shadow(color: farben[0].opacity(0.45 * sanft), radius: 30)
             .scaleEffect(0.94 + 0.06 * sanft + 0.08 * z)
             .blur(radius: 16 * z)
-            .opacity(sanft * (1 - 0.72 * z))
+            .opacity(deckung * (1 - 0.72 * z))
             .position(x: w / 2, y: h * 0.47)
     }
 
-    private func zeitAnsicht(ts: Double, w: Double) -> some View {
-        func ein(_ ab: Double) -> Double { min(1, max(0, (ts - ab) / 0.5)) }
-        let zaehl = min(1, max(0, (ts - 0.9) / 1.5))
+    // MARK: Kalender und Zeit
+
+    private func zeitAnsicht(ts: Double, ta: Double?, w: Double) -> some View {
+        func ein(_ x: Double, _ ab: Double) -> Double { min(1, max(0, (x - ab) / 0.5)) }
+        let a = ta ?? -10
+        let zaehl = min(1, max(0, (a - 0.9) / 1.5))
         let tage = Int((Double(zeit.alleTage) * (1 - pow(1 - zaehl, 3))).rounded())
         return VStack(spacing: 6) {
             if let k = intro.title, !k.isEmpty {
                 Text(k.uppercased()).font(.system(size: 13, weight: .bold)).tracking(2.5)
-                    .foregroundStyle(farben[0]).opacity(ein(0.15)).offset(y: (1 - ein(0.15)) * 12)
+                    .foregroundStyle(farben[0]).opacity(ein(ts, 0.15)).offset(y: (1 - ein(ts, 0.15)) * 12)
             }
-            Text(Self.teil(zeit.jahre, "Jahr", "Jahre")).font(.system(size: 64, weight: .heavy))
-                .foregroundStyle(.white).opacity(ein(0.3)).offset(y: (1 - ein(0.3)) * 14)
-            Text(Self.rest(zeit)).font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85)).opacity(ein(0.5)).offset(y: (1 - ein(0.5)) * 12)
+            kalender(ta: ta, w: w)
+                .padding(.top, 16)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { kalRahmen = $0 }
+                .opacity(ein(ts, 0.3)).scaleEffect(0.92 + 0.08 * ein(ts, 0.3))
             Text("\(tage.formatted(.number.locale(Locale(identifier: "de_DE")))) Tage")
                 .font(.system(size: 40, weight: .heavy).monospacedDigit())
-                .foregroundStyle(farben[0]).padding(.top, 18).opacity(ein(0.8))
+                .foregroundStyle(farben[0]).padding(.top, 24).opacity(ein(a, 0.9))
             if let s = intro.since_text, !s.isEmpty {
-                Text(s).font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).opacity(ein(1.0))
+                Text(s).font(.system(size: 15)).foregroundStyle(.white.opacity(0.7)).opacity(ein(a, 1.1))
             }
             if let v = vergleich {
                 Text(v).font(.system(size: 17, weight: .medium)).italic()
                     .foregroundStyle(.white.opacity(0.92)).multilineTextAlignment(.center)
                     .frame(maxWidth: min(w - 48, 360))
-                    .padding(.top, 20)
-                    .opacity(ein(2.6)).offset(y: (1 - ein(2.6)) * 12)
+                    .padding(.top, 18)
+                    .opacity(ein(a, 2.4)).offset(y: (1 - ein(a, 2.4)) * 12)
             }
         }
-        .shadow(color: .black.opacity(0.5), radius: 10)
     }
 
-    private func tippHinweis(t: Double, ts: Double) -> some View {
-        let ab = stufe == 0 ? max(0, t - Self.bildVoll - 1.2) : max(0, ts - 4)
+    /// Abreißkalender: oben das Blatt von gestern, es wird gezupft und fällt gedreht weg, darunter steht heute.
+    private func kalender(ta: Double?, w: Double) -> some View {
+        let kw = min(w - 80, 290.0), kh = (kw * 0.74).rounded()
+        let p = ta.map { min(1, max(0, $0 / Self.reissDauer)) } ?? 0
+        let zupf = min(1, p / 0.18)
+        let fall = max(0, (p - 0.18) / 0.82)
+        let fe = fall * fall
+        let heute = Date()
+        let gesternTag = Calendar.current.date(byAdding: .day, value: -1, to: heute) ?? heute
+        return ZStack(alignment: .top) {
+            // Blätter darunter: die Dicke des Blocks
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.62))
+                .frame(width: kw * 0.96, height: kh).offset(y: 8)
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.8))
+                .frame(width: kw * 0.98, height: kh).offset(y: 4)
+            blatt(zeit, datum: heute, kw: kw, kh: kh)
+            if let g = gestern, p < 1 {
+                blatt(g, datum: gesternTag, kw: kw, kh: kh)
+                    .rotationEffect(.degrees(-5 * zupf - 34 * fe), anchor: .topTrailing)
+                    .rotation3DEffect(.degrees(30 * fall), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.5)
+                    .offset(x: -50 * fe, y: 2 * zupf + 720 * fe)
+                    .opacity(1 - max(0, (fall - 0.75) / 0.25))
+            }
+            // Bindung oben
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(LinearGradient(colors: [Color(white: 0.3), Color(white: 0.1)], startPoint: .top, endPoint: .bottom))
+                .frame(width: kw + 20, height: 20)
+                .offset(y: -8)
+                .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
+        }
+        .frame(width: kw, height: kh + 8, alignment: .top)
+    }
+
+    private func blatt(_ z: Zeit, datum: Date, kw: Double, kh: Double) -> some View {
+        VStack(spacing: 0) {
+            Text(Self.datumText(datum)).font(.system(size: 14, weight: .bold)).tracking(1)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.top, 20).padding(.bottom, 8)
+                .background(farben[0])
+            VStack(spacing: 4) {
+                Text(Self.teil(z.jahre, "Jahr", "Jahre")).font(.system(size: 54, weight: .heavy))
+                    .foregroundStyle(Color(white: 0.12)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(Self.rest(z)).font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color(white: 0.38)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: kw, height: kh)
+        .background(Color(red: 0.98, green: 0.97, blue: 0.95))
+        .clipShape(Blattform())
+        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+    }
+
+    private func tippHinweis(t: Double, ta: Double?) -> some View {
+        let ab = stufe == 0 ? max(0, t - Self.bildVoll - 1.2) : max(0, (ta ?? 0) - 3.5)
         let puls = 0.55 + 0.45 * sin(Date().timeIntervalSinceReferenceDate * 3)
         return Image(systemName: "hand.tap.fill").font(.system(size: 22))
             .foregroundStyle(.white.opacity(0.5 * min(1, ab) * puls))
+    }
+
+    nonisolated static func datumText(_ d: Date) -> String {
+        d.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "de_DE")))
     }
 
     nonisolated static func teil(_ n: Int, _ eins: String, _ viele: String) -> String { "\(n) \(n == 1 ? eins : viele)" }
@@ -955,15 +1081,21 @@ struct SpecialIntroView: View {
         let farben: [Color]
     }
 
-    /// Start, Flugzeit, Startpunkt x, Ziel x/y (Anteile), Größe der Form (Anteil der Breite), Teilchen, Haltezeit
-    private struct Rakete { let los, flug, x0, ax, ay, groesse: Double; let n: Int; let halten: Double }
+    /// Start, Flugzeit, Startpunkt x, Platzpunkt x/y (Anteile von Breite und Höhe)
+    private struct Rakete { let los, flug, x0, ax, ay: Double }
     nonisolated private static let raketen: [Rakete] = [
-        Rakete(los: 0.15, flug: 1.05, x0: 0.30, ax: 0.27, ay: 0.22, groesse: 0.36, n: 64, halten: 0.8),
-        Rakete(los: 0.55, flug: 1.00, x0: 0.72, ax: 0.74, ay: 0.18, groesse: 0.32, n: 60, halten: 0.8),
-        Rakete(los: 0.95, flug: 1.10, x0: 0.42, ax: 0.36, ay: 0.44, groesse: 0.28, n: 56, halten: 0.7),
-        Rakete(los: 1.35, flug: 1.00, x0: 0.60, ax: 0.68, ay: 0.40, groesse: 0.30, n: 56, halten: 0.7),
-        Rakete(los: 1.85, flug: 1.15, x0: 0.50, ax: 0.50, ay: 0.40, groesse: 0.82, n: 160, halten: 1.5),
+        Rakete(los: 0.10, flug: 1.05, x0: 0.24, ax: 0.20, ay: 0.24),
+        Rakete(los: 0.40, flug: 1.00, x0: 0.78, ax: 0.80, ay: 0.20),
+        Rakete(los: 0.70, flug: 1.10, x0: 0.34, ax: 0.26, ay: 0.62),
+        Rakete(los: 1.00, flug: 1.00, x0: 0.68, ax: 0.76, ay: 0.58),
+        Rakete(los: 1.30, flug: 1.15, x0: 0.50, ax: 0.50, ay: 0.36),
     ]
+    /// Alle Funken sammeln sich zu einer gemeinsamen Form: Mitte und Größe
+    nonisolated private static let formX = 0.5, formY = 0.45, formGroesse = 0.86
+    nonisolated private static let spruehen = 0.55     // Kugel nach dem Platzen
+    nonisolated private static let sammeln = 1.25      // Flug in die gemeinsame Form
+    nonisolated private static let schlag = 4.35       // die fertige Form pocht einmal
+    nonisolated private static let aufloesen = 4.9     // dann rieselt sie, während das Foto kommt
 
     nonisolated private static func rnd(_ i: Int, _ k: Int) -> Double {
         var x = UInt64(truncatingIfNeeded: i &* 73_856_093 ^ k &* 19_349_663) &+ 0x9E37_79B9_7F4A_7C15
@@ -979,12 +1111,27 @@ struct SpecialIntroView: View {
         ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(c.opacity(a)))
     }
 
+    /// Raketen steigen auf und platzen als Kugel; die Funken jeder Rakete fliegen dann zu ihrem Stück der
+    /// gemeinsamen Form (dem Teil, der ihr am nächsten liegt). Die fertige Form pocht und rieselt weg.
     nonisolated private static func zeichne(_ ctx: inout GraphicsContext, _ s: Szene) {
         guard s.t > 0, !s.punkte.isEmpty else { return }
         ctx.blendMode = .plusLighter
         let basis = min(s.w, s.h * 0.62)
         let nf = s.farben.count
-        for (i, r) in raketen.enumerated() {
+        let cx = formX * s.w, cy = formY * s.h
+        let gross = formGroesse * basis
+        let n = s.punkte.count, m = max(1, n / raketen.count)
+        // Reihenfolge der Raketen nach ihrem Winkel zur Mitte: so passt ihr Stück der Form zu ihrem Platzpunkt
+        let rang = raketen.indices.sorted {
+            atan2(raketen[$0].ay * s.h - cy, raketen[$0].ax * s.w - cx) < atan2(raketen[$1].ay * s.h - cy, raketen[$1].ax * s.w - cx)
+        }
+        let sq = min(1, max(0, (s.t - schlag) / 0.45))
+        let puls = 1 + 0.06 * sin(Double.pi * sq)
+        let ab = s.t - aufloesen
+        let blass = ab > 0 ? max(0, 1 - ab / 1.3) : 1
+        guard blass > 0 else { return }
+        for (rg, i) in rang.enumerated() {
+            let r = raketen[i]
             let ax = r.ax * s.w, ay = r.ay * s.h
             let x0 = r.x0 * s.w, y0 = s.h + 10
             let farbe = s.farben[i % nf]
@@ -1005,7 +1152,6 @@ struct SpecialIntroView: View {
                 punkt(&ctx, x, y, 2.8, .white, 1)
                 punkt(&ctx, x, y, 3.5, farbe, 0.6)
             }
-            // Zerfall zur Form
             let te = s.t - r.los - r.flug
             guard te >= 0 else { continue }
             if te < 0.35 {
@@ -1013,21 +1159,58 @@ struct SpecialIntroView: View {
                 ctx.fill(Path(ellipseIn: CGRect(x: ax - rr, y: ay - rr, width: rr * 2, height: rr * 2)),
                          with: .color(.white.opacity((1 - te / 0.35) * 0.28)))
             }
-            let gross = r.groesse * basis
-            let weg = 1 - pow(1 - min(1, te / 0.6), 3)
-            let ab = te - 0.6 - r.halten
-            let blass = ab > 0 ? max(0, 1 - ab / 1.1) : 1
-            guard blass > 0 else { continue }
-            let schritt = max(1, s.punkte.count / r.n)
-            for j in 0..<r.n {
-                let f = s.punkte[(j * schritt) % s.punkte.count]
-                let tx = ax + f.x * gross, ty = ay + f.y * gross
-                var x = ax + (tx - ax) * weg, y = ay + (ty - ay) * weg
-                if ab > 0 { y += 60 * ab * ab + 14 * ab; x += (rnd(j, i + 7) - 0.5) * 18 * ab }
-                let funkeln = te > 0.6 ? 0.68 + 0.32 * sin(s.t * 17 + Double(j) * 1.7) : 1
-                let c = i == raketen.count - 1 ? s.farben[j % nf] : farbe
-                punkt(&ctx, x, y, i == raketen.count - 1 ? 2.5 : 2.1, c, blass * funkeln)
+            let kugel = 0.17 * basis
+            let anzahl = rg == raketen.count - 1 ? n - rg * m : m
+            for j in 0..<anzahl {
+                let g = rg * m + j
+                let f = s.punkte[g % n]
+                let w = Double(j) / Double(anzahl) * 2 * Double.pi + (rnd(g, 3) - 0.5) * 0.5
+                let v = (0.55 + 0.45 * rnd(g, 5)) * kugel
+                // Kugel: schnell auseinander, wird langsamer, sinkt etwas
+                let q1 = min(1, te / spruehen)
+                let e1 = 1 - pow(1 - q1, 3)
+                let kx = ax + cos(w) * v * e1, ky = ay + sin(w) * v * e1 + 10 * q1 * q1
+                var x = kx, y = ky
+                var a = 1.0
+                if te > spruehen {
+                    // Sammeln: sanft zum eigenen Punkt der Form, mit einem kleinen Bogen
+                    let q = min(1, (te - spruehen) / sammeln)
+                    let e = q * q * (3 - 2 * q)
+                    let tx = cx + f.x * gross * puls, ty = cy + f.y * gross * puls
+                    let bogen = sin(Double.pi * q) * 26 * (rnd(g, 9) - 0.5)
+                    let dx = tx - kx, dy = ty - ky, l = max(1, (dx * dx + dy * dy).squareRoot())
+                    x = kx + dx * e - dy / l * bogen
+                    y = ky + dy * e + dx / l * bogen
+                    if q >= 1 { a = 0.7 + 0.3 * sin(s.t * 17 + Double(g) * 1.7) }
+                } else {
+                    a = 1 - 0.25 * q1
+                }
+                if ab > 0 { y += 50 * ab * ab + 12 * ab; x += (rnd(g, i + 7) - 0.5) * 16 * ab }
+                let c = rnd(g, 11) < 0.2 ? Color.white : farbe
+                punkt(&ctx, x, y, te < spruehen ? 2.6 : 2.3, c, a * blass)
             }
         }
+    }
+}
+
+/// Kalenderblatt: oben gezackt (abgerissen), unten runde Ecken.
+private struct Blattform: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let zahn = 5.0, n = max(8, Int(r.width / 9))
+        let breite = r.width / Double(n)
+        p.move(to: CGPoint(x: r.minX, y: r.minY + zahn))
+        for i in 1...n {
+            let x = r.minX + breite * Double(i)
+            p.addLine(to: CGPoint(x: x - breite / 2, y: r.minY))
+            p.addLine(to: CGPoint(x: x, y: r.minY + zahn))
+        }
+        let rr = 12.0
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - rr))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - rr, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + rr, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - rr), control: CGPoint(x: r.minX, y: r.maxY))
+        p.closeSubpath()
+        return p
     }
 }
