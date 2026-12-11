@@ -245,7 +245,9 @@ class H(BaseHTTPRequestHandler):
                 SPECIAL["intro"] = {"image": "/cover/12.png", "since": time.time() - 400 * 86400, "title": "Probe-Zeit",
                                     "since_text": "seit der Probe", "form": "star.fill", "compare": ["Probe-Vergleich."],
                                     "uri": "ytpl:probe", "autoplay": True, "again_min": 60,
-                                    "images": ["/cover/12.png", "/cover/3.png"], "video": "/special/video.mp4"}
+                                    "images": ["/cover/12.png", "/cover/3.png"], "video": "/special/video.mp4",
+                                    "brief": ["Probe-Zeile eins.", "Probe-Zeile zwei, etwas länger als die erste.",
+                                              "Probe-Unterschrift"]}
             if an and d.get("autoplay"):
                 SPECIAL["card"]["autoplay"] = True
             if an and d.get("anhang"):

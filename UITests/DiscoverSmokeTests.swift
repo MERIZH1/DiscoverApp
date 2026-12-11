@@ -274,11 +274,12 @@ final class DiscoverSmokeTests: XCTestCase {
         let v = app.descendants(matching: .any).matching(identifier: "special.intro").firstMatch
         XCTAssertTrue(v.waitForExistence(timeout: 15), "Vorspann fehlt")
         sleep(2)
-        shotNow("60-vorspann-platzen")
+        shotNow("60-vorspann-raketen")
         sleep(1)
-        shotNow("61-vorspann-sammeln")
+        shotNow("61-vorspann-form")
         sleep(1)
-        shotNow("61b-vorspann-form")
+        usleep(500_000)
+        shotNow("61b-vorspann-funkenregen")
         sleep(3)
         shotNow("62-vorspann-foto1")
         sleep(4)
@@ -300,13 +301,29 @@ final class DiscoverSmokeTests: XCTestCase {
         sleep(2)
         shotNow("64-vorspann-video")
         vzu.tap()
+        // Nach dem Video der Brief: Tippen zeigt alles, nochmal Tippen öffnet die Playlist
+        let brief = app.descendants(matching: .any).matching(identifier: "special.brief").firstMatch
+        XCTAssertTrue(brief.waitForExistence(timeout: 10), "Brief fehlt")
+        sleep(3)
+        shotNow("65-vorspann-brief")
+        brief.tap()
+        sleep(1)
+        shotNow("65b-vorspann-brief-ganz")
+        XCTAssertTrue(brief.label.contains("Probe-Unterschrift"), "Brief unvollständig: \(brief.label)")
+        brief.tap()
         XCTAssertTrue(app.staticTexts["Kapitel 2"].firstMatch.waitForExistence(timeout: 10), "Playlist geht nicht auf")
         sleep(1)
-        shotNow("65-vorspann-playlist")
+        shotNow("66-vorspann-playlist")
         // Tippen irgendwo sprüht weiter
         app.staticTexts["Kapitel 2"].firstMatch.tap()
         usleep(300_000)
-        shotNow("66-tippen-spruehen")
+        shotNow("67-tippen-spruehen")
+        // Neustart mit gemerktem Sonderdesign (Tippen an): darf nicht abstürzen
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20), "Neustart mit gemerktem Sonderdesign stürzt ab")
+        sleep(2)
+        shotNow("68-neustart")
     }
 
     /// Sonderkarte mit „autoplay“: Antippen öffnet die Playlist und spielt ab Song 1. Die Playlist zeigt ihren

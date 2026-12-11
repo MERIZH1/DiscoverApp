@@ -229,7 +229,8 @@ struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var special = SpecialTheme.shared
     @State private var resumeAfterVideo = false
-    @State private var nachVideo: SpecialIntro?     // Vorspann mit Video: danach die Playlist
+    @State private var nachVideo: SpecialIntro?     // Vorspann mit Video: danach Brief und Playlist
+    @State private var briefFuer: SpecialIntro?     // Brief nach dem Video, danach die Playlist
     @Namespace private var playerZoom
 
     var body: some View {
@@ -270,7 +271,8 @@ struct MainView: View {
         }
         .animation(Motion.spring, value: special.noticeDue && special.notice != nil)
         .overlay {
-            if let m = special.message, !special.introOffen {
+            // Bringt der Vorspann einen Brief mit, ersetzt der die Nachricht
+            if let m = special.message, !special.introOffen, special.intro?.brief?.isEmpty ?? true {
                 SpecialMessageView(message: m, close: { special.closeMessage() }, play: {
                     special.closeMessage()
                     guard let uri = m.uri else { return }
@@ -293,10 +295,20 @@ struct MainView: View {
             }
         }
         .animation(.easeOut(duration: 0.5), value: special.introOffen)
+        .overlay {
+            if let i = briefFuer, let b = i.brief, !b.isEmpty {
+                SpecialBriefView(zeilen: b, farbe: Theme.accent) {
+                    briefFuer = nil
+                    playlistNachIntro(i)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.6), value: briefFuer != nil)
         .fullScreenCover(isPresented: $special.videoOpen, onDismiss: {
             special.videoClosed()
             if resumeAfterVideo { player.resume(); resumeAfterVideo = false }
-            if let i = nachVideo { nachVideo = nil; playlistNachIntro(i) }
+            if let i = nachVideo { nachVideo = nil; weiterNachVideo(i) }
         }) {
             if let p = special.videoPath, let u = app.api.absoluteURL(p) {
                 SpecialVideoView(url: u) { special.videoFinished() }
@@ -370,6 +382,12 @@ struct MainView: View {
             special.openIntroVideo(v)
             return
         }
+        weiterNachVideo(i)
+    }
+
+    /// Nach dem Video (oder ohne Video): erst der Brief, wenn es einen gibt, dann die Playlist.
+    private func weiterNachVideo(_ i: SpecialIntro) {
+        if let b = i.brief, !b.isEmpty { briefFuer = i; return }
         playlistNachIntro(i)
     }
 

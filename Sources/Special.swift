@@ -59,6 +59,7 @@ struct SpecialIntro: Codable, Equatable {
     var again_min: Int?
     var images: [String]?    // mehrere Fotos nacheinander (sonst `image`)
     var video: String?       // läuft am Ende, danach die Playlist
+    var brief: [String]?     // nach dem Video Zeile für Zeile, die letzte ist der Gruß
 }
 
 struct SpecialResponse: Codable {
@@ -154,7 +155,7 @@ final class SpecialTheme: ObservableObject {
             if intro != nil { intro = nil }
             if introOffen { introOffen = false }
             if active { look = SpecialLook(); id = "" }
-            SpecialTippen.shared.update(an: false)
+            Task { @MainActor in SpecialTippen.shared.update(an: false) }
             end = 0
             UserDefaults.standard.removeObject(forKey: key)
             return
@@ -173,7 +174,10 @@ final class SpecialTheme: ObservableObject {
         // Vorspann einmal je App-Start (auch wenn das Sonderdesign erst während der Nutzung beginnt),
         // sonst nur beim Zurückkehren in die App (appAktiv), nicht bei jeder Nachfrage alle 5 Minuten
         if intro != nil, !introBeimStart { introBeimStart = true; introPruefen() }
-        SpecialTippen.shared.update(an: l.taps == true)
+        // Erst nach dieser Runde: apply läuft auch beim Anlegen von SpecialTheme.shared (gemerkter Stand), und das
+        // Fenster baut eine SpecialLayer, die SpecialTheme.shared braucht -> sonst Absturz bei jedem Start
+        let tippen = l.taps == true
+        Task { @MainActor in SpecialTippen.shared.update(an: tippen) }
         applyOnce(r)
         if let d = try? JSONEncoder().encode(r) { UserDefaults.standard.set(d, forKey: key) }
     }
@@ -761,8 +765,8 @@ struct SpecialIntroView: View {
     @State private var kalRahmen: CGRect = .zero
 
     /// Ab hier ist das erste Foto ganz zu sehen; jedes weitere kommt `fotoTakt` Sekunden später.
-    private static let bildAb = 4.9
-    private static let bildVoll = 6.7
+    private static let bildAb = 4.6
+    private static let bildVoll = 6.4
     private static let fotoTakt = 3.6
     private static let reissDauer = 1.15
 
@@ -806,7 +810,7 @@ struct SpecialIntroView: View {
         .accessibilityAction { tippen() }
         .accessibilityIdentifier("special.intro")
         .onAppear {
-            punkte = Self.formPunkte(intro.form ?? "circle.fill", anzahl: 180)
+            punkte = Self.formPunkte(intro.form ?? "circle.fill", anzahl: 200)
             vergleich = intro.compare?.randomElement()
             zeit = Self.rechne(intro.since ?? 0)
             if zeit.alleTage >= 1, let g = Calendar.current.date(byAdding: .day, value: -1, to: Date()) {
@@ -1081,21 +1085,19 @@ struct SpecialIntroView: View {
         let farben: [Color]
     }
 
-    /// Start, Flugzeit, Startpunkt x, Platzpunkt x/y (Anteile von Breite und Höhe)
-    private struct Rakete { let los, flug, x0, ax, ay: Double }
+    /// Start, Flugzeit, Startpunkt x, Platzpunkt x/y (Anteile von Breite und Höhe), Farbe; `zu`: fliegt zur Mitte
+    /// und platzt dort mit den anderen zusammen als die Form
+    private struct Rakete { let los, flug, x0, ax, ay: Double; let f: Int; let zu: Bool }
     nonisolated private static let raketen: [Rakete] = [
-        Rakete(los: 0.10, flug: 1.05, x0: 0.24, ax: 0.20, ay: 0.24),
-        Rakete(los: 0.40, flug: 1.00, x0: 0.78, ax: 0.80, ay: 0.20),
-        Rakete(los: 0.70, flug: 1.10, x0: 0.34, ax: 0.26, ay: 0.62),
-        Rakete(los: 1.00, flug: 1.00, x0: 0.68, ax: 0.76, ay: 0.58),
-        Rakete(los: 1.30, flug: 1.15, x0: 0.50, ax: 0.50, ay: 0.36),
+        Rakete(los: 0.10, flug: 1.00, x0: 0.22, ax: 0.24, ay: 0.26, f: 1, zu: false),
+        Rakete(los: 0.45, flug: 1.00, x0: 0.80, ax: 0.77, ay: 0.21, f: 2, zu: false),
+        Rakete(los: 1.20, flug: 1.30, x0: 0.16, ax: 0.50, ay: 0.40, f: 0, zu: true),
+        Rakete(los: 1.20, flug: 1.30, x0: 0.50, ax: 0.50, ay: 0.40, f: 0, zu: true),
+        Rakete(los: 1.20, flug: 1.30, x0: 0.84, ax: 0.50, ay: 0.40, f: 0, zu: true),
     ]
-    /// Alle Funken sammeln sich zu einer gemeinsamen Form: Mitte und Größe
-    nonisolated private static let formX = 0.5, formY = 0.45, formGroesse = 0.86
-    nonisolated private static let spruehen = 0.55     // Kugel nach dem Platzen
-    nonisolated private static let sammeln = 1.25      // Flug in die gemeinsame Form
-    nonisolated private static let schlag = 4.35       // die fertige Form pocht einmal
-    nonisolated private static let aufloesen = 4.9     // dann rieselt sie, während das Foto kommt
+    /// Die Form platzt bei `formT` aus der Mitte, ist nach `auf` offen, hängt `halten` und regnet in `regen` herunter
+    nonisolated private static let formT = 2.5, formX = 0.5, formY = 0.40, formGroesse = 0.82
+    nonisolated private static let auf = 0.9, halten = 1.0, regen = 2.0
 
     nonisolated private static func rnd(_ i: Int, _ k: Int) -> Double {
         var x = UInt64(truncatingIfNeeded: i &* 73_856_093 ^ k &* 19_349_663) &+ 0x9E37_79B9_7F4A_7C15
@@ -1111,36 +1113,31 @@ struct SpecialIntroView: View {
         ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(c.opacity(a)))
     }
 
-    /// Raketen steigen auf und platzen als Kugel; die Funken jeder Rakete fliegen dann zu ihrem Stück der
-    /// gemeinsamen Form (dem Teil, der ihr am nächsten liegt). Die fertige Form pocht und rieselt weg.
+    nonisolated private static func blitz(_ ctx: inout GraphicsContext, _ x: Double, _ y: Double, _ r: Double, _ a: Double, _ c: Color) {
+        guard a > 0.01 else { return }
+        let g = Gradient(stops: [.init(color: .white.opacity(a), location: 0), .init(color: c.opacity(a * 0.5), location: 0.35),
+                                 .init(color: c.opacity(0), location: 1)])
+        ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                 with: .radialGradient(g, center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r))
+    }
+
+    /// Zwei Raketen platzen rund, ihre Funken regnen herunter. Dann fliegen drei zusammen zur Mitte und platzen dort
+    /// gemeinsam: Die Funken schießen in der Form auseinander, sie hängt kurz und regnet dann Funke für Funke herunter
+    /// (jeder fällt anders schnell, glimmt anders lang und zieht einen Schweif).
     nonisolated private static func zeichne(_ ctx: inout GraphicsContext, _ s: Szene) {
-        guard s.t > 0, !s.punkte.isEmpty else { return }
+        guard s.t > 0, s.t < formT + auf + halten + regen + 0.8, !s.punkte.isEmpty else { return }
         ctx.blendMode = .plusLighter
         let basis = min(s.w, s.h * 0.62)
         let nf = s.farben.count
-        let cx = formX * s.w, cy = formY * s.h
-        let gross = formGroesse * basis
-        let n = s.punkte.count, m = max(1, n / raketen.count)
-        // Reihenfolge der Raketen nach ihrem Winkel zur Mitte: so passt ihr Stück der Form zu ihrem Platzpunkt
-        let rang = raketen.indices.sorted {
-            atan2(raketen[$0].ay * s.h - cy, raketen[$0].ax * s.w - cx) < atan2(raketen[$1].ay * s.h - cy, raketen[$1].ax * s.w - cx)
-        }
-        let sq = min(1, max(0, (s.t - schlag) / 0.45))
-        let puls = 1 + 0.06 * sin(Double.pi * sq)
-        let ab = s.t - aufloesen
-        let blass = ab > 0 ? max(0, 1 - ab / 1.3) : 1
-        guard blass > 0 else { return }
-        for (rg, i) in rang.enumerated() {
-            let r = raketen[i]
+        for (i, r) in raketen.enumerated() {
             let ax = r.ax * s.w, ay = r.ay * s.h
             let x0 = r.x0 * s.w, y0 = s.h + 10
-            let farbe = s.farben[i % nf]
+            let farbe = s.farben[r.f % nf]
             // Aufstieg: wird oben langsamer, zieht eine Spur
             let p = (s.t - r.los) / r.flug
             if p > 0 && p < 1 {
                 func lage(_ q: Double) -> (Double, Double) {
-                    let e = 1 - pow(1 - q, 2.2)
-                    return (x0 + (ax - x0) * q + sin(q * 9 + Double(i)) * 3, y0 + (ay - y0) * e)
+                    (x0 + (ax - x0) * (1 - pow(1 - q, 1.6)) + sin(q * 9 + Double(i)) * 3, y0 + (ay - y0) * (1 - pow(1 - q, 2.2)))
                 }
                 for k in stride(from: 14, through: 1, by: -1) {
                     let q = p - Double(k) * 0.016
@@ -1152,42 +1149,53 @@ struct SpecialIntroView: View {
                 punkt(&ctx, x, y, 2.8, .white, 1)
                 punkt(&ctx, x, y, 3.5, farbe, 0.6)
             }
+            guard !r.zu else { continue }
+            // Runde Kugel: schnell auseinander, wird langsamer, dann regnen die Funken mit Schweif herunter
             let te = s.t - r.los - r.flug
-            guard te >= 0 else { continue }
-            if te < 0.35 {
-                let rr = 24 + te * 180
-                ctx.fill(Path(ellipseIn: CGRect(x: ax - rr, y: ay - rr, width: rr * 2, height: rr * 2)),
-                         with: .color(.white.opacity((1 - te / 0.35) * 0.28)))
-            }
-            let kugel = 0.17 * basis
-            let anzahl = rg == raketen.count - 1 ? n - rg * m : m
-            for j in 0..<anzahl {
-                let g = rg * m + j
-                let f = s.punkte[g % n]
-                let w = Double(j) / Double(anzahl) * 2 * Double.pi + (rnd(g, 3) - 0.5) * 0.5
-                let v = (0.55 + 0.45 * rnd(g, 5)) * kugel
-                // Kugel: schnell auseinander, wird langsamer, sinkt etwas
-                let q1 = min(1, te / spruehen)
-                let e1 = 1 - pow(1 - q1, 3)
-                let kx = ax + cos(w) * v * e1, ky = ay + sin(w) * v * e1 + 10 * q1 * q1
-                var x = kx, y = ky
-                var a = 1.0
-                if te > spruehen {
-                    // Sammeln: sanft zum eigenen Punkt der Form, mit einem kleinen Bogen
-                    let q = min(1, (te - spruehen) / sammeln)
-                    let e = q * q * (3 - 2 * q)
-                    let tx = cx + f.x * gross * puls, ty = cy + f.y * gross * puls
-                    let bogen = sin(Double.pi * q) * 26 * (rnd(g, 9) - 0.5)
-                    let dx = tx - kx, dy = ty - ky, l = max(1, (dx * dx + dy * dy).squareRoot())
-                    x = kx + dx * e - dy / l * bogen
-                    y = ky + dy * e + dx / l * bogen
-                    if q >= 1 { a = 0.7 + 0.3 * sin(s.t * 17 + Double(g) * 1.7) }
-                } else {
-                    a = 1 - 0.25 * q1
+            guard te >= 0, te <= 2.4 else { continue }
+            if te < 0.3 { blitz(&ctx, ax, ay, 30 + te * 160, (1 - te / 0.3) * 0.5, farbe) }
+            let gross = 0.15 * basis, n = 70
+            let a = max(0, 1 - te / 2.4)
+            for j in 0..<n {
+                let wi = Double(j) / Double(n) * 2 * Double.pi + (rnd(j, i) - 0.5) * 0.3
+                let v = (0.7 + 0.3 * rnd(j, i + 3)) * gross
+                let aj = a * (te > 0.8 ? 0.6 + 0.4 * sin(s.t * 19 + Double(j)) : 1)
+                for k in stride(from: 2, through: 0, by: -1) {
+                    let tt = te - Double(k) * 0.06
+                    guard tt >= 0 else { continue }
+                    let e = 1 - pow(1 - min(1, tt / 0.8), 3)
+                    let x = ax + cos(wi) * v * e, y = ay + sin(wi) * v * e + 30 * tt * tt
+                    let c = k == 0 && rnd(j, 9) < 0.25 ? Color.white : farbe
+                    punkt(&ctx, x, y, k > 0 ? 1.2 : 1.9, c, aj * (k > 0 ? 0.35 : 1))
                 }
-                if ab > 0 { y += 50 * ab * ab + 12 * ab; x += (rnd(g, i + 7) - 0.5) * 16 * ab }
-                let c = rnd(g, 11) < 0.2 ? Color.white : farbe
-                punkt(&ctx, x, y, te < spruehen ? 2.6 : 2.3, c, a * blass)
+            }
+        }
+        // Die gemeinsame Form
+        let te = s.t - formT
+        guard te >= 0 else { return }
+        let cx = formX * s.w, cy = formY * s.h, gross = formGroesse * basis
+        if te < 0.5 { blitz(&ctx, cx, cy, 60 + te * 320, (1 - te / 0.5) * 0.7, s.farben[0]) }
+        for (j, f) in s.punkte.enumerated() {
+            let verz = rnd(j, 13) * 0.35
+            let tr = te - auf - halten - verz
+            let dauer = regen * (0.55 + 0.45 * rnd(j, 19))
+            let blass = tr > 0 ? max(0, 1 - tr / dauer) : 1
+            guard blass > 0 else { continue }
+            let fall = 40 + 80 * rnd(j, 17), drift = (rnd(j, 7) - 0.5) * 22
+            let fj = s.farben[j % nf]
+            let a = blass * (te > auf ? 0.68 + 0.32 * sin(s.t * 17 + Double(j) * 1.7) : 1)
+            let spur = tr > 0 ? 5 : (te < auf ? 2 : 0)
+            let dt = tr > 0 ? 0.035 : 0.05
+            for k in stride(from: spur, through: 0, by: -1) {
+                let tt = te - Double(k) * dt
+                guard tt >= 0 else { continue }
+                let e = 1 - pow(1 - min(1, tt / auf), 3)
+                var x = cx + f.x * gross * e, y = cy + f.y * gross * e + 6 * tt * tt
+                let r2 = tt - auf - halten - verz
+                if r2 > 0 { y += fall * r2 * r2 + 8 * r2; x += drift * r2 }
+                let c = k == 0 && rnd(j, 11) < 0.18 ? Color.white : fj
+                let ak = k > 0 ? 0.22 * (1 - Double(k) / Double(spur + 1)) : 1
+                punkt(&ctx, x, y, k > 0 ? 1.1 : (tr > 0 ? 2.0 : 2.4), c, a * ak)
             }
         }
     }
@@ -1212,5 +1220,78 @@ private struct Blattform: Shape {
         p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - rr), control: CGPoint(x: r.minX, y: r.maxY))
         p.closeSubpath()
         return p
+    }
+}
+
+/// Brief nach dem Video: Zeile für Zeile (längere bleiben länger allein), die letzte ist der Gruß.
+/// Tippen zeigt sofort alles, nochmal Tippen schließt.
+struct SpecialBriefView: View {
+    let zeilen: [String]
+    let farbe: Color
+    let fertig: () -> Void
+    @State private var sichtbar = 0
+    @State private var allesDa = false
+    @State private var lauf: Task<Void, Never>?
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.96).ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 16) {
+                        ForEach(Array(zeilen.enumerated()), id: \.offset) { i, z in
+                            let gruss = i == zeilen.count - 1
+                            Text(z)
+                                .font(.system(size: gruss ? 21 : 20, weight: gruss ? .bold : .medium))
+                                .italic(gruss)
+                                .foregroundStyle(gruss ? farbe : .white)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, gruss ? 8 : 0)
+                                .opacity(i < sichtbar ? 1 : 0)
+                                .offset(y: i < sichtbar ? 0 : 10)
+                        }
+                    }
+                    .frame(maxWidth: 520)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 70)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+                .scrollIndicators(.hidden)
+                Image(systemName: "hand.tap.fill").font(.system(size: 22))
+                    .foregroundStyle(.white.opacity(allesDa ? 0.45 : 0))
+                    .padding(.bottom, max(30, geo.safeAreaInsets.bottom + 10))
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { tippen() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { tippen() }
+        .accessibilityIdentifier("special.brief")
+        .onAppear { starten() }
+        .onDisappear { lauf?.cancel() }
+    }
+
+    private func starten() {
+        lauf?.cancel()
+        lauf = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            for z in zeilen {     // so viele Runden wie Zeilen, dann Schluss
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 1.1)) { sichtbar += 1 }
+                try? await Task.sleep(nanoseconds: UInt64((1.4 + Double(z.count) * 0.045) * 1_000_000_000))
+            }
+            withAnimation(.easeIn(duration: 0.6)) { allesDa = true }
+        }
+    }
+
+    private func tippen() {
+        Haptics.tap()
+        if sichtbar < zeilen.count {
+            lauf?.cancel()
+            withAnimation(.easeOut(duration: 0.4)) { sichtbar = zeilen.count; allesDa = true }
+        } else {
+            fertig()
+        }
     }
 }
