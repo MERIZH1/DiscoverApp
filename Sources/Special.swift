@@ -1236,7 +1236,7 @@ struct SpecialBriefView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                Color.black.opacity(0.96).ignoresSafeArea()
+                Color.black.opacity(0.98).ignoresSafeArea()
                 ScrollView {
                     VStack(spacing: 16) {
                         ForEach(Array(zeilen.enumerated()), id: \.offset) { i, z in
@@ -1264,7 +1264,8 @@ struct SpecialBriefView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { tippen() }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(zeilen.prefix(sichtbar).joined(separator: "\n"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { tippen() }
         .accessibilityIdentifier("special.brief")
