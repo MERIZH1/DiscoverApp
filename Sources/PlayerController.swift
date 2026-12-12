@@ -712,7 +712,12 @@ final class PlayerController: ObservableObject {
 
     /// Startet Einfach hören (modus nil) oder Nur Neues (modus "entdecker"). Gibt eine Fehlermeldung zurück oder nil.
     func startLauf(modus: String? = nil) async -> String? {
-        let r = await api.lauf("start", [:], modus: modus)
+        // Unterbrochen: beim selben Song weiter statt einer neuen Abfolge (Max 12.12.2026). Noch geladen und nur
+        // pausiert: einfach weiterspielen. Sonst sucht der Server die Stelle. Läuft der Modus gerade, gibt es wie
+        // bisher eine neue Abfolge.
+        let gleich = laufSitzung != nil && laufModus == modus && current != nil
+        if gleich && !isPlaying { resume(); return nil }
+        let r = await api.lauf("start", ["neu": gleich && isPlaying], modus: modus)
         guard let a = r.antwort, a.ok, let s = a.sitzung, let tr = a.tracks, !tr.isEmpty else {
             if r.status == 409 {
                 return modus == "entdecker" ? "Ich suche gerade neue Songs für dich. In ein paar Minuten nochmal versuchen."
@@ -730,6 +735,7 @@ final class PlayerController: ObservableObject {
         index = 0
         laufSitzung = s
         laufGruende = r.gruende
+        if a.fortsetzen == true, let p = a.pos, p > 2 { handoffPosition = p }   // Seek, sobald der Player bereit ist
         loadCurrent(autoplay: true)
         return nil
     }

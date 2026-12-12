@@ -936,6 +936,8 @@ final class APIClient: ObservableObject {
     struct LaufAntwort: Decodable {
         let ok: Bool; let sitzung: String?; let tracks: [Track]?; let error: String?
         let behalten: [String]?; let ersetzen: Bool?
+        /// Knopf nach Unterbrechung: derselbe Lauf, erster Song ab `pos` Sekunden (Server seit 12.12.2026)
+        let fortsetzen: Bool?; let pos: Double?
     }
     /// Grund je Song („weil du Adele oft hörst“), steht neben dem Track im Feld „lauf“.
     private struct LaufGruende: Decodable {
