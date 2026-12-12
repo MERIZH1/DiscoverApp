@@ -716,7 +716,11 @@ final class PlayerController: ObservableObject {
         // pausiert: einfach weiterspielen. Sonst sucht der Server die Stelle. Läuft der Modus gerade, gibt es wie
         // bisher eine neue Abfolge.
         let gleich = laufSitzung != nil && laufModus == modus && current != nil
-        if gleich && !isPlaying { resume(); return nil }
+        if gleich && !isPlaying {
+            let d = metaDur > 0 ? metaDur : duration          // Meta-Länge zuerst (AVPlayer meldet teils das Doppelte)
+            if d > 0, d - currentTime < 10 { next() } else { resume() }   // fast zu Ende: gleich der nächste
+            return nil
+        }
         let r = await api.lauf("start", ["neu": gleich && isPlaying], modus: modus)
         guard let a = r.antwort, a.ok, let s = a.sitzung, let tr = a.tracks, !tr.isEmpty else {
             if r.status == 409 {
