@@ -1179,7 +1179,11 @@ struct HomeView: View {
     @State private var entCover: [String] = []
     @State private var laufFarbe: Color?
     @State private var entFarbe: Color?
-    @State private var laufLaeuft: String?          // "lauf" | "entdecker" | nil: welche Karte gerade spielt
+    @State private var houseFrei = false
+    @State private var houseBusy = false
+    @State private var houseCover: [String] = []
+    @State private var houseFarbe: Color?
+    @State private var laufLaeuft: String?          // "lauf" | "entdecker" | "house" | nil: welche Karte gerade spielt
     @State private var musikSpielt = false          // irgendeine Musik läuft: dann pulsiert kein Dreieck
     @State private var laufFehler: String?
     @State private var laufFehlerTitel = PlayerController.laufName
@@ -1249,6 +1253,20 @@ struct HomeView: View {
                                     laufFehlerTitel = PlayerController.entName
                                     laufFehler = f
                                     entBusy = false
+                                }
+                            }.padding(.horizontal)
+                        }
+                        // House & Dance: darunter, violett getönt (Server-Wiki `einfach-hoeren` Abschnitt 10, 13.12.2026)
+                        if houseFrei {
+                            LaufKarte(titel: PlayerController.houseName, ent: false, lila: true, covers: houseCover, farbe: houseFarbe,
+                                      busy: houseBusy, laeuft: laufLaeuft == "house", ruhig: musikSpielt) {
+                                guard !houseBusy else { return }
+                                houseBusy = true
+                                Task {
+                                    let f = await app.player.startLauf(modus: "house")
+                                    laufFehlerTitel = PlayerController.houseName
+                                    laufFehler = f
+                                    houseBusy = false
                                 }
                             }.padding(.horizontal)
                         }
@@ -1357,7 +1375,7 @@ struct HomeView: View {
         .onReceive(app.player.$isPlaying.combineLatest(app.player.$laufSitzung, app.player.$laufModus)
             .map { spielt, sitzung, modus -> String? in
                 guard spielt, sitzung != nil else { return nil }
-                return modus == "entdecker" ? "entdecker" : "lauf"
+                return modus == "entdecker" || modus == "house" ? modus : "lauf"
             }.removeDuplicates()) { laufLaeuft = $0 }
         .onReceive(app.player.$isPlaying.removeDuplicates()) { musikSpielt = $0 }
     }
@@ -1366,6 +1384,9 @@ struct HomeView: View {
             let st = await app.api.laufStatus()
             laufFrei = st?.frei ?? false
             entFrei = laufFrei && (st?.entdecker ?? false)
+            houseFrei = laufFrei && (st?.house ?? false)
+            houseCover = st?.house_covers ?? []
+            houseFarbe = st?.house_farbe.flatMap { Color(hexString: $0) }
             laufCover = st?.covers ?? []
             entCover = st?.entdecker_covers ?? []
             laufFarbe = st?.farbe.flatMap { Color(hexString: $0) }
@@ -1423,6 +1444,7 @@ struct HomeView: View {
 struct LaufKarte: View {
     let titel: String
     let ent: Bool
+    var lila: Bool = false         // House & Dance: violett statt grün
     let covers: [String]
     let farbe: Color?
     let busy: Bool
@@ -1430,8 +1452,9 @@ struct LaufKarte: View {
     var ruhig: Bool = false        // läuft gerade irgendeine Musik, pulsiert das Dreieck nicht
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var wenigBewegung
-    private let gruen = Color(hex6: 0x1ED760)
-    private var c: Color { farbe ?? Color(hex6: ent ? 0x1F5A4D : 0x3B3B3B) }
+    private var gruen: Color { lila ? Color(hex6: 0xC69CFF) : Color(hex6: 0x1ED760) }   // Akzent des Griffs
+    private var akzent: Bool { ent || lila }
+    private var c: Color { farbe ?? Color(hex6: ent ? 0x1F5A4D : lila ? 0x4A2D6B : 0x3B3B3B) }
     var body: some View {
         Button(action: action) {
             HStack(spacing: 0) {
@@ -1449,7 +1472,7 @@ struct LaufKarte: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(laeuft ? AnyShapeStyle((ent ? gruen : .white).opacity(0.45))
+                    .strokeBorder(laeuft ? AnyShapeStyle((akzent ? gruen : .white).opacity(0.45))
                                          : AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)],
                                                                         startPoint: .top, endPoint: .bottom)), lineWidth: 1)
             )
@@ -1457,7 +1480,7 @@ struct LaufKarte: View {
         }
         .buttonStyle(.pressable)
         .accessibilityLabel(titel)
-        .accessibilityIdentifier(ent ? "home.nurneues" : "home.lauf")
+        .accessibilityIdentifier(ent ? "home.nurneues" : lila ? "home.house" : "home.lauf")
     }
 
     private var hintergrund: some View {
@@ -1494,11 +1517,11 @@ struct LaufKarte: View {
     /// Griff am rechten Rand: die ganze Seite ist der Knopf.
     private var griff: some View {
         ZStack {
-            LinearGradient(colors: ent ? [gruen.opacity(0.34), gruen.opacity(0.16)] : [.white.opacity(0.16), .white.opacity(0.07)],
+            LinearGradient(colors: akzent ? [gruen.opacity(0.34), gruen.opacity(0.16)] : [.white.opacity(0.16), .white.opacity(0.07)],
                            startPoint: .top, endPoint: .bottom)
             HStack {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: (ent ? gruen : .white).opacity(ent ? 0.6 : 0.24), location: 0.3),
-                                       .init(color: (ent ? gruen : .white).opacity(ent ? 0.6 : 0.24), location: 0.7), .init(color: .clear, location: 1)],
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: (akzent ? gruen : .white).opacity(akzent ? 0.6 : 0.24), location: 0.3),
+                                       .init(color: (akzent ? gruen : .white).opacity(akzent ? 0.6 : 0.24), location: 0.7), .init(color: .clear, location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .frame(width: 1).padding(.vertical, 12)
                 Spacer(minLength: 0)
@@ -1513,14 +1536,14 @@ struct LaufKarte: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 8).padding(.trailing, 8)
             }
             if busy {
-                ProgressView().tint(ent ? gruen : .white)
+                ProgressView().tint(akzent ? gruen : .white)
             } else if laeuft {
                 LaufBalken(bewegt: !wenigBewegung)
             } else {
                 Pochen(an: !wenigBewegung && !ruhig) {
                     Image(systemName: "play.fill").font(.system(size: 24))
-                        .foregroundStyle(ent ? gruen : .white)
-                        .shadow(color: (ent ? gruen : .white).opacity(ent ? 0.55 : 0.35), radius: 6)
+                        .foregroundStyle(akzent ? gruen : .white)
+                        .shadow(color: (akzent ? gruen : .white).opacity(akzent ? 0.55 : 0.35), radius: 6)
                         .offset(x: 2)
                 }
             }

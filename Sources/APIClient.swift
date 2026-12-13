@@ -929,9 +929,10 @@ final class APIClient: ObservableObject {
     /// Suche + Shuffle: naechste Songs aus Spotifys Station. nil bei Fehler.
     // MARK: Einfach hören (Knopf „Keine Ahnung, was du hören sollst?“, Server-Wiki `einfach-hoeren`)
     struct LaufStatus: Decodable {
-        let ok: Bool; let frei: Bool?; let name: String?; let entdecker: Bool?
+        let ok: Bool; let frei: Bool?; let name: String?; let entdecker: Bool?; let house: Bool?
         // Karten auf der Startseite: Cover (vorderstes zuerst) und Kartenfarbe als „#rrggbb“
         let covers: [String]?; let entdecker_covers: [String]?; let farbe: String?; let entdecker_farbe: String?
+        let house_covers: [String]?; let house_farbe: String?
     }
     struct LaufAntwort: Decodable {
         let ok: Bool; let sitzung: String?; let tracks: [Track]?; let error: String?
@@ -954,10 +955,11 @@ final class APIClient: ObservableObject {
         return try? JSONDecoder().decode(LaufStatus.self, from: d)
     }
     /// start / next / feedback. 409 bei start = Geschmacksprofil (bzw. Vorrat von „Nur Neues“) wird gerade gebaut.
-    /// modus "entdecker" = Nur Neues (/api/entdecker/…), sonst Einfach hören (/api/lauf/…).
+    /// modus "entdecker" = Nur Neues (/api/entdecker/…), "house" = House & Dance (/api/house/…), sonst Einfach hören (/api/lauf/…).
     func lauf(_ was: String, _ body: [String: Any], modus: String? = nil) async -> (antwort: LaufAntwort?, gruende: [String: String], status: Int) {
         do {
-            let d = try await data((modus == "entdecker" ? "/api/entdecker/" : "/api/lauf/") + was, method: "POST", json: body)
+            let pfad = modus == "entdecker" || modus == "house" ? "/api/\(modus!)/" : "/api/lauf/"
+            let d = try await data(pfad + was, method: "POST", json: body)
             let a = try? JSONDecoder().decode(LaufAntwort.self, from: d)
             var g: [String: String] = [:]
             for i in (try? JSONDecoder().decode(LaufGruende.self, from: d))?.tracks ?? [] {

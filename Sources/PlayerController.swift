@@ -686,11 +686,14 @@ final class PlayerController: ObservableObject {
     private static let laufRefillAt = 2
     static let laufName = "Einfach hören"
     static let entName = "Nur Neues"
+    static let houseName = "House & Dance"
     @Published private(set) var laufSitzung: String?
-    /// nil = Einfach hören, "entdecker" = Nur Neues (eigene Endpunkte /api/entdecker/…, Kontext „entdecker“)
+    /// nil = Einfach hören, "entdecker" = Nur Neues (eigene Endpunkte /api/entdecker/…, Kontext „entdecker“),
+    /// "house" = House & Dance (/api/house/…, Kontext „house“, seit 13.12.2026)
     @Published private(set) var laufModus: String?
-    var laufAnzeigeName: String { laufModus == "entdecker" ? Self.entName : Self.laufName }
-    var laufIstEntdecker: Bool { laufSitzung != nil && laufModus == "entdecker" }
+    var laufAnzeigeName: String { laufModus == "entdecker" ? Self.entName : laufModus == "house" ? Self.houseName : Self.laufName }
+    /// eigener Vorrat (Nur Neues oder House & Dance): kein „Nie um diese Zeit“
+    var laufIstEntdecker: Bool { laufSitzung != nil && (laufModus == "entdecker" || laufModus == "house") }
     @Published private(set) var laufGruende: [String: String] = [:]
     /// Neuer Song im Lauf zu Ende gehört: „Behalten?“ anbieten
     @Published var laufBehalten: Track?
@@ -710,7 +713,7 @@ final class PlayerController: ObservableObject {
     /// dann immer mit „neu“ („neu, ähnlich wie …“, „neu, vom Album …“), sonst nie.
     var laufNeu: Bool { laufGrund?.hasPrefix("neu") ?? false }
 
-    /// Startet Einfach hören (modus nil) oder Nur Neues (modus "entdecker"). Gibt eine Fehlermeldung zurück oder nil.
+    /// Startet Einfach hören (modus nil), Nur Neues ("entdecker") oder House & Dance ("house"). Gibt eine Fehlermeldung zurück oder nil.
     func startLauf(modus: String? = nil) async -> String? {
         // Unterbrochen: beim selben Song weiter statt einer neuen Abfolge (Max 12.12.2026). Noch geladen und nur
         // pausiert: einfach weiterspielen. Sonst sucht der Server die Stelle. Läuft der Modus gerade, gibt es wie
@@ -725,7 +728,8 @@ final class PlayerController: ObservableObject {
         guard let a = r.antwort, a.ok, let s = a.sitzung, let tr = a.tracks, !tr.isEmpty else {
             if r.status == 409 {
                 return modus == "entdecker" ? "Ich suche gerade neue Songs für dich. In ein paar Minuten nochmal versuchen."
-                                            : "Dein Geschmack wird gerade zum ersten Mal ausgewertet. Gleich nochmal versuchen."
+                     : modus == "house" ? "Ich suche gerade House und Dance für dich. In ein paar Minuten nochmal versuchen."
+                                        : "Dein Geschmack wird gerade zum ersten Mal ausgewertet. Gleich nochmal versuchen."
             }
             return r.antwort?.error ?? (r.status == 0 ? "Server nicht erreichbar" : "Gerade nichts gefunden")
         }
