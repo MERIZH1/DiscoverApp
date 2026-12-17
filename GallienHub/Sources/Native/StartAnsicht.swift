@@ -110,7 +110,13 @@ struct StartAnsicht: View {
         let zustand = serverZustand
         return VStack(spacing: 12) {
             Button {
-                if zustand.zurZentrale { hub.zentraleOffen = true } else { hub.bereich = .server }
+                if zustand.zurZentrale {
+                    hub.zentraleOffen = true
+                } else if hub.messwerte?.host?.rebootRequired == true, hub.istAdmin {
+                    hub.frageNachNeustart()
+                } else {
+                    hub.bereich = .server
+                }
             } label: {
                 HStack(spacing: 14) {
                     Image(systemName: zustand.symbol)

@@ -3,7 +3,6 @@ import SwiftUI
 
 struct ServerAnsicht: View {
     @Environment(HubStore.self) private var hub
-    @State private var neustartFragen = false
 
     var body: some View {
         let werte = hub.messwerte
@@ -77,15 +76,15 @@ struct ServerAnsicht: View {
                     LabeledContent("Kerne", value: werte?.host?.cpuCores.map { String($0) } ?? "–")
                     LabeledContent("In Betrieb", value: Format.laufzeit(werte?.uptime))
                     if hub.istAdmin {
-                        Button(role: .destructive) { neustartFragen = true } label: {
+                        Button(role: .destructive) { hub.frageNachNeustart() } label: {
                             Label(werte?.host?.rebootRequired == true ? "Neustart (empfohlen)" : "Server neu starten", systemImage: "restart")
                         }
                     }
                 } header: {
                     Text("System")
                 } footer: {
-                    if werte?.host?.rebootRequired == true, let pakete = werte?.host?.rebootPackages, !pakete.isEmpty {
-                        Text("Wartet auf Neustart: \(pakete.prefix(4).joined(separator: ", "))")
+                    if let grund = werte?.host?.neustartGrund {
+                        Text(grund)
                     }
                 }
                 .glasZeile()
@@ -101,13 +100,6 @@ struct ServerAnsicht: View {
                     await hub.ladeMesswerte()
                     try? await Task.sleep(for: .seconds(5))
                 }
-            }
-            .confirmationDialog("Server neu starten?", isPresented: $neustartFragen, titleVisibility: .visible) {
-                Button("Neu starten", role: .destructive) {
-                    Task { await hub.aktion("/api/system/reboot") }
-                }
-            } message: {
-                Text("Alle Dienste sind für ein bis zwei Minuten nicht erreichbar. Gestoppte Dienste bleiben gestoppt.")
             }
         }
     }

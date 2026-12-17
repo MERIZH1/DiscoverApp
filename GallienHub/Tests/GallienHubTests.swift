@@ -71,6 +71,26 @@ struct DienstTests {
     }
 }
 
+// MARK: - Neustart
+
+@Suite("Neustart-Grund")
+struct NeustartTests {
+    private func rechner(_ pakete: [String]) throws -> Messwerte.Rechner {
+        let json = try JSONSerialization.data(withJSONObject: ["reboot_required": true, "reboot_packages": pakete])
+        return try HubJSON.decoder.decode(Messwerte.Rechner.self, from: json)
+    }
+
+    @Test func paketeWerdenZuWorten() throws {
+        let grund = try rechner(["gnome-shell", "linux-image-6.8.0-155-generic", "linux-base", "libc6", "dbus", "dbus"]).neustartGrund
+        #expect(grund == "Erst nach einem Neustart aktiv: neuer Linux-Kernel, Systembibliothek (libc), Systemdienst dbus.")
+    }
+
+    @Test func ohneNeustartKeinGrund() throws {
+        let json = Data(#"{"reboot_required": false}"#.utf8)
+        #expect(try HubJSON.decoder.decode(Messwerte.Rechner.self, from: json).neustartGrund == nil)
+    }
+}
+
 // MARK: - Widget-Stand
 
 @Suite("Widget-Stand")

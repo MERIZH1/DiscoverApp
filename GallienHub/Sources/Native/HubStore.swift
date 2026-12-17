@@ -33,6 +33,19 @@ final class HubStore {
     var anmeldeFehler: String?
     var bereich: Bereich = .start
     var zentraleOffen = false
+    /// Rückfrage „Server neu starten?“ — hängt an der Wurzel, damit sie von
+    /// überall zuverlässig erscheint (Startkarte wie Server-Seite).
+    var neustartFragen = false
+    /// Beim Öffnen festgehalten — die Messwerte laufen alle 5 s weiter und
+    /// sollen die offene Rückfrage nicht umbauen.
+    private(set) var neustartText = ""
+
+    func frageNachNeustart() {
+        neustartText = [messwerte?.host?.neustartGrund,
+                        "Alle Dienste sind ein bis zwei Minuten nicht erreichbar. Gestoppte Dienste bleiben gestoppt."]
+            .compactMap { $0 }.joined(separator: "\n\n")
+        neustartFragen = true
+    }
     var hinweis: Hinweis?
     var medienAbschnitt = 0
     var diensteAbschnitt = 0

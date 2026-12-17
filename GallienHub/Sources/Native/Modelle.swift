@@ -194,6 +194,28 @@ struct Messwerte: Decodable {
         let cpuCores: Int?
         let rebootRequired: Bool?
         let rebootPackages: [String]?
+
+        /// Warum der Server neu starten möchte — in Worten statt Paketnamen.
+        var neustartGrund: String? {
+            guard rebootRequired == true else { return nil }
+            var gruende: [String] = []
+            var rest: [String] = []
+            for paket in rebootPackages ?? [] {
+                let grund: String? = switch paket {
+                case let p where p.hasPrefix("linux-image") || p == "linux-base": "neuer Linux-Kernel"
+                case "libc6": "Systembibliothek (libc)"
+                case "dbus", "dbus-broker": "Systemdienst dbus"
+                case let p where p.hasPrefix("systemd"): "systemd"
+                case let p where p.hasPrefix("gnome") || p.hasPrefix("gdm"): nil // Desktop, auf dem Server ungenutzt
+                default: paket
+                }
+                if let grund, !gruende.contains(grund), !rest.contains(grund) {
+                    if grund == paket { rest.append(grund) } else { gruende.append(grund) }
+                }
+            }
+            let alles = gruende + rest
+            return alles.isEmpty ? "Systemaktualisierungen werden erst nach einem Neustart aktiv." : "Erst nach einem Neustart aktiv: " + alles.joined(separator: ", ") + "."
+        }
     }
     struct Sensor: Decodable, Hashable {
         let label: String?

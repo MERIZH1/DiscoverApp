@@ -164,6 +164,14 @@ struct HauptAnsicht: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .alert("Server neu starten?", isPresented: $hub.neustartFragen) {
+            Button("Neu starten", role: .destructive) {
+                Task { await hub.aktion("/api/system/reboot") }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text(hub.neustartText)
+        }
         .task {
             guard !hub.demo else { return }
             HubNotificationCoordinator.shared.requestAuthorizationIfNeeded()
