@@ -65,7 +65,7 @@ final class AuthenticationCoordinator: NSObject, ObservableObject, ASWebAuthenti
             .flatMap(\.windows)
             .first(where: { $0.isKeyWindow })
             ?? scenes.flatMap(\.windows).first
-            ?? ASPresentationAnchor()
+            ?? ASPresentationAnchor(windowScene: scenes.first!)
     }
 }
 

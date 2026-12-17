@@ -122,7 +122,7 @@ struct AnmeldeAnsicht: View {
                 .controlSize(.large)
                 .padding(.horizontal, 28)
                 .disabled(anmeldung.isAuthenticating)
-                Text("Über Tailscale, auch von unterwegs.")
+                Text("Über Tailscale – oder zu Hause direkt im WLAN.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .padding(.bottom, 12)
