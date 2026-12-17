@@ -91,7 +91,7 @@ struct StartAnsicht: View {
                     // Läuft, aber ungesund, zählt nicht als „in Ordnung“ — sonst
                     // widerspricht die Zeile der Statuskarte darunter.
                     let gut = aktiv.filter { $0.laeuft && !$0.gestoert }.count
-                    Text(gut == aktiv.count ? "· alle \(aktiv.count) Dienste laufen" : "· \(gut) von \(aktiv.count) Diensten in Ordnung")
+                    Text(gut == aktiv.count ? "· alle \(aktiv.count) Dienste laufen" : "· \(gut) von \(aktiv.count) in Ordnung")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
