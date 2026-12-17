@@ -72,6 +72,20 @@ final class HubStore {
     var istAdmin: Bool { bootstrap?.isAdmin ?? bootstrap?.user?.isAdmin ?? false }
     var offeneEreignisse: [Ereignis] { (ereignisse?.events ?? []).filter(\.offen) }
     var laufend: Int { container.filter(\.laeuft).count }
+    /// Ohne absichtlich gestoppte Dienste — die zählen nirgends mit.
+    var aktiveDienste: [Container] { container.filter { !$0.abgeschaltet } }
+    var gestoerteDienste: [Container] { container.filter(\.gestoert) }
+    /// Nur Warnungen und Kritisches — Infos zählen nicht als „braucht dich“.
+    var warnungen: [Ereignis] { offeneEreignisse.filter { $0.severity != "info" } }
+    var wuensche: [MedienWunsch] { medien?.items ?? [] }
+    var medienProbleme: Int { wuensche.filter(\.problem).count }
+
+    /// Passender Wunsch zu einem Download-Namen, für Plakat und Titel.
+    func wunsch(zuRelease name: String) -> MedienWunsch? {
+        let schluessel = ReleaseName.schluessel(ReleaseName(name).titel)
+        guard !schluessel.isEmpty else { return nil }
+        return wuensche.first { ReleaseName.schluessel($0.titel) == schluessel }
+    }
 
     // MARK: - Grundlagen
 

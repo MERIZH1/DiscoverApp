@@ -74,6 +74,10 @@ struct Container: Decodable, Identifiable, Hashable {
     var laeuft: Bool { state == "running" }
     var ungesund: Bool { health == "unhealthy" }
     var steuerbar: Bool { (canControl ?? false) && !(`protected` ?? false) }
+    /// Absichtlich gestoppt (Liste im Hub) — kein Problem, nur ausgeblendet.
+    var abgeschaltet: Bool { manuallyStopped == true && !laeuft }
+    /// Läuft nicht oder ist krank, obwohl er laufen sollte.
+    var gestoert: Bool { ungesund || (!laeuft && !abgeschaltet) }
 
     var zustandText: String {
         if ungesund { return "Gestört" }
@@ -363,11 +367,88 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
     let canSearch: Bool?
     let stage: MedienStufe?
     let targets: [Suchziel]?
+    let poster: String?
 
     var id: String { "\(source ?? "-")-\(arrId ?? 0)-\(requestId ?? 0)-\(title ?? "")" }
     var titel: String { title ?? "Unbekannt" }
     var istSerie: Bool { mediaType == "tv" }
     var ton: String { stage?.tone ?? "neutral" }
+    var plakat: URL? { poster.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } }
+    /// Echte Probleme (fehlgeschlagen, nichts gefunden) — nicht bloßes Warten.
+    var problem: Bool { ton == "danger" }
+    var inArbeit: Bool { ton == "active" || ton == "info" }
+    var fertig: Bool { ton == "success" }
+}
+
+/// Macht aus „Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264“
+/// „Leuchtfeuer“ + „S3 E4“ + „1080p · Deutsch“.
+struct ReleaseName: Hashable {
+    let titel: String
+    let folge: String?
+    let jahr: String?
+    let merkmale: [String]
+
+    init(_ roh: String) {
+        var name = roh
+        for endung in [".mkv", ".mp4", ".avi", ".nzb"] where name.lowercased().hasSuffix(endung) {
+            name = String(name.dropLast(endung.count))
+        }
+        let teile = name.split(whereSeparator: { $0 == "." || $0 == " " || $0 == "_" }).map(String.init)
+        var titelTeile: [String] = []
+        var folge: String?
+        var jahr: String?
+        for teil in teile {
+            if let gefunden = Self.folge(teil) { folge = gefunden; break }
+            if !titelTeile.isEmpty, Self.istJahr(teil) { jahr = teil; break }
+            titelTeile.append(teil)
+        }
+        let gross = teile.map { $0.uppercased() }
+        var merkmale: [String] = []
+        if gross.contains("2160P") || gross.contains("UHD") { merkmale.append("4K") }
+        else if gross.contains("1080P") { merkmale.append("1080p") }
+        else if gross.contains("720P") { merkmale.append("720p") }
+        if gross.contains("GERMAN") { merkmale.append("Deutsch") }
+        // Ohne erkennbares Muster bleibt der Name, wie er ist.
+        let erkannt = folge != nil || jahr != nil
+        titel = erkannt && !titelTeile.isEmpty ? titelTeile.joined(separator: " ") : roh
+        self.folge = folge
+        self.jahr = jahr
+        self.merkmale = erkannt ? merkmale : []
+    }
+
+    /// Zweite Zeile: „S3 E4 · 1080p · Deutsch“.
+    var zusatz: String {
+        ([folge ?? jahr].compactMap { $0 } + merkmale).joined(separator: " · ")
+    }
+
+    /// Zum Abgleich mit Wünschen: nur Buchstaben und Ziffern, klein.
+    static func schluessel(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    private static func ziffern(_ zeichen: [Character], ab start: inout Int) -> Int? {
+        var wert = ""
+        while start < zeichen.count, zeichen[start].isASCII, zeichen[start].isNumber {
+            wert.append(zeichen[start]); start += 1
+        }
+        return wert.isEmpty || wert.count > 3 ? nil : Int(wert)
+    }
+
+    private static func folge(_ teil: String) -> String? {
+        let zeichen = Array(teil.uppercased())
+        guard zeichen.first == "S" else { return nil }
+        var stelle = 1
+        guard let staffel = ziffern(zeichen, ab: &stelle) else { return nil }
+        if stelle == zeichen.count { return "Staffel \(staffel)" }
+        guard zeichen[stelle] == "E" else { return nil }
+        stelle += 1
+        guard let episode = ziffern(zeichen, ab: &stelle) else { return nil }
+        return "S\(staffel) E\(episode)"
+    }
+
+    private static func istJahr(_ teil: String) -> Bool {
+        teil.count == 4 && teil.allSatisfy { $0.isASCII && $0.isNumber } && (teil.hasPrefix("19") || teil.hasPrefix("20"))
+    }
 }
 
 struct MedienUebersicht: Decodable {

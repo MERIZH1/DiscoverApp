@@ -21,6 +21,7 @@ struct StartAnsicht: View {
                     kopf
                     kennzahlen
                     if !hub.offeneEreignisse.isEmpty { aufmerksamkeit }
+                    if !regalEintraege.isEmpty { medienRegal }
                     favoriten
                     if !hub.zuletzt.isEmpty { zuletzt }
                 }
@@ -55,6 +56,7 @@ struct StartAnsicht: View {
                 }
             }
             .navigationDestination(isPresented: $hub.zentraleOffen) { ZentraleAnsicht() }
+            .navigationDestination(for: MedienWunsch.self) { WunschDetail(wunsch: $0) }
             .sheet(isPresented: $profilOffen) { ProfilAnsicht() }
             .task {
                 while !Task.isCancelled {
@@ -77,9 +79,13 @@ struct StartAnsicht: View {
                 Text(hub.messwerte == nil ? "Verbinde mit dem Server …" : "Gallienserver ist online")
                     .font(.subheadline.weight(.semibold))
                 if !hub.container.isEmpty {
-                    Text("· \(hub.laufend) von \(hub.container.count) Diensten laufen")
+                    let aktiv = hub.aktiveDienste
+                    let laufen = aktiv.filter(\.laeuft).count
+                    Text(laufen == aktiv.count ? "· alle \(aktiv.count) Dienste laufen" : "· \(laufen) von \(aktiv.count) Diensten laufen")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
         }
@@ -91,20 +97,23 @@ struct StartAnsicht: View {
     private var kennzahlen: some View {
         let werte = hub.messwerte
         let platte = werte?.disks?.data ?? werte?.disks?.root
-        let neustart = werte?.host?.rebootRequired == true
+        let zustand = serverZustand
         return VStack(spacing: 12) {
-            Button { hub.bereich = .server } label: {
+            Button {
+                if zustand.zurZentrale { hub.zentraleOffen = true } else { hub.bereich = .server }
+            } label: {
                 HStack(spacing: 14) {
-                    Image(systemName: neustart ? "arrow.triangle.2.circlepath" : "checkmark.seal.fill")
+                    Image(systemName: zustand.symbol)
                         .font(.title2)
-                        .foregroundStyle(neustart ? HubFarbe.bernstein : HubFarbe.gruen)
+                        .foregroundStyle(zustand.farbe)
                         .frame(width: 44, height: 44)
-                        .background((neustart ? HubFarbe.bernstein : HubFarbe.gruen).opacity(0.16), in: .circle)
+                        .background(zustand.farbe.opacity(0.16), in: .circle)
+                        .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 3) {
                         Text("SERVERSTATUS")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(neustart ? "Neustart empfohlen" : "Alles läuft")
+                        Text(zustand.titel)
                             .font(.title3.weight(.bold))
                         Text("Seit \(Format.laufzeit(werte?.uptime)) in Betrieb")
                             .font(.caption)
@@ -136,6 +145,64 @@ struct StartAnsicht: View {
                     hub.bereich = .medien
                 }
             }
+        }
+    }
+
+    /// Eine Aussage für die Statuskarte — passt immer zu dem, was darunter steht.
+    private var serverZustand: (titel: String, symbol: String, farbe: Color, zurZentrale: Bool) {
+        let gestoert = hub.gestoerteDienste.count
+        if gestoert > 0 {
+            return (gestoert == 1 ? "Ein Dienst gestört" : "\(gestoert) Dienste gestört", "exclamationmark.triangle.fill", HubFarbe.rot, true)
+        }
+        if !hub.warnungen.isEmpty {
+            return (hub.warnungen.count == 1 ? "Ein Hinweis offen" : "\(hub.warnungen.count) Hinweise offen", "exclamationmark.circle.fill", HubFarbe.bernstein, true)
+        }
+        if hub.messwerte?.host?.rebootRequired == true {
+            return ("Neustart empfohlen", "arrow.triangle.2.circlepath", HubFarbe.bernstein, false)
+        }
+        return ("Alles läuft", "checkmark.seal.fill", HubFarbe.gruen, false)
+    }
+
+    // MARK: Medien-Regal
+
+    /// Was gerade lädt und was neu in Jellyfin ist — mit Plakaten.
+    private var regalEintraege: [MedienWunsch] {
+        let laufend = hub.wuensche.filter(\.inArbeit)
+        let neu = hub.wuensche.filter(\.fertig)
+        return Array((laufend + neu).prefix(12))
+    }
+
+    private var medienRegal: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                AbschnittsTitel(titel: "Medien")
+                Spacer()
+                Button("Alle") { hub.medienAbschnitt = 0; hub.bereich = .medien }
+                    .font(.subheadline.weight(.semibold))
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(regalEintraege) { wunsch in
+                        NavigationLink(value: wunsch) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Plakat(adresse: wunsch.plakat, titel: wunsch.titel, serie: wunsch.istSerie, breite: 104)
+                                Text(wunsch.titel)
+                                    .font(.footnote.weight(.semibold))
+                                    .lineLimit(1)
+                                Text(wunsch.fertig ? "Neu" : (wunsch.stage?.label ?? ""))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(HubFarbe.ton(wunsch.ton))
+                                    .lineLimit(1)
+                            }
+                            .frame(width: 104, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollClipDisabled()
         }
     }
 
@@ -399,16 +466,14 @@ struct ZentraleAnsicht: View {
                         .onSubmit { pruefen() }
                     if prueft { ProgressView() }
                 }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(vorschlaege, id: \.self) { vorschlag in
-                            Button(vorschlag) {
-                                befehl = vorschlag
-                                pruefen()
-                            }
-                            .buttonStyle(.glass)
-                            .controlSize(.small)
+                Umbruch(abstand: 8) {
+                    ForEach(vorschlaege, id: \.self) { vorschlag in
+                        Button(vorschlag) {
+                            befehl = vorschlag
+                            pruefen()
                         }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))

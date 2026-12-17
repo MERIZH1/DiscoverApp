@@ -305,7 +305,109 @@ struct Kennzahl: View {
             Text(titel)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Film- oder Serienplakat im 2:3-Format. Ohne Bild (oder ohne Netz zu TMDB)
+/// ein ruhiger Farbverlauf, der für jeden Titel gleich bleibt.
+struct Plakat: View {
+    let adresse: URL?
+    let titel: String
+    var serie = false
+    var breite: CGFloat = 44
+
+    private static let verlaeufe: [(Color, Color)] = [
+        (HubFarbe.akzent, HubFarbe.violett), (HubFarbe.tuerkis, HubFarbe.akzent), (HubFarbe.violett, HubFarbe.rot),
+        (HubFarbe.bernstein, HubFarbe.rot), (HubFarbe.gruen, HubFarbe.tuerkis), (HubFarbe.akzent, HubFarbe.tuerkis),
+    ]
+
+    var body: some View {
+        let form = RoundedRectangle(cornerRadius: max(6, breite * 0.12), style: .continuous)
+        ZStack {
+            platzhalter
+            if let adresse {
+                AsyncImage(url: adresse, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+                    if let bild = phase.image {
+                        bild.resizable().scaledToFill()
+                    }
+                }
+            }
+        }
+        .frame(width: breite, height: breite * 1.5)
+        .clipShape(form)
+        .overlay(form.strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+        .accessibilityHidden(true)
+    }
+
+    private var platzhalter: some View {
+        // Stabil über App-Starts hinweg (hashValue ist es nicht).
+        let summe = titel.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        let farben = Self.verlaeufe[summe % Self.verlaeufe.count]
+        return LinearGradient(colors: [farben.0.opacity(0.85), farben.1.opacity(0.55)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay {
+                VStack(spacing: breite > 70 ? 8 : 0) {
+                    Image(systemName: serie ? "tv" : "film")
+                        .font(breite > 70 ? .title2 : .footnote)
+                    if breite > 70 {
+                        Text(titel)
+                            .font(.caption.weight(.bold))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                            .padding(.horizontal, 8)
+                    }
+                }
+                .foregroundStyle(.white.opacity(0.9))
+            }
+    }
+}
+
+/// Bricht Elemente in die nächste Zeile um, statt sie abzuschneiden.
+struct Umbruch: Layout {
+    var abstand: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let zeilen = anordnen(breite: proposal.width ?? .infinity, subviews: subviews)
+        let hoehe = zeilen.last.map { $0.y + $0.hoehe } ?? 0
+        let breite = zeilen.map(\.breite).max() ?? 0
+        return CGSize(width: proposal.width ?? breite, height: hoehe)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for zeile in anordnen(breite: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in zeile.indizes {
+                let groesse = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + zeile.y), proposal: ProposedViewSize(groesse))
+                x += groesse.width + abstand
+            }
+        }
+    }
+
+    private struct Zeile {
+        var indizes: [Int] = []
+        var y: CGFloat = 0
+        var breite: CGFloat = 0
+        var hoehe: CGFloat = 0
+    }
+
+    private func anordnen(breite: CGFloat, subviews: Subviews) -> [Zeile] {
+        var zeilen = [Zeile()]
+        for index in subviews.indices {
+            let groesse = subviews[index].sizeThatFits(.unspecified)
+            let aktuell = zeilen[zeilen.count - 1]
+            if !aktuell.indizes.isEmpty, aktuell.breite + abstand + groesse.width > breite {
+                zeilen.append(Zeile(y: aktuell.y + aktuell.hoehe + abstand))
+            }
+            let letzte = zeilen.count - 1
+            zeilen[letzte].breite += (zeilen[letzte].indizes.isEmpty ? 0 : abstand) + groesse.width
+            zeilen[letzte].hoehe = max(zeilen[letzte].hoehe, groesse.height)
+            zeilen[letzte].indizes.append(index)
+        }
+        return zeilen
     }
 }

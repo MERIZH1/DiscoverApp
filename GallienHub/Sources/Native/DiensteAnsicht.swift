@@ -3,7 +3,8 @@ import SwiftUI
 struct DiensteAnsicht: View {
     @Environment(HubStore.self) private var hub
     @State private var suche = ""
-    @State private var nurGestoppt = false
+    @State private var nurProbleme = false
+    @State private var abgeschaltetOffen = false
 
     var body: some View {
         @Bindable var hub = hub
@@ -17,6 +18,8 @@ struct DiensteAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Dienste")
+            // Großer Titel im Balken: bleibt scharf über der festen Umschaltleiste.
+            .toolbarTitleDisplayMode(.inlineLarge)
             .safeAreaBar(edge: .top, spacing: 0) {
                 Picker("Ansicht", selection: $hub.diensteAbschnitt) {
                     Text("Installiert").tag(0)
@@ -32,12 +35,21 @@ struct DiensteAnsicht: View {
         }
     }
 
+    private func passt(_ dienst: Container) -> Bool {
+        suche.isEmpty || dienst.titel.localizedCaseInsensitiveContains(suche) ||
+            (dienst.description ?? "").localizedCaseInsensitiveContains(suche) ||
+            (dienst.name ?? "").localizedCaseInsensitiveContains(suche)
+    }
+
+    /// Absichtlich gestoppte Dienste stehen nicht zwischen den laufenden.
+    private var abgeschaltet: [Container] {
+        hub.container.filter { $0.abgeschaltet && passt($0) && !nurProbleme }
+            .sorted { $0.titel.localizedCompare($1.titel) == .orderedAscending }
+    }
+
     private var gruppen: [(String, [Container])] {
         let gefiltert = hub.container.filter { dienst in
-            (!nurGestoppt || !dienst.laeuft) &&
-            (suche.isEmpty || dienst.titel.localizedCaseInsensitiveContains(suche) ||
-             (dienst.description ?? "").localizedCaseInsensitiveContains(suche) ||
-             (dienst.name ?? "").localizedCaseInsensitiveContains(suche))
+            !dienst.abgeschaltet && (!nurProbleme || dienst.gestoert) && passt(dienst)
         }
         let sortiert = Dictionary(grouping: gefiltert, by: \.kategorie)
         return sortiert.keys.sorted().map { ($0, sortiert[$0]!.sorted { $0.titel.localizedCompare($1.titel) == .orderedAscending }) }
@@ -47,10 +59,10 @@ struct DiensteAnsicht: View {
         List {
             Section {
                 HStack(spacing: 18) {
+                    let gestoert = hub.gestoerteDienste.count
                     Kennzahl(wert: "\(hub.laufend)", titel: "laufen", farbe: HubFarbe.gruen)
-                    Kennzahl(wert: "\(hub.container.count - hub.laufend)", titel: "gestoppt")
-                    Kennzahl(wert: "\(hub.container.filter(\.ungesund).count)", titel: "gestört",
-                             farbe: hub.container.contains(where: \.ungesund) ? HubFarbe.rot : .secondary)
+                    Kennzahl(wert: "\(gestoert)", titel: "gestört", farbe: gestoert > 0 ? HubFarbe.rot : .secondary)
+                    Kennzahl(wert: "\(hub.container.filter(\.abgeschaltet).count)", titel: "abgeschaltet", farbe: .secondary)
                 }
                 .padding(.vertical, 4)
             }
@@ -91,7 +103,44 @@ struct DiensteAnsicht: View {
                 .glasZeile()
             }
 
-            if gruppen.isEmpty, !hub.container.isEmpty {
+            if !abgeschaltet.isEmpty {
+                let offen = abgeschaltetOffen || !suche.isEmpty
+                Section {
+                    ForEach(offen ? abgeschaltet : []) { dienst in
+                        NavigationLink(value: dienst) {
+                            DienstZeile(dienst: dienst)
+                        }
+                        .contextMenu { DienstMenue(dienst: dienst) }
+                        .swipeActions(edge: .trailing) {
+                            if dienst.steuerbar {
+                                Button { Task { await hub.steuere(dienst, "start") } } label: {
+                                    Label("Starten", systemImage: "play.fill")
+                                }
+                                .tint(HubFarbe.gruen)
+                            }
+                        }
+                    }
+                } header: {
+                    Button {
+                        withAnimation(.snappy) { abgeschaltetOffen.toggle() }
+                    } label: {
+                        HStack {
+                            Text("Abgeschaltet · \(abgeschaltet.count)")
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .rotationEffect(.degrees(offen ? 90 : 0))
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(offen ? "Zuklappen" : "Aufklappen")
+                } footer: {
+                    if !offen { Text("Absichtlich gestoppt. Der Server startet sie nicht von selbst neu.") }
+                }
+                .glasZeile()
+            }
+
+            if gruppen.isEmpty, abgeschaltet.isEmpty, !hub.container.isEmpty {
                 LeerHinweis(titel: "Nichts gefunden", symbol: "magnifyingglass", text: "Kein Dienst passt zu „\(suche)“.")
                     .listRowBackground(Color.clear)
             }
@@ -101,9 +150,9 @@ struct DiensteAnsicht: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Toggle("Nur gestoppte", isOn: $nurGestoppt)
+                    Toggle("Nur Probleme", isOn: $nurProbleme)
                 } label: {
-                    Image(systemName: nurGestoppt ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    Image(systemName: nurProbleme ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
             }
         }

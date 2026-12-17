@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MedienAnsicht: View {
     @Environment(HubStore.self) private var hub
@@ -16,6 +17,7 @@ struct MedienAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Medien")
+            .toolbarTitleDisplayMode(.inlineLarge)
             .safeAreaBar(edge: .top, spacing: 0) {
                 Picker("Ansicht", selection: $hub.medienAbschnitt) {
                     Text("Wünsche").tag(0)
@@ -46,9 +48,10 @@ struct WunschListe: View {
     private var eintraege: [MedienWunsch] {
         (hub.medien?.items ?? []).filter { wunsch in
             switch filter {
-            case "aufmerksamkeit": wunsch.ton == "danger" || wunsch.ton == "warning"
-            case "arbeit": wunsch.ton == "active"
-            case "fertig": wunsch.ton == "success"
+            case "probleme": wunsch.problem
+            case "arbeit": wunsch.inArbeit
+            case "wartet": wunsch.ton == "warning"
+            case "fertig": wunsch.fertig
             case "filme": !wunsch.istSerie
             case "serien": wunsch.istSerie
             default: true
@@ -58,14 +61,15 @@ struct WunschListe: View {
 
     var body: some View {
         List {
-            if let zusammenfassung = hub.medien?.summary {
+            if hub.medien != nil {
+                let alle = hub.wuensche
                 Section {
                     HStack(spacing: 14) {
-                        Kennzahl(wert: "\(zusammenfassung.total ?? 0)", titel: "Wünsche")
-                        Kennzahl(wert: "\(zusammenfassung.attention ?? 0)", titel: "brauchen dich",
-                                 farbe: (zusammenfassung.attention ?? 0) > 0 ? HubFarbe.bernstein : .primary)
-                        Kennzahl(wert: "\(zusammenfassung.downloading ?? 0)", titel: "in Arbeit", farbe: HubFarbe.akzent)
-                        Kennzahl(wert: "\(zusammenfassung.available ?? 0)", titel: "fertig", farbe: HubFarbe.gruen)
+                        Kennzahl(wert: "\(alle.count)", titel: "Wünsche")
+                        Kennzahl(wert: "\(hub.medienProbleme)", titel: "Probleme",
+                                 farbe: hub.medienProbleme > 0 ? HubFarbe.rot : .secondary)
+                        Kennzahl(wert: "\(alle.filter(\.inArbeit).count)", titel: "in Arbeit", farbe: HubFarbe.akzent)
+                        Kennzahl(wert: "\(alle.filter(\.fertig).count)", titel: "fertig", farbe: HubFarbe.gruen)
                     }
                     .padding(.vertical, 4)
                     if let dienste = hub.medien?.services {
@@ -106,12 +110,13 @@ struct WunschListe: View {
         .refreshable { await hub.ladeMedien(neu: true) }
         .overlay { if hub.medien == nil { ProgressView() } }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Picker("Filter", selection: $filter) {
                         Label("Alle", systemImage: "square.stack").tag("alle")
-                        Label("Brauchen dich", systemImage: "exclamationmark.triangle").tag("aufmerksamkeit")
+                        Label("Probleme", systemImage: "exclamationmark.triangle").tag("probleme")
                         Label("In Arbeit", systemImage: "arrow.down.circle").tag("arbeit")
+                        Label("Warten auf Release", systemImage: "clock").tag("wartet")
                         Label("Fertig", systemImage: "checkmark.circle").tag("fertig")
                         Divider()
                         Label("Filme", systemImage: "film").tag("filme")
@@ -130,11 +135,7 @@ struct WunschZeile: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: wunsch.istSerie ? "tv.fill" : "film.fill")
-                .font(.body)
-                .foregroundStyle(HubFarbe.ton(wunsch.ton))
-                .frame(width: 40, height: 40)
-                .background(HubFarbe.ton(wunsch.ton).opacity(0.15), in: .rect(cornerRadius: 11))
+            Plakat(adresse: wunsch.plakat, titel: wunsch.titel, serie: wunsch.istSerie, breite: 42)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(wunsch.titel).font(.body.weight(.semibold)).lineLimit(1)
@@ -177,15 +178,20 @@ struct WunschDetail: View {
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(wunsch.titel).font(.title2.weight(.bold))
-                    HStack(spacing: 6) {
-                        Text(wunsch.istSerie ? "Serie" : "Film")
-                        if let jahr = wunsch.year { Text("· \(String(jahr))") }
-                        if let wer = wunsch.requestedBy { Text("· von \(wer)") }
+                HStack(alignment: .bottom, spacing: 16) {
+                    Plakat(adresse: wunsch.plakat, titel: wunsch.titel, serie: wunsch.istSerie, breite: 108)
+                        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(wunsch.titel).font(.title2.weight(.bold)).lineLimit(3)
+                        Text([wunsch.istSerie ? "Serie" : "Film", wunsch.year.map { String($0) }].compactMap { $0 }.joined(separator: " · "))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        if let wer = wunsch.requestedBy {
+                            Text("Gewünscht von \(wer)")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
                 .listRowBackground(Color.clear)
@@ -628,19 +634,20 @@ struct DownloadListe: View {
             if let jobs = queue?.jobs, !jobs.isEmpty {
                 Section("Warteschlange") {
                     ForEach(Array(jobs.enumerated()), id: \.offset) { _, auftrag in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(auftrag.name ?? "Download").font(.footnote.weight(.semibold)).lineLimit(2)
-                            ProgressView(value: min(max((auftrag.percentage ?? 0) / 100, 0), 1))
-                                .tint(HubFarbe.akzent)
-                            HStack {
-                                Text(auftrag.status ?? "")
-                                Spacer()
-                                Text("\(Int(auftrag.percentage ?? 0)) % · noch \(auftrag.sizeLeft ?? "–")")
+                        DownloadZeile(name: auftrag.name ?? "Download") {
+                            VStack(alignment: .leading, spacing: 5) {
+                                ProgressView(value: min(max((auftrag.percentage ?? 0) / 100, 0), 1))
+                                    .tint(HubFarbe.akzent)
+                                HStack {
+                                    Text(Self.status(auftrag.status))
+                                    Spacer()
+                                    Text("\(Int(auftrag.percentage ?? 0)) % · noch \(auftrag.sizeLeft ?? "–")")
+                                        .monospacedDigit()
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                             }
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                         }
-                        .padding(.vertical, 4)
                     }
                 }
                 .glasZeile()
@@ -649,13 +656,16 @@ struct DownloadListe: View {
             if let verlauf = hub.downloads?.history, !verlauf.isEmpty {
                 Section("Zuletzt fertig") {
                     ForEach(Array(verlauf.prefix(15).enumerated()), id: \.offset) { _, eintrag in
-                        HStack(spacing: 10) {
-                            Image(systemName: eintrag.status == "Completed" ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                .foregroundStyle(eintrag.status == "Completed" ? HubFarbe.gruen : HubFarbe.rot)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(eintrag.name ?? "Download").font(.footnote).lineLimit(1)
-                                Text("\(eintrag.size ?? "") · \(Format.vor(eintrag.completed))").font(.caption2).foregroundStyle(.secondary)
+                        let geklappt = eintrag.status == "Completed"
+                        DownloadZeile(name: eintrag.name ?? "Download", klein: true) {
+                            Label {
+                                Text(geklappt ? "\(eintrag.size ?? "") · \(Format.vor(eintrag.completed))" : "Fehlgeschlagen · \(Format.vor(eintrag.completed))")
+                            } icon: {
+                                Image(systemName: geklappt ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                                    .foregroundStyle(geklappt ? HubFarbe.gruen : HubFarbe.rot)
                             }
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -673,6 +683,60 @@ struct DownloadListe: View {
                 await hub.ladeDownloads()
                 try? await Task.sleep(for: .seconds(4))
             }
+        }
+    }
+}
+
+extension DownloadListe {
+    /// SABnzbd meldet englische Zustände.
+    static func status(_ wert: String?) -> String {
+        switch (wert ?? "").lowercased() {
+        case "downloading": "Lädt"
+        case "queued": "Wartet"
+        case "paused": "Pausiert"
+        case "fetching", "grabbing": "Holt Infos"
+        case "verifying", "quickcheck": "Prüft"
+        case "repairing": "Repariert"
+        case "extracting": "Entpackt"
+        case "moving", "running": "Sortiert ein"
+        case "completed": "Fertig"
+        case "failed": "Fehlgeschlagen"
+        default: wert ?? ""
+        }
+    }
+}
+
+/// Ein Download mit lesbarem Titel statt Release-Namen, dazu das Plakat
+/// des passenden Wunsches. Der rohe Name bleibt per langem Drücken erreichbar.
+struct DownloadZeile<Unten: View>: View {
+    @Environment(HubStore.self) private var hub
+    let name: String
+    var klein = false
+    @ViewBuilder let unten: Unten
+
+    var body: some View {
+        let release = ReleaseName(name)
+        let wunsch = hub.wunsch(zuRelease: name)
+        HStack(spacing: 12) {
+            Plakat(adresse: wunsch?.plakat, titel: wunsch?.titel ?? release.titel, serie: release.folge != nil, breite: klein ? 30 : 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(wunsch?.titel ?? release.titel)
+                    .font(klein ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if !release.zusatz.isEmpty {
+                    Text(release.zusatz)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                unten
+            }
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            Button { UIPasteboard.general.string = name } label: { Label("Release-Namen kopieren", systemImage: "doc.on.doc") }
+        } preview: {
+            Text(name).font(.footnote.monospaced()).padding()
         }
     }
 }

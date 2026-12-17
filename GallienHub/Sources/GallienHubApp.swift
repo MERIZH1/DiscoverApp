@@ -141,12 +141,12 @@ struct HauptAnsicht: View {
             Tab("Start", systemImage: "house.fill", value: Bereich.start) {
                 StartAnsicht()
             }
-            .badge(hub.offeneEreignisse.count)
+            .badge(hub.warnungen.count)
 
             Tab("Medien", systemImage: "film.stack", value: Bereich.medien) {
                 MedienAnsicht()
             }
-            .badge(hub.medien?.summary?.attention ?? 0)
+            .badge(hub.medienProbleme)
 
             Tab("Dienste", systemImage: "square.grid.2x2.fill", value: Bereich.dienste) {
                 DiensteAnsicht()
