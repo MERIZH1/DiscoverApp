@@ -90,3 +90,14 @@ jobs:
             GallienHub/GallienHub.ipa
             GallienHub/GallienHub.ipa.sha256
 
+      - name: Server benachrichtigen (ntfy)
+        # Weckt den Signier-Dienst auf dem Gallienserver (gallien-app-signal).
+        # Ohne Secret oder bei Fehlern prüft der Server spätestens nach 6 h selbst.
+        if: success()
+        continue-on-error: true
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC fehlt, Server prüft selbst."; exit 0; fi
+          curl -fsS -m 20 --retry 3 -H "Title: ${GITHUB_REF_NAME} ${GITHUB_SHA::7}" -d "gallien-hub" "https://ntfy.sh/$NTFY_TOPIC" > /dev/null
+          echo "Signal für gallien-hub gesendet."
