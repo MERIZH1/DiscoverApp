@@ -7,6 +7,12 @@ private struct HubUpdateResponse: Decodable {
     let version: String?
     let build: String?
     let install: String?
+    let installWidget: String?
+
+    enum CodingKeys: String, CodingKey {
+        case available, version, build, install
+        case installWidget = "install_widget"
+    }
 }
 
 private struct HubInstallSignal: Decodable {
@@ -49,7 +55,7 @@ final class HubAppUpdater: ObservableObject {
               let latestBuild = Int(buildValue),
               latestBuild > Self.installedBuild,
               latestBuild != offeredBuild,
-              let installValue = update.install,
+              let installValue = (Self.hatWidget ? update.installWidget : nil) ?? update.install,
               let installURL = URL(string: installValue),
               UIApplication.shared.applicationState == .active else {
             return
@@ -58,6 +64,13 @@ final class HubAppUpdater: ObservableObject {
         offeredBuild = latestBuild
         openInstaller(installURL, targetBuild: buildValue)
     }
+
+    /// Testfassung mit eingebettetem Widget? Dann auch so aktualisieren.
+    private static let hatWidget: Bool = {
+        guard let ordner = Bundle.main.builtInPlugInsURL,
+              let inhalt = try? FileManager.default.contentsOfDirectory(atPath: ordner.path) else { return false }
+        return inhalt.contains { $0.hasSuffix(".appex") }
+    }()
 
     private func openInstaller(_ url: URL, targetBuild: String) {
         Task { @MainActor in
