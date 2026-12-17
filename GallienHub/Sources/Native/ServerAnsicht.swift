@@ -79,6 +79,7 @@ struct ServerAnsicht: View {
                         Button(role: .destructive) { hub.frageNachNeustart() } label: {
                             Label(werte?.host?.rebootRequired == true ? "Neustart (empfohlen)" : "Server neu starten", systemImage: "restart")
                         }
+                        .accessibilityIdentifier("neustart")
                     }
                 } header: {
                     Text("System")

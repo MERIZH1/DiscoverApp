@@ -16,6 +16,7 @@ schemes:
       config: Debug
       targets:
         - GallienHubTests
+        - GallienHubUITests
     archive:
       config: Release
 
@@ -74,3 +75,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
+
+  GallienHubUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: GallienHub
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gallien.hub.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: GallienHub
+        SWIFT_VERSION: "5.0"

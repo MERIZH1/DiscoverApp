@@ -92,7 +92,7 @@ jobs:
             -scheme GallienHub \
             -destination "id=$UDID" \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error:|✘|✔|Test run|TEST (SUCCEEDED|FAILED)" || true
+            CODE_SIGN_IDENTITY=- 2>&1 | tee test.log | grep -E "error:|✘|✔|Test run|Test Case|XCTAssert|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" test.log
 
       - name: Ergebnisse hochladen

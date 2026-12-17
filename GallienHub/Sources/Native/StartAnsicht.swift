@@ -143,6 +143,7 @@ struct StartAnsicht: View {
                 .glasKarte()
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("statuskarte")
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 KennzahlKachel(titel: "Prozessor", wert: Format.prozent(werte?.cpuPercent),
