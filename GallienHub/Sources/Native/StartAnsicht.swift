@@ -466,11 +466,16 @@ struct ZentraleAnsicht: View {
                         .onSubmit { pruefen() }
                     if prueft { ProgressView() }
                 }
-                Umbruch(abstand: 8) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     ForEach(vorschlaege, id: \.self) { vorschlag in
-                        Button(vorschlag) {
+                        Button {
                             befehl = vorschlag
                             pruefen()
+                        } label: {
+                            Text(vorschlag)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
                         .controlSize(.small)
