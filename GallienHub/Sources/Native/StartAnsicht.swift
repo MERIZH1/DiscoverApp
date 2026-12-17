@@ -631,7 +631,7 @@ struct ProfilAnsicht: View {
 
                 Section("Hub") {
                     Button {
-                        oeffnen(HubAdresse.basis)
+                        oeffnen(NetzTransport.aktuelleBasis)
                     } label: {
                         Label("Im Browser öffnen", systemImage: "safari")
                     }

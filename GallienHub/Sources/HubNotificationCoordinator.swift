@@ -91,18 +91,9 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
     @discardableResult
     func refreshFromServer() async -> Bool {
         guard !Task.isCancelled else { return false }
-        let url = HubAdresse.basis.appendingPathComponent("api/control/events")
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
         do {
-            let (data, response) = try await NetzTransport.sitzung.data(for: request)
-            guard !Task.isCancelled,
-                  let response = response as? HTTPURLResponse,
-                  response.statusCode == 200,
-                  response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true else {
-                return false
-            }
+            let data = try await NetzTransport().senden("GET", "/api/control/events", body: nil, csrf: nil)
+            guard !Task.isCancelled else { return false }
             let envelope = try JSONDecoder().decode(HubEventEnvelope.self, from: data)
             await publishNotifications(for: envelope.events)
             return true

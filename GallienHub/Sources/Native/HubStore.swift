@@ -62,7 +62,7 @@ final class HubStore {
         if demo {
             self.transport = DemoTransport()
         } else {
-            self.transport = NetzTransport(basis: HubAdresse.basis)
+            self.transport = NetzTransport()
         }
         let gemerkt = UserDefaults.standard.stringArray(forKey: "gallienHub.favoriten")
         self.favoriten = Set(gemerkt ?? (demo ? ["jellyfin", "seerr", "navidrome", "paperless"] : []))
@@ -368,7 +368,7 @@ final class HubStore {
         if !demo,
            let ticket: OeffnenTicket = try? await senden("/api/open/\(HubAdresse.pfad(dienst.id))/ticket"),
            let pfad = ticket.path,
-           let url = URL(string: pfad, relativeTo: HubAdresse.basis)?.absoluteURL {
+           let url = URL(string: pfad, relativeTo: NetzTransport.aktuelleBasis)?.absoluteURL {
             oeffner(url)
             try? await Task.sleep(for: .seconds(2))
             await ladeZuletzt()

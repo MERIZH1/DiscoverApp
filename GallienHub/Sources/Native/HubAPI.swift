@@ -12,7 +12,7 @@ enum HubFehler: LocalizedError, Equatable {
         case .abgemeldet: "Deine Anmeldung ist abgelaufen. Bitte melde dich neu an."
         case .server(let text): text
         case .unerwartet: "Der Server hat unerwartet geantwortet."
-        case .offline: "Der Server ist gerade nicht erreichbar. Ist Tailscale verbunden?"
+        case .offline: "Der Server ist gerade nicht erreichbar – weder über Tailscale noch im Heimnetz."
         }
     }
 }
@@ -34,8 +34,12 @@ protocol HubTransport: Sendable {
     func senden(_ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data
 }
 
+/// Spricht mit dem Hub über Tailscale und, wenn das nicht geht, direkt im
+/// Heimnetz. Der zuletzt erfolgreiche Weg wird zuerst versucht.
 struct NetzTransport: HubTransport {
-    let basis: URL
+    static let wege: [URL] = [HubAdresse.basis, HubAdresse.lanBasis]
+    static var bevorzugt = 0
+    static var aktuelleBasis: URL { wege[bevorzugt] }
 
     /// Eigene Sitzung mit dem gemeinsamen Cookie-Speicher: Das Sitzungscookie
     /// aus der Anmeldung gilt damit für alle weiteren Anfragen und übersteht
@@ -52,10 +56,44 @@ struct NetzTransport: HubTransport {
         return URLSession(configuration: konfiguration)
     }()
 
+    /// Das Sitzungscookie des Hubs ist signiert, nicht an den Namen gebunden.
+    /// Nach der Anmeldung über Tailscale gilt es deshalb auch im Heimnetz —
+    /// es muss nur für die andere Adresse hinterlegt sein.
+    static func spiegleSitzung(nach ziel: URL) {
+        guard let host = ziel.host else { return }
+        let speicher = HTTPCookieStorage.shared
+        let alle = speicher.cookies ?? []
+        guard !alle.contains(where: { $0.name == HubAdresse.sitzungsCookie && $0.domain == host }),
+              let vorlage = alle.first(where: { $0.name == HubAdresse.sitzungsCookie }) else { return }
+        var werte: [HTTPCookiePropertyKey: Any] = [
+            .name: vorlage.name, .value: vorlage.value, .domain: host, .path: "/",
+        ]
+        if let ablauf = vorlage.expiresDate { werte[.expires] = ablauf }
+        if ziel.scheme == "https" { werte[.secure] = "TRUE" }
+        if let kopie = HTTPCookie(properties: werte) { speicher.setCookie(kopie) }
+    }
+
     func senden(_ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
+        let reihenfolge = [Self.bevorzugt] + Self.wege.indices.filter { $0 != Self.bevorzugt }
+        for index in reihenfolge {
+            do {
+                let daten = try await senden(an: Self.wege[index], methode, pfad, body: body, csrf: csrf)
+                Self.bevorzugt = index
+                return daten
+            } catch HubFehler.offline {
+                continue
+            }
+        }
+        throw HubFehler.offline
+    }
+
+    private func senden(an basis: URL, _ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
         guard let url = URL(string: pfad, relativeTo: basis) else { throw HubFehler.unerwartet }
+        Self.spiegleSitzung(nach: basis)
         var anfrage = URLRequest(url: url)
         anfrage.httpMethod = methode
+        // Das Heimnetz ist entweder sofort da oder gar nicht.
+        anfrage.timeoutInterval = basis == HubAdresse.lanBasis ? 5 : 20
         anfrage.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             anfrage.httpBody = body
@@ -107,6 +145,8 @@ enum HubAdresse {
     static let basis = URL(string: "https://gallien.tail24f6af.ts.net:8443/")!
     static let tailscaleHost = "gallien.tail24f6af.ts.net"
     static let lanHost = "192.168.2.14"
+    static let lanBasis = URL(string: "http://192.168.2.14:1111/")!
+    static let sitzungsCookie = "gallien_hub_session"
 
     static var anmeldung: URL { URL(string: "auth/mobile/start", relativeTo: basis)!.absoluteURL }
 

@@ -202,14 +202,22 @@ struct VerlaufKarte: View {
         @Bindable var hub = hub
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Picker("Messwert", selection: $groesse) {
-                    Text("Prozessor").tag("cpu")
-                    Text("Speicher").tag("memory")
-                    Text("Temperatur").tag("temperature")
+                Menu {
+                    Picker("Messwert", selection: $groesse) {
+                        Text("Prozessor").tag("cpu")
+                        Text("Speicher").tag("memory")
+                        Text("Temperatur").tag("temperature")
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(groesse == "memory" ? "Speicher" : groesse == "temperature" ? "Temperatur" : "Prozessor")
+                            .font(.headline)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
                 }
-                .pickerStyle(.menu)
-                .tint(.primary)
-                .font(.headline)
                 Spacer()
                 Picker("Zeitraum", selection: $hub.verlaufBereich) {
                     Text("1 Std.").tag("1h")
