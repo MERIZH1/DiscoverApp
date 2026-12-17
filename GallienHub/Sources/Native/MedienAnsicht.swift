@@ -1,0 +1,760 @@
+import SwiftUI
+
+struct MedienAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @State private var anfrageOffen = false
+
+    var body: some View {
+        @Bindable var hub = hub
+        NavigationStack {
+            Group {
+                switch hub.medienAbschnitt {
+                case 1: DownloadListe()
+                case 2: QualitaetsListe()
+                default: WunschListe()
+                }
+            }
+            .hubGrund()
+            .navigationTitle("Medien")
+            .safeAreaBar(edge: .top, spacing: 0) {
+                Picker("Ansicht", selection: $hub.medienAbschnitt) {
+                    Text("Wünsche").tag(0)
+                    Text("Downloads").tag(1)
+                    Text("Qualität").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { anfrageOffen = true } label: { Label("Neu anfragen", systemImage: "plus") }
+                }
+            }
+            .sheet(isPresented: $anfrageOffen) { AnfrageAnsicht() }
+            .navigationDestination(for: MedienWunsch.self) { WunschDetail(wunsch: $0) }
+        }
+    }
+}
+
+// MARK: - Wünsche
+
+struct WunschListe: View {
+    @Environment(HubStore.self) private var hub
+    @State private var filter = "alle"
+
+    private var eintraege: [MedienWunsch] {
+        (hub.medien?.items ?? []).filter { wunsch in
+            switch filter {
+            case "aufmerksamkeit": wunsch.ton == "danger" || wunsch.ton == "warning"
+            case "arbeit": wunsch.ton == "active"
+            case "fertig": wunsch.ton == "success"
+            case "filme": !wunsch.istSerie
+            case "serien": wunsch.istSerie
+            default: true
+            }
+        }
+    }
+
+    var body: some View {
+        List {
+            if let zusammenfassung = hub.medien?.summary {
+                Section {
+                    HStack(spacing: 14) {
+                        Kennzahl(wert: "\(zusammenfassung.total ?? 0)", titel: "Wünsche")
+                        Kennzahl(wert: "\(zusammenfassung.attention ?? 0)", titel: "brauchen dich",
+                                 farbe: (zusammenfassung.attention ?? 0) > 0 ? HubFarbe.bernstein : .primary)
+                        Kennzahl(wert: "\(zusammenfassung.downloading ?? 0)", titel: "in Arbeit", farbe: HubFarbe.akzent)
+                        Kennzahl(wert: "\(zusammenfassung.available ?? 0)", titel: "fertig", farbe: HubFarbe.gruen)
+                    }
+                    .padding(.vertical, 4)
+                    if let dienste = hub.medien?.services {
+                        let gestoert = dienste.filter { $0.value.configured == true && $0.value.available == false }.map(\.key)
+                        if !gestoert.isEmpty {
+                            Label("\(gestoert.map { $0.capitalized }.joined(separator: ", ")) nicht erreichbar", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(HubFarbe.bernstein)
+                        }
+                    }
+                }
+                .glasZeile()
+            }
+
+            Section {
+                ForEach(eintraege) { wunsch in
+                    NavigationLink(value: wunsch) {
+                        WunschZeile(wunsch: wunsch)
+                    }
+                    .swipeActions {
+                        if wunsch.canRetry == true, let id = wunsch.requestId {
+                            Button {
+                                Task {
+                                    if await hub.aktion("/api/media/requests/\(id)/retry") { await hub.ladeMedien(neu: true) }
+                                }
+                            } label: { Label("Erneut", systemImage: "arrow.clockwise") }
+                            .tint(HubFarbe.akzent)
+                        }
+                    }
+                }
+                if eintraege.isEmpty, hub.medien != nil {
+                    LeerHinweis(titel: "Keine Wünsche", symbol: "film.stack", text: "Tippe auf +, um einen Film oder eine Serie anzufragen.")
+                        .listRowBackground(Color.clear)
+                }
+            }
+            .glasZeile()
+        }
+        .refreshable { await hub.ladeMedien(neu: true) }
+        .overlay { if hub.medien == nil { ProgressView() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    Picker("Filter", selection: $filter) {
+                        Label("Alle", systemImage: "square.stack").tag("alle")
+                        Label("Brauchen dich", systemImage: "exclamationmark.triangle").tag("aufmerksamkeit")
+                        Label("In Arbeit", systemImage: "arrow.down.circle").tag("arbeit")
+                        Label("Fertig", systemImage: "checkmark.circle").tag("fertig")
+                        Divider()
+                        Label("Filme", systemImage: "film").tag("filme")
+                        Label("Serien", systemImage: "tv").tag("serien")
+                    }
+                } label: {
+                    Image(systemName: filter == "alle" ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+            }
+        }
+    }
+}
+
+struct WunschZeile: View {
+    let wunsch: MedienWunsch
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: wunsch.istSerie ? "tv.fill" : "film.fill")
+                .font(.body)
+                .foregroundStyle(HubFarbe.ton(wunsch.ton))
+                .frame(width: 40, height: 40)
+                .background(HubFarbe.ton(wunsch.ton).opacity(0.15), in: .rect(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(wunsch.titel).font(.body.weight(.semibold)).lineLimit(1)
+                    if let jahr = wunsch.year { Text(String(jahr)).font(.caption).foregroundStyle(.secondary) }
+                }
+                Text(wunsch.stage?.label ?? "Unbekannt")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(HubFarbe.ton(wunsch.ton))
+                StufenLeiste(schritt: wunsch.stage?.step ?? 0, farbe: HubFarbe.ton(wunsch.ton))
+            }
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+/// Fünf Stufen: angefragt → gesucht → geladen → importiert → in Jellyfin.
+struct StufenLeiste: View {
+    let schritt: Int
+    let farbe: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(1...5, id: \.self) { stufe in
+                Capsule()
+                    .fill(stufe <= schritt ? farbe : Color.white.opacity(0.12))
+                    .frame(height: 4)
+            }
+        }
+        .frame(maxWidth: 160)
+    }
+}
+
+struct WunschDetail: View {
+    @Environment(HubStore.self) private var hub
+    let wunsch: MedienWunsch
+    @State private var releasesOffen = false
+
+    private let stufen = ["Angefragt", "Gesucht", "Wird geladen", "Importiert", "Bereit"]
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(wunsch.titel).font(.title2.weight(.bold))
+                    HStack(spacing: 6) {
+                        Text(wunsch.istSerie ? "Serie" : "Film")
+                        if let jahr = wunsch.year { Text("· \(String(jahr))") }
+                        if let wer = wunsch.requestedBy { Text("· von \(wer)") }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+                .listRowBackground(Color.clear)
+            }
+
+            Section("Stand") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(wunsch.stage?.label ?? "Unbekannt", systemImage: "circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(HubFarbe.ton(wunsch.ton))
+                        .labelStyle(PunktLabel())
+                    if let detail = wunsch.stage?.detail, !detail.isEmpty {
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+                ForEach(Array(stufen.enumerated()), id: \.offset) { index, name in
+                    let erreicht = index + 1 <= (wunsch.stage?.step ?? 0)
+                    Label(name, systemImage: erreicht ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(erreicht ? HubFarbe.ton(wunsch.ton) : .secondary)
+                }
+            }
+            .glasZeile()
+
+            Section("Aktionen") {
+                if wunsch.canSearch == true, !(wunsch.targets ?? []).isEmpty {
+                    Button { releasesOffen = true } label: { Label("Release selbst auswählen", systemImage: "list.bullet.rectangle") }
+                }
+                if wunsch.canRetry == true, let id = wunsch.requestId {
+                    Button {
+                        Task { if await hub.aktion("/api/media/requests/\(id)/retry") { await hub.ladeMedien(neu: true) } }
+                    } label: { Label("Erneut an Radarr/Sonarr senden", systemImage: "arrow.clockwise") }
+                }
+                if wunsch.canSearch != true && wunsch.canRetry != true {
+                    Text("Gerade ist nichts zu tun – der Wunsch läuft von selbst weiter.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .glasZeile()
+        }
+        .hubGrund()
+        .navigationTitle(wunsch.titel)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $releasesOffen) {
+            ReleaseAuswahl(titel: wunsch.titel, quelle: wunsch.source ?? "radarr", arrId: wunsch.arrId ?? 0, ziele: wunsch.targets ?? [])
+        }
+    }
+}
+
+struct PunktLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon.font(.system(size: 8))
+            configuration.title
+        }
+    }
+}
+
+// MARK: - Release-Auswahl
+
+struct ReleaseAuswahl: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.dismiss) private var schliessen
+    let titel: String
+    let quelle: String
+    let arrId: Int
+    let ziele: [Suchziel]
+
+    @State private var ziel = ""
+    @State private var treffer: [Release]?
+    @State private var nurPassende = true
+    @State private var auswahl: Release?
+
+    private var sichtbar: [Release] {
+        (treffer ?? []).filter { !nurPassende || $0.allowed == true }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if ziele.count > 1 {
+                    Section {
+                        Picker("Suchziel", selection: $ziel) {
+                            ForEach(ziele) { Text($0.label ?? $0.id).tag($0.id) }
+                        }
+                    }
+                    .glasZeile()
+                }
+                Section {
+                    Toggle("Nur Treffer, die zum Profil passen", isOn: $nurPassende).tint(HubFarbe.gruen)
+                }
+                .glasZeile()
+
+                Section {
+                    if treffer == nil {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("Indexer werden durchsucht …").foregroundStyle(.secondary)
+                        }
+                    } else if sichtbar.isEmpty {
+                        Text(treffer?.isEmpty == true ? "Keine Treffer bei den Indexern." : "Alle Treffer sind ausgeblendet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(sichtbar) { release in
+                        Button { auswahl = release } label: { ReleaseZeile(release: release) }
+                            .buttonStyle(.plain)
+                    }
+                } header: {
+                    if let treffer { Text("\(sichtbar.count) von \(treffer.count) Treffern") }
+                }
+                .glasZeile()
+            }
+            .hubGrund()
+            .navigationTitle(titel)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Schließen") { schliessen() } }
+            }
+            .task(id: ziel) { await suchen() }
+            .onAppear { if ziel.isEmpty { ziel = ziele.first?.id ?? "" } }
+            .confirmationDialog(auswahl?.title ?? "Release wählen",
+                                isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
+                                titleVisibility: .visible, presenting: auswahl) { release in
+                Button(release.allowed == true ? "Herunterladen" : "Trotzdem herunterladen") {
+                        Task {
+                            let ok = await hub.aktion("/api/media/releases/grab",
+                                                      body: ["token": release.token, "force": release.allowed != true])
+                            if ok {
+                                await hub.ladeMedien(neu: true)
+                                schliessen()
+                            }
+                        }
+                }
+            } message: { release in
+                Text(release.allowed == true ? "Radarr/Sonarr lädt genau diesen Release." : "Dieser Release passt nicht zu deinem Profil.")
+            }
+        }
+    }
+
+    private func suchen() async {
+        guard !ziel.isEmpty || ziele.isEmpty else { return }
+        treffer = nil
+        let pfad = "/api/media/\(quelle)/\(arrId)/releases?target=\(ziel.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ziel)"
+        do {
+            let antwort: Releases = try await hub.laden(pfad)
+            treffer = antwort.results
+        } catch {
+            treffer = []
+            hub.zeige(error.localizedDescription, fehler: true)
+        }
+    }
+}
+
+struct ReleaseZeile: View {
+    let release: Release
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                Text(release.title ?? "Release")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(3)
+                Spacer(minLength: 6)
+                if release.recommended == true {
+                    Text("Empfehlung")
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(HubFarbe.akzent.opacity(0.2), in: .capsule)
+                        .foregroundStyle(HubFarbe.akzent)
+                }
+            }
+            HStack(spacing: 6) {
+                Merkmal(text: release.quality?.resolutionLabel ?? "Auflösung ?", farbe: HubFarbe.akzent)
+                if let quelle = release.quality?.source { Merkmal(text: quelle, farbe: .secondary) }
+                ForEach(release.languages ?? [], id: \.self) { sprache in
+                    Merkmal(text: "\(sprache.flag ?? "") \(sprache.code ?? "")", farbe: .secondary)
+                }
+            }
+            HStack(spacing: 14) {
+                Label(Format.bytes(release.size), systemImage: "externaldrive")
+                Label(Format.alter(stunden: release.ageHours), systemImage: "clock")
+                Label(release.indexer ?? "–", systemImage: "magnifyingglass")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            if release.allowed != true, let gruende = release.rejections, !gruende.isEmpty {
+                Text(gruende.joined(separator: " · "))
+                    .font(.caption2)
+                    .foregroundStyle(HubFarbe.bernstein)
+            }
+        }
+        .padding(.vertical, 4)
+        .opacity(release.allowed == true ? 1 : 0.75)
+        .contentShape(.rect)
+    }
+}
+
+struct Merkmal: View {
+    let text: String
+    let farbe: Color
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Color.white.opacity(0.08), in: .capsule)
+            .foregroundStyle(farbe)
+    }
+}
+
+// MARK: - Anfragen
+
+struct AnfrageAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.dismiss) private var schliessen
+    @State private var suche = ""
+    @State private var treffer: [Fundstueck] = []
+    @State private var sucht = false
+    @State private var angefragt: Set<String> = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(treffer) { fund in
+                    if fund.istSerie {
+                        NavigationLink {
+                            StaffelAuswahl(fund: fund) { angefragt.insert(fund.id) }
+                        } label: {
+                            FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
+                        }
+                        .disabled(fund.known == true || angefragt.contains(fund.id))
+                    } else {
+                        Button {
+                            Task {
+                                let ok = await hub.aktion("/api/media/request",
+                                                          body: ["tmdb_id": fund.tmdbId, "media_type": "movie", "title": fund.title ?? ""])
+                                if ok {
+                                    angefragt.insert(fund.id)
+                                    await hub.ladeMedien(neu: true)
+                                }
+                            }
+                        } label: {
+                            FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(fund.known == true || angefragt.contains(fund.id))
+                    }
+                }
+                .glasZeile()
+            }
+            .hubGrund()
+            .overlay {
+                if sucht {
+                    ProgressView()
+                } else if treffer.isEmpty {
+                    LeerHinweis(titel: suche.count < 2 ? "Was möchtest du sehen?" : "Nichts gefunden",
+                                symbol: suche.count < 2 ? "popcorn" : "magnifyingglass",
+                                text: suche.count < 2 ? "Suche nach einem Film oder einer Serie." : nil)
+                }
+            }
+            .navigationTitle("Anfragen")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $suche, placement: .navigationBarDrawer(displayMode: .always), prompt: "Film oder Serie")
+            .task(id: suche) {
+                let text = suche.trimmingCharacters(in: .whitespaces)
+                guard text.count >= 2 else { treffer = []; return }
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                sucht = true
+                defer { sucht = false }
+                let pfad = "/api/media/discover?q=\(text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text)"
+                if let antwort: Suchergebnis = try? await hub.laden(pfad) { treffer = antwort.results }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Fertig") { schliessen() } }
+            }
+        }
+    }
+}
+
+struct FundZeile: View {
+    let fund: Fundstueck
+    let angefragt: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: fund.posterAdresse) { bild in
+                bild.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                Image(systemName: fund.istSerie ? "tv" : "film")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.white.opacity(0.06))
+            }
+            .frame(width: 50, height: 75)
+            .clipShape(.rect(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(fund.title ?? "Unbekannt").font(.body.weight(.semibold)).lineLimit(2)
+                Text("\(fund.istSerie ? "Serie" : "Film")\(fund.year.map { " · \($0)" } ?? "")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let text = fund.overview, !text.isEmpty {
+                    Text(text).font(.caption2).foregroundStyle(.tertiary).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 6)
+            if fund.known == true || angefragt {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(HubFarbe.gruen)
+            } else {
+                Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(HubFarbe.akzent)
+            }
+        }
+        .contentShape(.rect)
+    }
+}
+
+struct StaffelAuswahl: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.dismiss) private var zurueck
+    let fund: Fundstueck
+    let erledigt: () -> Void
+    @State private var staffeln: [Staffeln.Staffel]?
+    @State private var gewaehlt: Set<Int> = []
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(staffeln ?? []) { staffel in
+                    let vorhanden = staffel.status == "available" || staffel.status == "requested"
+                    Button {
+                        if gewaehlt.contains(staffel.number) { gewaehlt.remove(staffel.number) } else { gewaehlt.insert(staffel.number) }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(staffel.name ?? "Staffel \(staffel.number)").font(.body.weight(.medium))
+                                Text("\(staffel.episodes ?? 0) Folgen\(vorhanden ? " · schon da" : "")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: gewaehlt.contains(staffel.number) ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(gewaehlt.contains(staffel.number) ? HubFarbe.akzent : .secondary)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vorhanden)
+                }
+            } header: {
+                if let staffeln {
+                    HStack {
+                        Text("\(staffeln.count) Staffeln")
+                        Spacer()
+                        Button(gewaehlt.count == staffeln.count ? "Keine" : "Alle") {
+                            gewaehlt = gewaehlt.count == staffeln.count ? [] : Set(staffeln.map(\.number))
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                }
+            }
+            .glasZeile()
+        }
+        .hubGrund()
+        .overlay { if staffeln == nil { ProgressView() } }
+        .navigationTitle(fund.title ?? "Staffeln")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                Task {
+                    let ok = await hub.aktion("/api/media/request",
+                                              body: ["tmdb_id": fund.tmdbId, "media_type": "tv", "title": fund.title ?? "",
+                                                     "seasons": gewaehlt.sorted()])
+                    if ok {
+                        erledigt()
+                        await hub.ladeMedien(neu: true)
+                        zurueck()
+                    }
+                }
+            } label: {
+                Text(gewaehlt.isEmpty ? "Staffeln wählen" : gewaehlt.count == 1 ? "1 Staffel anfragen" : "\(gewaehlt.count) Staffeln anfragen")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.white)
+            .foregroundStyle(.black)
+            .controlSize(.large)
+            .disabled(gewaehlt.isEmpty)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+        }
+        .task {
+            let antwort: Staffeln? = try? await hub.laden("/api/media/seasons/\(fund.tmdbId)")
+            staffeln = antwort?.seasons ?? []
+        }
+    }
+}
+
+// MARK: - Downloads
+
+struct DownloadListe: View {
+    @Environment(HubStore.self) private var hub
+
+    var body: some View {
+        let queue = hub.downloads?.queue
+        let pausiert = queue?.paused == true
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(pausiert ? "Pausiert" : (queue?.count ?? 0) == 0 ? "Alles geladen" : "\(queue?.speed ?? "0 ")B/s")
+                            .font(.largeTitle.weight(.bold).monospacedDigit())
+                            .contentTransition(.numericText())
+                        Spacer()
+                        Button {
+                            Task {
+                                if await hub.aktion("/api/integrations/sabnzbd/\(pausiert ? "resume" : "pause")") { await hub.ladeDownloads() }
+                            }
+                        } label: {
+                            Image(systemName: pausiert ? "play.fill" : "pause.fill")
+                                .font(.title3)
+                                .frame(width: 30, height: 30)
+                        }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.circle)
+                    }
+                    HStack(spacing: 18) {
+                        Kennzahl(wert: "\(queue?.count ?? 0)", titel: "in der Schlange")
+                        Kennzahl(wert: queue?.timeLeft ?? "–", titel: "Restzeit")
+                        Kennzahl(wert: queue?.diskFreeGb.map { "\(Int($0)) GB" } ?? "–", titel: "frei")
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .glasZeile()
+
+            if let jobs = queue?.jobs, !jobs.isEmpty {
+                Section("Warteschlange") {
+                    ForEach(Array(jobs.enumerated()), id: \.offset) { _, auftrag in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(auftrag.name ?? "Download").font(.footnote.weight(.semibold)).lineLimit(2)
+                            ProgressView(value: min(max((auftrag.percentage ?? 0) / 100, 0), 1))
+                                .tint(HubFarbe.akzent)
+                            HStack {
+                                Text(auftrag.status ?? "")
+                                Spacer()
+                                Text("\(Int(auftrag.percentage ?? 0)) % · noch \(auftrag.sizeLeft ?? "–")")
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .glasZeile()
+            }
+
+            if let verlauf = hub.downloads?.history, !verlauf.isEmpty {
+                Section("Zuletzt fertig") {
+                    ForEach(Array(verlauf.prefix(15).enumerated()), id: \.offset) { _, eintrag in
+                        HStack(spacing: 10) {
+                            Image(systemName: eintrag.status == "Completed" ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                                .foregroundStyle(eintrag.status == "Completed" ? HubFarbe.gruen : HubFarbe.rot)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(eintrag.name ?? "Download").font(.footnote).lineLimit(1)
+                                Text("\(eintrag.size ?? "") · \(Format.vor(eintrag.completed))").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .glasZeile()
+            }
+
+            if hub.downloads?.configured == false {
+                LeerHinweis(titel: "SABnzbd nicht verbunden", symbol: "arrow.down.circle", text: "Der Hub findet keinen Zugang zu SABnzbd.")
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .refreshable { await hub.ladeDownloads() }
+        .task {
+            while !Task.isCancelled {
+                await hub.ladeDownloads()
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+}
+
+// MARK: - Qualität
+
+struct QualitaetsListe: View {
+    @Environment(HubStore.self) private var hub
+    @State private var mindestens = 1080
+    @State private var deutsch = true
+    @State private var bereit = false
+    @State private var auswahl: QualitaetsUebersicht.Fund?
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Mindestens", selection: $mindestens) {
+                    Text("720p").tag(720)
+                    Text("1080p").tag(1080)
+                    Text("4K").tag(2160)
+                }
+                Toggle("Deutsche Tonspur verlangen", isOn: $deutsch).tint(HubFarbe.gruen)
+            } header: {
+                Text("Vorgaben")
+            } footer: {
+                Text("Titel unter diesen Vorgaben tauchen unten als Fund auf.")
+            }
+            .glasZeile()
+
+            Section {
+                ForEach(hub.qualitaet?.items ?? []) { fund in
+                    Button { if !(fund.targets ?? []).isEmpty { auswahl = fund } } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: fund.missing == true ? "questionmark.folder.fill" : fund.partial == true ? "circle.lefthalf.filled" : "arrow.up.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(fund.missing == true ? HubFarbe.rot : HubFarbe.bernstein)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(fund.title ?? "Titel").font(.subheadline.weight(.semibold))
+                                Text((fund.reasons ?? []).joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            if !(fund.targets ?? []).isEmpty {
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let qualitaet = hub.qualitaet, qualitaet.items.isEmpty {
+                    Label("Alles erfüllt deine Vorgaben.", systemImage: "checkmark.seal.fill").foregroundStyle(HubFarbe.gruen)
+                }
+            } header: {
+                Text("Funde · \(hub.qualitaet?.summary?.findings ?? hub.qualitaet?.items.count ?? 0)")
+            }
+            .glasZeile()
+        }
+        .refreshable { await hub.ladeQualitaet(neu: true) }
+        .overlay { if hub.qualitaet == nil { ProgressView() } }
+        .task {
+            await hub.ladeQualitaet()
+            mindestens = hub.qualitaet?.settings?.minimumResolution ?? 1080
+            deutsch = hub.qualitaet?.settings?.requireGerman ?? true
+            bereit = true
+        }
+        .onChange(of: mindestens) { _, _ in speichern() }
+        .onChange(of: deutsch) { _, _ in speichern() }
+        .sheet(item: $auswahl) { fund in
+            ReleaseAuswahl(titel: fund.title ?? "Release", quelle: fund.source ?? "radarr", arrId: fund.arrId ?? 0, ziele: fund.targets ?? [])
+        }
+    }
+
+    private func speichern() {
+        guard bereit else { return }
+        Task {
+            if await hub.aktion("/api/media/quality/settings", methode: "PATCH",
+                                body: ["minimum_resolution": mindestens, "require_german": deutsch], erfolg: "Vorgaben gespeichert.") {
+                await hub.ladeQualitaet(neu: true)
+            }
+        }
+    }
+}

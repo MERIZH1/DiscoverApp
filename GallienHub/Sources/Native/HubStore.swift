@@ -1,0 +1,408 @@
+import Foundation
+import Observation
+import SwiftUI
+
+enum Bereich: Hashable {
+    case start, medien, dienste, server, suche
+}
+
+enum Anmeldestand: Equatable {
+    case pruefe
+    case abgemeldet
+    case bereit
+}
+
+/// Kurze Rückmeldung am unteren Rand („Neustart ausgelöst").
+struct Hinweis: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let fehler: Bool
+}
+
+/// Zentraler Zustand der App. Jede Ansicht liest von hier; jede Aktion
+/// läuft hier durch, damit Fehler, Abmeldung und Rückmeldungen überall
+/// gleich behandelt werden.
+@MainActor
+@Observable
+final class HubStore {
+    let demo: Bool
+    private let transport: HubTransport
+
+    var anmeldung: Anmeldestand = .pruefe
+    var anmeldeFehler: String?
+    var bereich: Bereich = .start
+    var zentraleOffen = false
+    var hinweis: Hinweis?
+    var medienAbschnitt = 0
+    var diensteAbschnitt = 0
+
+    var bootstrap: Bootstrap?
+    var container: [Container] = []
+    var messwerte: Messwerte?
+    var verlauf: [Messverlauf.Punkt] = []
+    var verlaufBereich = "24h"
+    var downloads: Downloads?
+    var ereignisse: Ereignisse?
+    var autopilot: [AutopilotRegel] = []
+    var medien: MedienUebersicht?
+    var qualitaet: QualitaetsUebersicht?
+    var zuletzt: [ZuletztGeoeffnet.Eintrag] = []
+    var sicherungen: Sicherungen?
+    var aktualisierungen: Aktualisierungen?
+    var katalog: Katalog?
+    var netzwerk: Netzwerk?
+    var landkarte: Landkarte?
+    var protokoll: [Protokoll.Eintrag] = []
+    var befehle: [Befehlsliste.Gruppe] = []
+
+    var favoriten: Set<String>
+
+    init(demo: Bool) {
+        self.demo = demo
+        if demo {
+            self.transport = DemoTransport()
+        } else {
+            self.transport = NetzTransport()
+        }
+        let gemerkt = UserDefaults.standard.stringArray(forKey: "gallienHub.favoriten")
+        self.favoriten = Set(gemerkt ?? (demo ? ["jellyfin", "seerr", "navidrome", "paperless"] : []))
+    }
+
+    var istAdmin: Bool { bootstrap?.isAdmin ?? bootstrap?.user?.isAdmin ?? false }
+    var offeneEreignisse: [Ereignis] { (ereignisse?.events ?? []).filter(\.offen) }
+    var laufend: Int { container.filter(\.laeuft).count }
+
+    // MARK: - Grundlagen
+
+    private func anfrage(_ methode: String, _ pfad: String, _ body: [String: Any]? = nil) async throws -> Data {
+        do {
+            let daten = body.flatMap(HubJSON.daten)
+            return try await transport.senden(methode, pfad, body: daten, csrf: bootstrap?.csrfToken)
+        } catch HubFehler.abgemeldet {
+            if anmeldung == .bereit { anmeldung = .abgemeldet }
+            throw HubFehler.abgemeldet
+        }
+    }
+
+    func laden<T: Decodable>(_ pfad: String, als typ: T.Type = T.self) async throws -> T {
+        let daten = try await anfrage("GET", pfad)
+        do {
+            return try HubJSON.decoder.decode(T.self, from: daten)
+        } catch {
+            throw HubFehler.unerwartet
+        }
+    }
+
+    /// Führt eine Aktion aus und zeigt die Rückmeldung des Servers.
+    @discardableResult
+    func aktion(_ pfad: String, methode: String = "POST", body: [String: Any]? = nil, erfolg: String? = nil) async -> Bool {
+        do {
+            let daten = try await anfrage(methode, pfad, body ?? [:])
+            let meldung = try? HubJSON.decoder.decode(Meldung.self, from: daten)
+            zeige(meldung?.message ?? erfolg ?? "Erledigt.")
+            return true
+        } catch {
+            zeige(error.localizedDescription, fehler: true)
+            return false
+        }
+    }
+
+    /// Wie `aktion`, liefert aber die vollständige Antwort zurück.
+    func senden<T: Decodable>(_ pfad: String, methode: String = "POST", body: [String: Any]? = nil, als typ: T.Type = T.self) async throws -> T {
+        let daten = try await anfrage(methode, pfad, body ?? [:])
+        do {
+            return try HubJSON.decoder.decode(T.self, from: daten)
+        } catch {
+            throw HubFehler.unerwartet
+        }
+    }
+
+    func zeige(_ text: String, fehler: Bool = false) {
+        withAnimation(.snappy) { hinweis = Hinweis(text: text, fehler: fehler) }
+    }
+
+    private func still<T>(_ arbeit: () async throws -> T) async -> T? {
+        do { return try await arbeit() } catch {
+            if case HubFehler.abgemeldet = error { return nil }
+            return nil
+        }
+    }
+
+    // MARK: - Anmeldung
+
+    func starte() async {
+        if demo {
+            bootstrap = try? await laden("/api/bootstrap")
+            anmeldung = .bereit
+            await allesLaden()
+            vorfuehren(UserDefaults.standard.string(forKey: "screen"))
+            return
+        }
+        do {
+            bootstrap = try await laden("/api/bootstrap")
+            anmeldung = .bereit
+            await allesLaden()
+        } catch HubFehler.abgemeldet {
+            anmeldung = .abgemeldet
+        } catch {
+            // Server nicht erreichbar: lieber die Anmeldung zeigen als
+            // eine leere App. Die Meldung erklärt, woran es liegt.
+            anmeldeFehler = error.localizedDescription
+            anmeldung = .abgemeldet
+        }
+    }
+
+    func anmeldenMitCode(_ code: String) async {
+        guard let url = HubAdresse.austausch(code) else { return }
+        anmeldeFehler = nil
+        do {
+            var anfrage = URLRequest(url: url)
+            anfrage.setValue("text/html", forHTTPHeaderField: "Accept")
+            let (_, antwort) = try await NetzTransport.sitzung.data(for: anfrage)
+            if let http = antwort as? HTTPURLResponse, http.statusCode >= 400 {
+                anmeldeFehler = "Das Anmeldeticket war ungültig oder abgelaufen. Bitte noch einmal versuchen."
+                return
+            }
+            anmeldung = .pruefe
+            await starte()
+        } catch {
+            anmeldeFehler = HubFehler.offline.localizedDescription
+        }
+    }
+
+    func abmelden() async {
+        if !demo {
+            _ = try? await anfrage("POST", "/auth/logout")
+            for cookie in HTTPCookieStorage.shared.cookies ?? [] {
+                HTTPCookieStorage.shared.deleteCookie(cookie)
+            }
+        }
+        bootstrap = nil
+        anmeldung = .abgemeldet
+    }
+
+    // MARK: - Laden
+
+    func allesLaden() async {
+        async let a: Void = ladeContainer()
+        async let b: Void = ladeMesswerte()
+        async let c: Void = ladeDownloads()
+        async let d: Void = ladeEreignisse()
+        async let e: Void = ladeMedien()
+        async let f: Void = ladeZuletzt()
+        _ = await (a, b, c, d, e, f)
+    }
+
+    func ladeContainer() async {
+        if let liste: ContainerListe = await still({ try await laden("/api/containers") }) {
+            container = liste.containers
+        }
+    }
+
+    func ladeMesswerte() async {
+        if let werte: Messwerte = await still({ try await laden("/api/metrics/current") }) {
+            messwerte = werte
+        }
+    }
+
+    func ladeVerlauf() async {
+        if let werte: Messverlauf = await still({ try await laden("/api/metrics/history?range=\(verlaufBereich)") }) {
+            verlauf = werte.points
+        }
+    }
+
+    func ladeDownloads() async {
+        if let werte: Downloads = await still({ try await laden("/api/integrations/sabnzbd") }) {
+            downloads = werte
+        }
+    }
+
+    func ladeEreignisse() async {
+        if let werte: Ereignisse = await still({ try await laden("/api/control/events") }) {
+            ereignisse = werte
+        }
+    }
+
+    func ladeAutopilot() async {
+        if let werte: Autopilot = await still({ try await laden("/api/control/autopilot") }) {
+            autopilot = werte.rules
+        }
+    }
+
+    func ladeBefehle() async {
+        guard befehle.isEmpty else { return }
+        if let werte: Befehlsliste = await still({ try await laden("/api/control/commands") }) {
+            befehle = werte.groups
+        }
+    }
+
+    func ladeMedien(neu: Bool = false) async {
+        if let werte: MedienUebersicht = await still({ try await laden("/api/media/pipeline\(neu ? "?force=1" : "")") }) {
+            medien = werte
+        }
+    }
+
+    func ladeQualitaet(neu: Bool = false) async {
+        if let werte: QualitaetsUebersicht = await still({ try await laden("/api/media/quality\(neu ? "?force=1" : "")") }) {
+            qualitaet = werte
+        }
+    }
+
+    func ladeZuletzt() async {
+        if let werte: ZuletztGeoeffnet = await still({ try await laden("/api/recent") }) {
+            zuletzt = werte.entries
+        }
+    }
+
+    func ladeSicherungen() async {
+        if let werte: Sicherungen = await still({ try await laden("/api/resilience") }) {
+            sicherungen = werte
+        }
+    }
+
+    func ladeAktualisierungen() async {
+        if let werte: Aktualisierungen = await still({ try await laden("/api/updates") }) {
+            aktualisierungen = werte
+        }
+    }
+
+    func ladeKatalog() async {
+        if let werte: Katalog = await still({ try await laden("/api/catalog") }) {
+            katalog = werte
+        }
+    }
+
+    func ladeNetzwerk() async {
+        if let werte: Netzwerk = await still({ try await laden("/api/network") }) {
+            netzwerk = werte
+        }
+    }
+
+    func ladeLandkarte() async {
+        if let werte: Landkarte = await still({ try await laden("/api/topology") }) {
+            landkarte = werte
+        }
+    }
+
+    func ladeProtokoll() async {
+        if let werte: Protokoll = await still({ try await laden("/api/audit") }) {
+            protokoll = werte.entries
+        }
+    }
+
+    // MARK: - Zentrale
+
+    func vorschau(_ befehl: String) async -> BefehlsPlan? {
+        do {
+            return try await senden("/api/control/command/preview", body: ["command": befehl])
+        } catch {
+            zeige(error.localizedDescription, fehler: true)
+            return nil
+        }
+    }
+
+    func vorbereiten(_ ereignis: Ereignis) async -> BefehlsPlan? {
+        do {
+            return try await senden("/api/control/events/\(ereignis.id)/prepare")
+        } catch {
+            zeige(error.localizedDescription, fehler: true)
+            return nil
+        }
+    }
+
+    func ausfuehren(_ plan: BefehlsPlan) async {
+        guard let token = plan.token else { return }
+        if await aktion("/api/control/command/execute", body: ["token": token]) {
+            await ladeEreignisse()
+            await ladeContainer()
+        }
+    }
+
+    func erledigt(_ ereignis: Ereignis) async {
+        if await aktion("/api/control/events/\(ereignis.id)/acknowledge", erfolg: "Als gesehen markiert.") {
+            await ladeEreignisse()
+        }
+    }
+
+    /// Springt zu einer Ansicht, die der Server mit ihrem Web-Namen nennt.
+    func oeffne(ansicht: String?) {
+        switch ansicht ?? "" {
+        case "media": bereich = .medien; medienAbschnitt = 0
+        case "operations": bereich = .medien; medienAbschnitt = 1
+        case "quality": bereich = .medien; medienAbschnitt = 2
+        case "services": bereich = .dienste; diensteAbschnitt = 0
+        case "catalog": bereich = .dienste; diensteAbschnitt = 1
+        case "updates": bereich = .dienste; diensteAbschnitt = 2
+        case "hardware", "network", "resilience", "topology", "activity": bereich = .server
+        case "control": bereich = .start; zentraleOffen = true
+        default: bereich = .start
+        }
+    }
+
+    /// Für Screenshots: `-screen medien` öffnet direkt den passenden Bereich.
+    func vorfuehren(_ bildschirm: String?) {
+        switch bildschirm ?? "" {
+        case "medien": bereich = .medien
+        case "downloads": bereich = .medien; medienAbschnitt = 1
+        case "qualitaet": bereich = .medien; medienAbschnitt = 2
+        case "dienste": bereich = .dienste
+        case "appstore": bereich = .dienste; diensteAbschnitt = 1
+        case "updates": bereich = .dienste; diensteAbschnitt = 2
+        case "server": bereich = .server
+        case "suche": bereich = .suche
+        case "zentrale": zentraleOffen = true
+        case "anmeldung": anmeldung = .abgemeldet
+        default: break
+        }
+    }
+
+    // MARK: - Dienste öffnen
+
+    private struct OeffnenTicket: Decodable { let path: String? }
+
+    /// Öffnet einen Dienst in Safari — über den Hub, nicht direkt. Der Hub
+    /// meldet dabei stellvertretend an, wo er kann (Seerr), und merkt sich
+    /// den Aufruf für „Zuletzt geöffnet". Das Einmal-Ticket ersetzt die
+    /// Hub-Anmeldung, die Safari selbst nicht hat.
+    func oeffne(_ dienst: Container, mit oeffner: OpenURLAction) async {
+        if !demo,
+           let ticket: OeffnenTicket = try? await senden("/api/open/\(HubAdresse.pfad(dienst.id))/ticket"),
+           let pfad = ticket.path,
+           let url = URL(string: pfad, relativeTo: NetzTransport.aktuelleBasis)?.absoluteURL {
+            oeffner(url)
+            try? await Task.sleep(for: .seconds(2))
+            await ladeZuletzt()
+            return
+        }
+        if let url = dienst.startAdresse() { oeffner(url) }
+    }
+
+    // MARK: - Container-Aktionen
+
+    func steuere(_ dienst: Container, _ aktion: String) async {
+        let ok = await self.aktion("/api/containers/\(HubAdresse.pfad(dienst.id))/\(aktion)")
+        if ok {
+            try? await Task.sleep(for: .seconds(1))
+            await ladeContainer()
+        }
+    }
+
+    func istFavorit(_ dienst: Container) -> Bool {
+        favoriten.contains(dienst.name ?? dienst.id)
+    }
+
+    func umschaltenFavorit(_ dienst: Container) {
+        let schluessel = dienst.name ?? dienst.id
+        if favoriten.contains(schluessel) { favoriten.remove(schluessel) } else { favoriten.insert(schluessel) }
+        UserDefaults.standard.set(Array(favoriten), forKey: "gallienHub.favoriten")
+    }
+
+    var favoritenListe: [Container] {
+        container.filter { favoriten.contains($0.name ?? $0.id) }.sorted { $0.titel < $1.titel }
+    }
+
+    func dienst(namens name: String?) -> Container? {
+        guard let name else { return nil }
+        return container.first { $0.name == name }
+    }
+}

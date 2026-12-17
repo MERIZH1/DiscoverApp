@@ -1,0 +1,159 @@
+import SwiftUI
+
+/// Eine Suche für alles: Dienste, Wünsche, neue Filme und Serien, Bereiche.
+struct SuchAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    @State private var text = ""
+    @State private var funde: [Fundstueck] = []
+    @State private var angefragt: Set<String> = []
+
+    private var begriff: String { text.trimmingCharacters(in: .whitespaces) }
+
+    private var dienste: [Container] {
+        guard !begriff.isEmpty else { return [] }
+        return hub.container.filter {
+            $0.titel.localizedCaseInsensitiveContains(begriff) ||
+            ($0.description ?? "").localizedCaseInsensitiveContains(begriff) ||
+            ($0.name ?? "").localizedCaseInsensitiveContains(begriff)
+        }
+    }
+
+    private var wuensche: [MedienWunsch] {
+        guard !begriff.isEmpty else { return [] }
+        return (hub.medien?.items ?? []).filter { $0.titel.localizedCaseInsensitiveContains(begriff) }
+    }
+
+    private struct Ziel: Identifiable {
+        let id: String
+        let titel: String
+        let symbol: String
+        let aktion: (HubStore) -> Void
+    }
+
+    private var ziele: [Ziel] {
+        let alle = [
+            Ziel(id: "zentrale", titel: "Zentrale", symbol: "bell") { $0.bereich = .start; $0.zentraleOffen = true },
+            Ziel(id: "downloads", titel: "Downloads", symbol: "arrow.down.circle") { $0.medienAbschnitt = 1; $0.bereich = .medien },
+            Ziel(id: "qualitaet", titel: "Qualität", symbol: "sparkles.tv") { $0.medienAbschnitt = 2; $0.bereich = .medien },
+            Ziel(id: "appstore", titel: "App-Store", symbol: "bag") { $0.diensteAbschnitt = 1; $0.bereich = .dienste },
+            Ziel(id: "updates", titel: "Updates", symbol: "arrow.triangle.2.circlepath") { $0.diensteAbschnitt = 2; $0.bereich = .dienste },
+            Ziel(id: "server", titel: "Hardware", symbol: "cpu") { $0.bereich = .server },
+        ]
+        guard !begriff.isEmpty else { return alle }
+        return alle.filter { $0.titel.localizedCaseInsensitiveContains(begriff) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if begriff.isEmpty, !hub.zuletzt.isEmpty {
+                    Section("Zuletzt geöffnet") {
+                        ForEach(Array(hub.zuletzt.prefix(5).enumerated()), id: \.offset) { _, eintrag in
+                            if let dienst = hub.dienst(namens: eintrag.containerName) {
+                                DienstTreffer(dienst: dienst)
+                            }
+                        }
+                    }
+                    .glasZeile()
+                }
+
+                if !dienste.isEmpty {
+                    Section("Dienste") {
+                        ForEach(dienste.prefix(8)) { DienstTreffer(dienst: $0) }
+                    }
+                    .glasZeile()
+                }
+
+                if !wuensche.isEmpty {
+                    Section("Deine Wünsche") {
+                        ForEach(wuensche.prefix(6)) { wunsch in
+                            NavigationLink { WunschDetail(wunsch: wunsch) } label: { WunschZeile(wunsch: wunsch) }
+                        }
+                    }
+                    .glasZeile()
+                }
+
+                if !funde.isEmpty {
+                    Section("Neu anfragen") {
+                        ForEach(funde.prefix(8)) { fund in
+                            if fund.istSerie {
+                                NavigationLink {
+                                    StaffelAuswahl(fund: fund) { angefragt.insert(fund.id) }
+                                } label: {
+                                    FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
+                                }
+                                .disabled(fund.known == true || angefragt.contains(fund.id))
+                            } else {
+                                Button {
+                                    Task {
+                                        let ok = await hub.aktion("/api/media/request",
+                                                                  body: ["tmdb_id": fund.tmdbId, "media_type": "movie", "title": fund.title ?? ""])
+                                        if ok { angefragt.insert(fund.id); await hub.ladeMedien(neu: true) }
+                                    }
+                                } label: {
+                                    FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(fund.known == true || angefragt.contains(fund.id))
+                            }
+                        }
+                    }
+                    .glasZeile()
+                }
+
+                if !ziele.isEmpty {
+                    Section(begriff.isEmpty ? "Schnell zu" : "Bereiche") {
+                        ForEach(ziele) { ziel in
+                            Button { ziel.aktion(hub) } label: {
+                                Label(ziel.titel, systemImage: ziel.symbol)
+                            }
+                        }
+                    }
+                    .glasZeile()
+                }
+            }
+            .hubGrund()
+            .overlay {
+                if !begriff.isEmpty, dienste.isEmpty, wuensche.isEmpty, funde.isEmpty, ziele.isEmpty {
+                    ContentUnavailableView.search(text: begriff)
+                }
+            }
+            .navigationTitle("Suche")
+            .searchable(text: $text, prompt: "Dienste, Filme, Serien …")
+            .task(id: begriff) {
+                guard begriff.count >= 2 else { funde = []; return }
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                let pfad = "/api/media/discover?q=\(begriff.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? begriff)"
+                let antwort: Suchergebnis? = try? await hub.laden(pfad)
+                funde = antwort?.results ?? []
+            }
+        }
+    }
+}
+
+private struct DienstTreffer: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    let dienst: Container
+
+    var body: some View {
+        Button {
+            Task { await hub.oeffne(dienst, mit: oeffnen) }
+        } label: {
+            HStack(spacing: 12) {
+                DienstSymbol(icon: dienst.icon, schluessel: dienst.name ?? dienst.id, groesse: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(dienst.titel).font(.subheadline.weight(.semibold))
+                    Text(dienst.description ?? dienst.zustandText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.forward").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { DienstMenue(dienst: dienst) }
+    }
+}

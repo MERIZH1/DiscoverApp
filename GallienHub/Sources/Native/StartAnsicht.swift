@@ -1,0 +1,672 @@
+import SwiftUI
+import UIKit
+import UserNotifications
+
+struct StartAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    @State private var profilOffen = false
+
+    private var begruessung: String {
+        let stunde = Calendar.current.component(.hour, from: .now)
+        let gruss = stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen" : stunde < 18 ? "Hallo" : "Guten Abend"
+        return "\(gruss), \(hub.bootstrap?.anzeigename ?? "du")"
+    }
+
+    var body: some View {
+        @Bindable var hub = hub
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    kopf
+                    kennzahlen
+                    if !hub.offeneEreignisse.isEmpty { aufmerksamkeit }
+                    favoriten
+                    if !hub.zuletzt.isEmpty { zuletzt }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 32)
+            }
+            .hubGrund()
+            .navigationTitle(begruessung)
+            .refreshable { await hub.allesLaden() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        hub.zentraleOffen = true
+                    } label: {
+                        Image(systemName: hub.offeneEreignisse.isEmpty ? "bell" : "bell.badge")
+                            .symbolRenderingMode(.multicolor)
+                    }
+                    .accessibilityLabel("Zentrale")
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        profilOffen = true
+                    } label: {
+                        Text(String(hub.bootstrap?.anzeigename.prefix(1) ?? "G").uppercased())
+                            .font(.subheadline.weight(.bold))
+                            .frame(width: 30, height: 30)
+                            .background(LinearGradient(colors: [HubFarbe.akzent, HubFarbe.violett], startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityLabel("Profil")
+                }
+            }
+            .navigationDestination(isPresented: $hub.zentraleOffen) { ZentraleAnsicht() }
+            .sheet(isPresented: $profilOffen) { ProfilAnsicht() }
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    await hub.ladeMesswerte()
+                }
+            }
+        }
+    }
+
+    // MARK: Kopf
+
+    private var kopf: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ZustandsPunkt(farbe: hub.messwerte == nil ? HubFarbe.bernstein : HubFarbe.gruen)
+                Text(hub.messwerte == nil ? "Verbinde mit dem Server …" : "Gallienserver ist online")
+                    .font(.subheadline.weight(.semibold))
+                if !hub.container.isEmpty {
+                    Text("· \(hub.laufend) von \(hub.container.count) Diensten laufen")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: Kennzahlen
+
+    private var kennzahlen: some View {
+        let werte = hub.messwerte
+        let platte = werte?.disks?.data ?? werte?.disks?.root
+        let neustart = werte?.host?.rebootRequired == true
+        return VStack(spacing: 12) {
+            Button { hub.bereich = .server } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: neustart ? "arrow.triangle.2.circlepath" : "checkmark.seal.fill")
+                        .font(.title2)
+                        .foregroundStyle(neustart ? HubFarbe.bernstein : HubFarbe.gruen)
+                        .frame(width: 44, height: 44)
+                        .background((neustart ? HubFarbe.bernstein : HubFarbe.gruen).opacity(0.16), in: .circle)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("SERVERSTATUS")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(neustart ? "Neustart empfohlen" : "Alles läuft")
+                            .font(.title3.weight(.bold))
+                        Text("Seit \(Format.laufzeit(werte?.uptime)) in Betrieb")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .glasKarte()
+            }
+            .buttonStyle(.plain)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                KennzahlKachel(titel: "Prozessor", wert: Format.prozent(werte?.cpuPercent),
+                               unter: "Last \(werte?.load?.first.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–")",
+                               symbol: "cpu", anteil: (werte?.cpuPercent ?? 0) / 100) { hub.bereich = .server }
+                KennzahlKachel(titel: "Arbeitsspeicher", wert: Format.prozent(werte?.memory?.percent),
+                               unter: "\(Format.bytes(werte?.memory?.used)) von \(Format.bytes(werte?.memory?.total))",
+                               symbol: "memorychip", anteil: (werte?.memory?.percent ?? 0) / 100) { hub.bereich = .server }
+                KennzahlKachel(titel: platte?.titel ?? "Festplatte", wert: Format.prozent(platte?.percent),
+                               unter: "\(Format.bytes(platte?.free)) frei",
+                               symbol: "internaldrive", anteil: (platte?.percent ?? 0) / 100) { hub.bereich = .server }
+                KennzahlKachel(titel: "Downloads", wert: hub.downloads?.aktiv == 0 ? "Ruhig" : "\(hub.downloads?.aktiv ?? 0) aktiv",
+                               unter: hub.downloads?.queue?.speed.map { "\($0)B/s · \(hub.downloads?.queue?.timeLeft ?? "")" } ?? "Keine Warteschlange",
+                               symbol: "arrow.down.circle", anteil: nil) {
+                    hub.medienAbschnitt = 1
+                    hub.bereich = .medien
+                }
+            }
+        }
+    }
+
+    // MARK: Aufmerksamkeit
+
+    private var aufmerksamkeit: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AbschnittsTitel(titel: hub.offeneEreignisse.count == 1 ? "Eine Sache braucht dich" : "\(hub.offeneEreignisse.count) Dinge brauchen dich")
+            ForEach(hub.offeneEreignisse.prefix(3)) { ereignis in
+                EreignisKarte(ereignis: ereignis)
+            }
+            if hub.offeneEreignisse.count > 3 {
+                Button("Alle in der Zentrale ansehen") { hub.zentraleOffen = true }
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+
+    // MARK: Favoriten
+
+    private var favoriten: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AbschnittsTitel(titel: "Favoriten")
+            if hub.favoritenListe.isEmpty {
+                Button {
+                    hub.bereich = .dienste
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "star.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(HubFarbe.bernstein)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Noch keine Favoriten").font(.subheadline.weight(.semibold))
+                            Text("Unter Dienste einen Dienst gedrückt halten und anheften.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .glasKarte()
+                }
+                .buttonStyle(.plain)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(hub.favoritenListe) { dienst in
+                        FavoritKachel(dienst: dienst)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Zuletzt
+
+    private var zuletzt: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AbschnittsTitel(titel: "Zuletzt geöffnet")
+            VStack(spacing: 0) {
+                ForEach(Array(hub.zuletzt.prefix(4).enumerated()), id: \.offset) { index, eintrag in
+                    let dienst = hub.dienst(namens: eintrag.containerName)
+                    Button {
+                        if let dienst { Task { await hub.oeffne(dienst, mit: oeffnen) } }
+                    } label: {
+                        HStack(spacing: 12) {
+                            DienstSymbol(icon: dienst?.icon, schluessel: eintrag.containerName ?? "", groesse: 34)
+                            Text(eintrag.displayName ?? dienst?.titel ?? eintrag.containerName ?? "Dienst")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text(Format.vor(eintrag.ts))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    if index < min(hub.zuletzt.count, 4) - 1 { Divider().opacity(0.4) }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        }
+    }
+}
+
+// MARK: - Bausteine
+
+struct AbschnittsTitel: View {
+    let titel: String
+    var body: some View {
+        Text(titel)
+            .font(.title3.weight(.bold))
+            .padding(.leading, 4)
+    }
+}
+
+struct KennzahlKachel: View {
+    let titel: String
+    let wert: String
+    let unter: String
+    let symbol: String
+    let anteil: Double?
+    let aktion: () -> Void
+
+    var body: some View {
+        Button(action: aktion) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let anteil {
+                        Gauge(value: min(max(anteil, 0), 1)) { EmptyView() }
+                            .gaugeStyle(.accessoryCircularCapacity)
+                            .tint(HubFarbe.last(anteil * 100))
+                            .scaleEffect(0.62)
+                            .frame(width: 34, height: 34)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(wert)
+                        .font(.title2.weight(.bold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .contentTransition(.numericText())
+                    Text(titel)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(unter)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+            .glasKarte(radius: 22)
+            .animation(.snappy, value: wert)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct FavoritKachel: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    let dienst: Container
+
+    var body: some View {
+        Button {
+            Task { await hub.oeffne(dienst, mit: oeffnen) }
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                DienstSymbol(icon: dienst.icon, schluessel: dienst.name ?? dienst.id, groesse: 42)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(dienst.titel)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        ZustandsPunkt(farbe: dienst.laeuft ? HubFarbe.gruen : .secondary)
+                        Text(dienst.zustandText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .glasKarte(radius: 22)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { DienstMenue(dienst: dienst) }
+    }
+}
+
+struct EreignisKarte: View {
+    @Environment(HubStore.self) private var hub
+    let ereignis: Ereignis
+    @State private var plan: BefehlsPlan?
+    @State private var bestaetigen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: ereignis.kritisch ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .font(.title3)
+                    .foregroundStyle(ereignis.kritisch ? HubFarbe.rot : HubFarbe.bernstein)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ereignis.title ?? "Hinweis")
+                        .font(.subheadline.weight(.semibold))
+                    if let detail = ereignis.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("\(ereignis.source ?? "System") · \(Format.vor(ereignis.lastSeen ?? ereignis.firstSeen))")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            HStack(spacing: 10) {
+                if let label = ereignis.action?.label {
+                    Button(label) {
+                        Task {
+                            guard let neu = await hub.vorbereiten(ereignis) else { return }
+                            if neu.kind == "navigate" {
+                                hub.oeffne(ansicht: neu.view)
+                            } else {
+                                plan = neu
+                                bestaetigen = true
+                            }
+                        }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(ereignis.kritisch ? HubFarbe.rot : HubFarbe.akzent)
+                }
+                Button("Gesehen") {
+                    Task { await hub.erledigt(ereignis) }
+                }
+                .buttonStyle(.glass)
+            }
+            .font(.subheadline.weight(.semibold))
+            .controlSize(.small)
+        }
+        .glasKarte(tint: ereignis.kritisch ? HubFarbe.rot : HubFarbe.bernstein)
+        .confirmationDialog(plan?.title ?? "Ausführen?", isPresented: $bestaetigen, titleVisibility: .visible) {
+            Button(plan?.confirmLabel ?? "Ausführen") {
+                if let plan { Task { await hub.ausfuehren(plan) } }
+            }
+        } message: {
+            Text(plan?.detail ?? "")
+        }
+    }
+}
+
+// MARK: - Zentrale
+
+struct ZentraleAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    @State private var befehl = ""
+    @State private var plan: BefehlsPlan?
+    @State private var prueft = false
+    @State private var bestaetigen = false
+    @FocusState private var fokus: Bool
+
+    private let vorschlaege = ["Zeige Probleme", "Starte Jellyfin neu", "Pausiere Downloads", "Zeige Backups"]
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(HubFarbe.akzent)
+                    TextField("Was soll der Server tun?", text: $befehl)
+                        .focused($fokus)
+                        .submitLabel(.go)
+                        .onSubmit { pruefen() }
+                    if prueft { ProgressView() }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(vorschlaege, id: \.self) { vorschlag in
+                            Button(vorschlag) {
+                                befehl = vorschlag
+                                pruefen()
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                if let plan {
+                    PlanZeile(plan: plan) {
+                        switch plan.kind ?? "" {
+                        case "action": bestaetigen = true
+                        case "navigate": hub.oeffne(ansicht: plan.view)
+                        case "open": if let url = plan.url.flatMap({ URL(string: $0) }) { oeffnen(url) }
+                        default: break
+                        }
+                    }
+                }
+            } header: {
+                Text("Assistent")
+            } footer: {
+                Text("Schreib in eigenen Worten, was passieren soll. Nichts läuft ohne deine Bestätigung.")
+            }
+            .glasZeile()
+
+            Section("Offen") {
+                if hub.offeneEreignisse.isEmpty {
+                    Label("Alles ruhig – nichts braucht dich.", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(HubFarbe.gruen)
+                }
+                ForEach(hub.offeneEreignisse) { ereignis in
+                    EreignisZeile(ereignis: ereignis)
+                        .swipeActions {
+                            Button("Gesehen") { Task { await hub.erledigt(ereignis) } }
+                                .tint(HubFarbe.gruen)
+                        }
+                }
+            }
+            .glasZeile()
+
+            if !hub.autopilot.isEmpty {
+                Section {
+                    ForEach(hub.autopilot) { regel in
+                        AutopilotZeile(regel: regel)
+                    }
+                } header: {
+                    Text("Autopilot")
+                } footer: {
+                    Text("Erkennen läuft immer. Eingreifen darf der Server nur bei Regeln, die du hier einschaltest.")
+                }
+                .glasZeile()
+            }
+
+            let erledigt = (hub.ereignisse?.events ?? []).filter { !$0.offen }
+            if !erledigt.isEmpty {
+                Section("Erledigt") {
+                    ForEach(erledigt.prefix(10)) { ereignis in
+                        EreignisZeile(ereignis: ereignis)
+                            .opacity(0.6)
+                    }
+                }
+                .glasZeile()
+            }
+        }
+        .hubGrund()
+        .navigationTitle("Zentrale")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task {
+                        await hub.aktion("/api/control/refresh", erfolg: "Prüfung gestartet.")
+                        await hub.ladeEreignisse()
+                    }
+                } label: {
+                    Label("Neu prüfen", systemImage: "arrow.clockwise")
+                }
+            }
+        }
+        .refreshable {
+            await hub.ladeEreignisse()
+            await hub.ladeAutopilot()
+        }
+        .task {
+            await hub.ladeEreignisse()
+            await hub.ladeAutopilot()
+        }
+        .confirmationDialog(plan?.title ?? "Ausführen?", isPresented: $bestaetigen, titleVisibility: .visible) {
+            Button(plan?.confirmLabel ?? "Ausführen") {
+                if let plan { Task { await hub.ausfuehren(plan); self.plan = nil; befehl = "" } }
+            }
+        } message: {
+            Text(plan?.detail ?? "")
+        }
+    }
+
+    private func pruefen() {
+        let text = befehl.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        fokus = false
+        prueft = true
+        Task {
+            let neu = await hub.vorschau(text)
+            withAnimation(.snappy) { plan = neu }
+            prueft = false
+        }
+    }
+}
+
+struct PlanZeile: View {
+    let plan: BefehlsPlan
+    let weiter: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(plan.title ?? "Vorschlag", systemImage: plan.kind == "error" ? "questionmark.circle.fill" : "wand.and.stars")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(plan.kind == "error" ? HubFarbe.bernstein : .primary)
+            if let detail = plan.detail, !detail.isEmpty {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            if ["action", "navigate", "open"].contains(plan.kind ?? "") {
+                Button(plan.kind == "action" ? (plan.confirmLabel ?? "Ausführen") : "Öffnen", action: weiter)
+                    .buttonStyle(.glassProminent)
+                    .tint(HubFarbe.akzent)
+                    .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct EreignisZeile: View {
+    let ereignis: Ereignis
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: ereignis.kritisch ? "exclamationmark.octagon.fill" : ereignis.severity == "info" ? "info.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(ereignis.kritisch ? HubFarbe.rot : ereignis.severity == "info" ? HubFarbe.akzent : HubFarbe.bernstein)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(ereignis.title ?? "Hinweis").font(.subheadline.weight(.semibold))
+                if let detail = ereignis.detail, !detail.isEmpty {
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Text(Format.vor(ereignis.lastSeen ?? ereignis.firstSeen)).font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+struct AutopilotZeile: View {
+    @Environment(HubStore.self) private var hub
+    let regel: AutopilotRegel
+    @State private var an = false
+
+    var body: some View {
+        Toggle(isOn: $an) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(regel.name ?? regel.id).font(.subheadline.weight(.semibold))
+                if let text = regel.description {
+                    Text(text).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .tint(HubFarbe.gruen)
+        .onAppear { an = regel.automatic ?? false }
+        .onChange(of: an) { _, neu in
+            guard neu != (regel.automatic ?? false) else { return }
+            Task {
+                let ok = await hub.aktion("/api/control/autopilot/\(regel.id)", methode: "PATCH", body: ["automatic": neu],
+                                          erfolg: neu ? "\(regel.name ?? "Regel") eingeschaltet." : "\(regel.name ?? "Regel") ausgeschaltet.")
+                if ok { await hub.ladeAutopilot() } else { an = !neu }
+            }
+        }
+    }
+}
+
+// MARK: - Profil
+
+struct ProfilAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.dismiss) private var schliessen
+    @Environment(\.openURL) private var oeffnen
+    @ObservedObject private var mitteilungen = HubNotificationCoordinator.shared
+    @State private var abmeldenFragen = false
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "–") (\(info?["CFBundleVersion"] as? String ?? "–"))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 14) {
+                        Text(String(hub.bootstrap?.anzeigename.prefix(1) ?? "G").uppercased())
+                            .font(.title2.weight(.bold))
+                            .frame(width: 56, height: 56)
+                            .background(LinearGradient(colors: [HubFarbe.akzent, HubFarbe.violett], startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(hub.bootstrap?.user?.name ?? hub.bootstrap?.anzeigename ?? "Angemeldet")
+                                .font(.headline)
+                            Text(hub.istAdmin ? "Administrator" : "Mitglied")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .glasZeile()
+
+                Section("Mitteilungen") {
+                    LabeledContent("Serverhinweise") {
+                        Text(mitteilungsText).foregroundStyle(.secondary)
+                    }
+                    if mitteilungen.authorizationStatus == .denied {
+                        Button("In den Einstellungen erlauben") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { oeffnen(url) }
+                        }
+                    } else if mitteilungen.authorizationStatus == .notDetermined {
+                        Button("Mitteilungen erlauben") { mitteilungen.requestAuthorizationIfNeeded() }
+                    }
+                }
+                .glasZeile()
+
+                Section("Hub") {
+                    Button {
+                        oeffnen(NetzTransport.aktuelleBasis)
+                    } label: {
+                        Label("Im Browser öffnen", systemImage: "safari")
+                    }
+                    LabeledContent("App-Version", value: version)
+                }
+                .glasZeile()
+
+                Section {
+                    Button("Abmelden", role: .destructive) { abmeldenFragen = true }
+                }
+                .glasZeile()
+            }
+            .hubGrund()
+            .navigationTitle("Profil")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { schliessen() }
+                }
+            }
+            .confirmationDialog("Wirklich abmelden?", isPresented: $abmeldenFragen, titleVisibility: .visible) {
+                Button("Abmelden", role: .destructive) {
+                    schliessen()
+                    Task { await hub.abmelden() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var mitteilungsText: String {
+        switch mitteilungen.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: "Aktiv"
+        case .denied: "Abgelehnt"
+        default: "Noch nicht gefragt"
+        }
+    }
+}

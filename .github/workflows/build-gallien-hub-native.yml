@@ -1,0 +1,86 @@
+name: Gallien Hub nativ prüfen
+
+on:
+  push:
+    branches: [ codex/gallien-hub-native ]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: GallienHub
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    steps:
+      - name: Quellcode laden
+        uses: actions/checkout@v4
+
+      - name: Xcode auswählen
+        run: |
+          LATEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$LATEST" ]; then sudo xcode-select -s "$LATEST/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: Build-Werkzeuge installieren
+        run: brew install xcodegen librsvg
+
+      - name: App-Icon erzeugen
+        run: |
+          rsvg-convert --width 1024 --height 1024 Artwork/icon.svg \
+            --output Sources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+
+      - name: Projekt erzeugen
+        run: xcodegen generate
+
+      - name: Für den Simulator bauen
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project GallienHub.xcodeproj \
+            -scheme GallienHub \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Fehler zusammenfassen
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -80 > fehler.txt || true
+
+      - name: Screenshots aufnehmen
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          geraete = json.load(sys.stdin)['devices']
+          passend = [g for laufzeit, liste in geraete.items() if 'iOS' in laufzeit for g in liste
+                     if g['name'].startswith('iPhone') and 'Pro' in g['name'] and 'Max' not in g['name']]
+          print(passend[-1]['udid'])")
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/GallienHub.app
+          mkdir -p shots
+          for ansicht in start medien downloads qualitaet dienste appstore updates server suche zentrale anmeldung; do
+            xcrun simctl terminate "$UDID" com.gallien.hub >/dev/null 2>&1 || true
+            xcrun simctl launch "$UDID" com.gallien.hub -screen "$ansicht" -AppleLanguages "(de)" -AppleLocale de_DE -demo YES
+            sleep 7
+            xcrun simctl io "$UDID" screenshot "shots/$ansicht.png"
+          done
+          ls -l shots
+
+      - name: Ergebnisse hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallien-hub-native
+          path: |
+            GallienHub/shots
+            GallienHub/build.log
+            GallienHub/fehler.txt
+          if-no-files-found: ignore
