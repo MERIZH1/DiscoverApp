@@ -44,6 +44,9 @@ jobs:
           VERSION="2.0.${{ github.run_number }}"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" Sources/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Sources/Info.plist
+          # Das Widget muss dieselbe Version tragen wie die App.
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" Widget/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Widget/Info.plist
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: App ohne Signatur archivieren

@@ -60,6 +60,7 @@ jobs:
                      if g['name'].startswith('iPhone') and 'Pro' in g['name'] and 'Max' not in g['name']]
           print(passend[-1]['udid'])")
           echo "Simulator: $UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl ui "$UDID" appearance dark
@@ -72,7 +73,27 @@ jobs:
             sleep 7
             xcrun simctl io "$UDID" screenshot "shots/$ansicht.png"
           done
+          # Große Systemschrift: Bleibt alles lesbar und ohne Überlappung?
+          xcrun simctl ui "$UDID" content_size accessibility-large
+          for ansicht in start dienste; do
+            xcrun simctl terminate "$UDID" com.gallien.hub >/dev/null 2>&1 || true
+            xcrun simctl launch "$UDID" com.gallien.hub -screen "$ansicht" -AppleLanguages "(de)" -AppleLocale de_DE -demo YES
+            sleep 7
+            xcrun simctl io "$UDID" screenshot "shots/gross-$ansicht.png"
+          done
+          xcrun simctl ui "$UDID" content_size large
           ls -l shots
+
+      - name: Tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project GallienHub.xcodeproj \
+            -scheme GallienHub \
+            -destination "id=$UDID" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "error:|✘|✔|Test run|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" test.log
 
       - name: Ergebnisse hochladen
         if: always()
@@ -82,5 +103,6 @@ jobs:
           path: |
             GallienHub/shots
             GallienHub/build.log
+            GallienHub/test.log
             GallienHub/fehler.txt
           if-no-files-found: ignore

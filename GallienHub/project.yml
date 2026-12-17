@@ -12,6 +12,10 @@ schemes:
         GallienHub: all
     run:
       config: Release
+    test:
+      config: Debug
+      targets:
+        - GallienHubTests
     archive:
       config: Release
 
@@ -21,6 +25,11 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: Shared
+    dependencies:
+      # Testweise: Widget für Home- und Sperrbildschirm. Der Server liefert
+      # die IPA zusätzlich ohne Widget aus, falls das Profil es nicht trägt.
+      - target: GallienHubWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gallien.hub
@@ -31,5 +40,37 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+
+  GallienHubWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gallien.hub.widget
+        INFOPLIST_FILE: Widget/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: "2"
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        SKIP_INSTALL: YES
+
+  GallienHubTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: GallienHub
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.gallien.hub.tests
+        GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal

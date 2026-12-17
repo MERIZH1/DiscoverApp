@@ -154,6 +154,7 @@ struct DiensteAnsicht: View {
                 } label: {
                     Image(systemName: nurProbleme ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
+                .accessibilityLabel(nurProbleme ? "Filter: nur Probleme" : "Filter")
             }
         }
         .overlay {
@@ -282,6 +283,7 @@ struct DienstDetail: View {
                             Image(systemName: hub.istFavorit(dienst) ? "star.fill" : "star")
                                 .foregroundStyle(HubFarbe.bernstein)
                         }
+                        .accessibilityLabel(hub.istFavorit(dienst) ? "Von Favoriten lösen" : "Als Favorit anheften")
                         .buttonStyle(.glass)
                     }
                     .controlSize(.large)
@@ -396,6 +398,7 @@ struct ProtokollAnsicht: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await laden() } } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel("Neu prüfen")
             }
             if let text {
                 ToolbarItem(placement: .topBarTrailing) {

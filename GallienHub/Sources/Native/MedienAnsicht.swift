@@ -125,6 +125,7 @@ struct WunschListe: View {
                 } label: {
                     Image(systemName: filter == "alle" ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
+                .accessibilityLabel("Filter")
             }
         }
     }
@@ -165,6 +166,8 @@ struct StufenLeiste: View {
             }
         }
         .frame(maxWidth: 160)
+        .accessibilityElement()
+        .accessibilityLabel("Schritt \(schritt) von 5")
     }
 }
 
@@ -618,6 +621,7 @@ struct DownloadListe: View {
                                 .font(.title3)
                                 .frame(width: 30, height: 30)
                         }
+                        .accessibilityLabel(pausiert ? "Downloads fortsetzen" : "Downloads pausieren")
                         .buttonStyle(.glass)
                         .buttonBorderShape(.circle)
                     }

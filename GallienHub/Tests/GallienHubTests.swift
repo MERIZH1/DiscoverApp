@@ -1,0 +1,148 @@
+import Foundation
+import Testing
+@testable import GallienHub
+
+// MARK: - Release-Namen
+
+@Suite("Release-Namen lesbar machen")
+struct ReleaseNameTests {
+    @Test func serienfolge() {
+        let name = ReleaseName("Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264")
+        #expect(name.titel == "Leuchtfeuer")
+        #expect(name.folge == "S3 E4")
+        #expect(name.zusatz == "S3 E4 · 1080p · Deutsch")
+    }
+
+    @Test func filmMitJahrUnd4K() {
+        let name = ReleaseName("Der.stille.Hafen.2025.German.DL.2160p.UHD.BluRay.x265")
+        #expect(name.titel == "Der stille Hafen")
+        #expect(name.jahr == "2025")
+        #expect(name.merkmale == ["4K", "Deutsch"])
+    }
+
+    @Test func ganzeStaffel() {
+        #expect(ReleaseName("Polarnacht.S02.German.720p.WEB").folge == "Staffel 2")
+    }
+
+    @Test func unbekanntesMusterBleibtWieEsIst() {
+        let name = ReleaseName("irgendein_download")
+        #expect(name.titel == "irgendein_download")
+        #expect(name.zusatz.isEmpty)
+    }
+
+    @Test func abgleichMitWunschIgnoriertSchreibweise() {
+        #expect(ReleaseName.schluessel("Der stille Hafen") == ReleaseName.schluessel(ReleaseName("Der.Stille.Hafen.2025.1080p").titel))
+    }
+}
+
+// MARK: - Dienste
+
+@Suite("Zustand von Diensten")
+struct DienstTests {
+    private func dienst(_ felder: String) throws -> Container {
+        let json = #"{"id":"x","name":"x",\#(felder)}"#
+        return try HubJSON.decoder.decode(Container.self, from: Data(json.utf8))
+    }
+
+    @Test func absichtlichGestopptIstAbgeschaltetNichtGestoert() throws {
+        let d = try dienst(#""state":"exited","manually_stopped":true"#)
+        #expect(d.abgeschaltet)
+        #expect(!d.gestoert)
+        #expect(d.zustandText == "Gestoppt")
+    }
+
+    @Test func abgestuerztIstGestoert() throws {
+        let d = try dienst(#""state":"exited","manually_stopped":false"#)
+        #expect(!d.abgeschaltet)
+        #expect(d.gestoert)
+    }
+
+    @Test func ungesundIstGestoertObwohlErLaeuft() throws {
+        let d = try dienst(#""state":"running","health":"unhealthy""#)
+        #expect(d.laeuft)
+        #expect(d.gestoert)
+    }
+}
+
+// MARK: - Widget-Stand
+
+@Suite("Widget-Stand")
+struct WidgetStandTests {
+    private let json = #"""
+    {"updated_at": 1766000000, "services": {"running": 14, "active": 15, "disturbed": 1},
+     "warnings": 2, "top_warning": "Bazarr braucht Aufmerksamkeit", "cpu": 12.4, "memory": 41.0, "disk": 71.2,
+     "downloads": {"count": 2, "paused": false, "speed": "38.4 M", "time_left": "0:04:12",
+                   "current": "Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264", "progress": 64.0}}
+    """#
+
+    @Test func liestDieServerantwort() throws {
+        let stand = try WidgetStand.decoder.decode(WidgetStand.self, from: Data(json.utf8))
+        #expect(stand.lage == .stoerung)
+        #expect(stand.titel == "Ein Dienst gestört")
+        #expect(stand.diensteText == "14 von 15 laufen")
+        #expect(stand.satz.contains("Bazarr"))
+    }
+
+    @Test func allesGutOhneWarnungen() {
+        #expect(WidgetStand.beispiel.lage == .gut)
+        #expect(WidgetStand.beispiel.titel == "Alles läuft")
+    }
+}
+
+// MARK: - Vorführdaten passen zu den Modellen
+
+@Suite("Vorführdaten")
+struct VorfuehrTests {
+    private func laden<T: Decodable>(_ pfad: String, als typ: T.Type) async throws -> T {
+        let daten = try await DemoTransport().senden("GET", pfad, body: nil, csrf: nil)
+        return try HubJSON.decoder.decode(T.self, from: daten)
+    }
+
+    @Test func alleAnsichtenLassenSichLesen() async throws {
+        _ = try await laden("/api/bootstrap", als: Bootstrap.self)
+        let dienste = try await laden("/api/containers", als: ContainerListe.self)
+        #expect(!dienste.containers.isEmpty)
+        _ = try await laden("/api/metrics/current", als: Messwerte.self)
+        _ = try await laden("/api/integrations/sabnzbd", als: Downloads.self)
+        _ = try await laden("/api/control/events", als: Ereignisse.self)
+        let medien = try await laden("/api/media/pipeline", als: MedienUebersicht.self)
+        #expect(!medien.items.isEmpty)
+        _ = try await laden("/api/media/quality", als: QualitaetsUebersicht.self)
+        _ = try await laden("/api/recent", als: ZuletztGeoeffnet.self)
+        _ = try await laden("/api/resilience", als: Sicherungen.self)
+        _ = try await laden("/api/updates", als: Aktualisierungen.self)
+        _ = try await laden("/api/catalog", als: Katalog.self)
+    }
+}
+
+// MARK: - Direktsprünge
+
+@Suite("Direktsprünge")
+@MainActor
+struct DirektsprungTests {
+    @Test func zentraleUndBereiche() async {
+        let hub = HubStore(demo: true)
+        await hub.starte()
+
+        hub.oeffne(link: URL(string: "gallienhub://zentrale")!)
+        #expect(hub.bereich == .start)
+        #expect(hub.zentraleOffen)
+
+        hub.oeffne(link: URL(string: "gallienhub://downloads")!)
+        #expect(hub.bereich == .medien)
+        #expect(hub.medienAbschnitt == 1)
+        #expect(!hub.zentraleOffen)
+
+        hub.oeffne(link: URL(string: "gallienhub://updates")!)
+        #expect(hub.bereich == .dienste)
+        #expect(hub.diensteAbschnitt == 2)
+    }
+
+    @Test func anmeldeRueckrufWirdIgnoriert() async {
+        let hub = HubStore(demo: true)
+        await hub.starte()
+        hub.bereich = .server
+        hub.oeffne(link: URL(string: "gallienhub://auth?code=abc")!)
+        #expect(hub.bereich == .server)
+    }
+}

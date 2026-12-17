@@ -31,6 +31,8 @@ private struct HubNotificationEvent: Decodable {
 
 final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = HubNotificationCoordinator()
+    /// Warnungen kommen über ntfy aufs Handy — dann keine eigenen Mitteilungen.
+    static let ueberNtfyKey = "gallienHub.mitteilungenUeberNtfy"
 
     @Published private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
 
@@ -135,6 +137,7 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
     }
 
     private func publishNotifications(for events: [HubNotificationEvent]) async {
+        guard !UserDefaults.standard.bool(forKey: Self.ueberNtfyKey) else { return }
         guard await notificationsAreAllowed(requestIfNeeded: true) else { return }
 
         var history = UserDefaults.standard.dictionary(forKey: notificationHistoryKey) as? [String: Double] ?? [:]

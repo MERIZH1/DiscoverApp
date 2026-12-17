@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import WidgetKit
 
 enum Bereich: Hashable {
     case start, medien, dienste, server, suche
@@ -55,6 +56,11 @@ final class HubStore {
     var protokoll: [Protokoll.Eintrag] = []
     var befehle: [Befehlsliste.Gruppe] = []
     var seerrKonten: [SeerrKonto] = []
+    /// Gesetzt, solange die App ohne Verbindung den gespeicherten Stand zeigt.
+    var offlineStand: Date?
+    /// Ein Direktsprung (gallienhub://…), der vor der Anmeldung kam.
+    private var offenerLink: URL?
+    var handyKanal: HandyKanal?
 
     var favoriten: Set<String>
 
@@ -100,7 +106,19 @@ final class HubStore {
     }
 
     func laden<T: Decodable>(_ pfad: String, als typ: T.Type = T.self) async throws -> T {
-        let daten = try await anfrage("GET", pfad)
+        let daten: Data
+        do {
+            daten = try await anfrage("GET", pfad)
+            if !demo {
+                Zwischenspeicher.merken(daten, fuer: pfad)
+                if offlineStand != nil { offlineStand = nil }
+            }
+        } catch HubFehler.offline where !demo {
+            // Ohne Netz: der letzte Stand statt leerer Seiten.
+            guard let alt = Zwischenspeicher.lesen(pfad) else { throw HubFehler.offline }
+            offlineStand = min(offlineStand ?? alt.zeit, alt.zeit)
+            daten = alt.daten
+        }
         do {
             return try HubJSON.decoder.decode(T.self, from: daten)
         } catch {
@@ -158,7 +176,14 @@ final class HubStore {
             bootstrap = try await laden("/api/bootstrap")
             anmeldung = .bereit
             await allesLaden()
-            if istAdmin { await ladeSeerrKonten() }
+            if istAdmin {
+                await ladeSeerrKonten()
+                await ladeHandyKanal()
+            }
+            if let link = offenerLink {
+                offenerLink = nil
+                oeffne(link: link)
+            }
         } catch HubFehler.abgemeldet {
             anmeldung = .abgemeldet
         } catch {
@@ -180,6 +205,7 @@ final class HubStore {
                 anmeldeFehler = "Das Anmeldeticket war ungültig oder abgelaufen. Bitte noch einmal versuchen."
                 return
             }
+            NetzTransport.merkeSitzung(sofort: true)
             anmeldung = .pruefe
             await starte()
         } catch {
@@ -190,9 +216,9 @@ final class HubStore {
     func abmelden() async {
         if !demo {
             _ = try? await anfrage("POST", "/auth/logout")
-            for cookie in HTTPCookieStorage.shared.cookies ?? [] {
-                HTTPCookieStorage.shared.deleteCookie(cookie)
-            }
+            NetzTransport.vergiss()
+            Zwischenspeicher.leeren()
+            WidgetCenter.shared.reloadAllTimelines()
         }
         bootstrap = nil
         anmeldung = .abgemeldet
@@ -207,7 +233,49 @@ final class HubStore {
         async let d: Void = ladeEreignisse()
         async let e: Void = ladeMedien()
         async let f: Void = ladeZuletzt()
+        // Nach einer Offline-Phase auch die Sitzungsdaten (CSRF) erneuern.
+        if offlineStand != nil, !demo, let frisch: Bootstrap = try? await laden("/api/bootstrap") {
+            bootstrap = frisch
+        }
         _ = await (a, b, c, d, e, f)
+        await aktualisiereWidget()
+    }
+
+    /// Gibt Widget und Sperrbildschirm den frischen Stand.
+    func aktualisiereWidget() async {
+        guard !demo, offlineStand == nil,
+              let stand: WidgetStand = try? await laden("/api/mobile/widget") else { return }
+        stand.merken()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func ladeHandyKanal() async {
+        handyKanal = await still { try await laden("/api/notify/phone") }
+        // Hat der Server einen ntfy-Kanal, kommen Warnungen von dort — die
+        // App muss sie dann nicht noch einmal selbst melden.
+        if handyKanal?.configured == true, UserDefaults.standard.object(forKey: HubNotificationCoordinator.ueberNtfyKey) == nil {
+            UserDefaults.standard.set(true, forKey: HubNotificationCoordinator.ueberNtfyKey)
+        }
+    }
+
+    // MARK: - Direktsprünge (gallienhub://…)
+
+    /// Aus Mitteilungen, Widgets und Kurzbefehlen: gallienhub://zentrale,
+    /// gallienhub://downloads, gallienhub://dienste …
+    func oeffne(link: URL) {
+        guard link.scheme == "gallienhub", let ziel = link.host?.lowercased(), ziel != "auth" else { return }
+        guard anmeldung == .bereit else {
+            offenerLink = link
+            return
+        }
+        if ziel == "zentrale" {
+            bereich = .start
+            zentraleOffen = true
+        } else {
+            zentraleOffen = false
+            vorfuehren(ziel == "start" ? "" : ziel)
+            if ziel == "start" { bereich = .start }
+        }
     }
 
     func ladeContainer() async {
@@ -365,10 +433,10 @@ final class HubStore {
     /// Für Screenshots: `-screen medien` öffnet direkt den passenden Bereich.
     func vorfuehren(_ bildschirm: String?) {
         switch bildschirm ?? "" {
-        case "medien": bereich = .medien
+        case "medien": bereich = .medien; medienAbschnitt = 0
         case "downloads": bereich = .medien; medienAbschnitt = 1
         case "qualitaet": bereich = .medien; medienAbschnitt = 2
-        case "dienste": bereich = .dienste
+        case "dienste": bereich = .dienste; diensteAbschnitt = 0
         case "appstore": bereich = .dienste; diensteAbschnitt = 1
         case "updates": bereich = .dienste; diensteAbschnitt = 2
         case "server": bereich = .server

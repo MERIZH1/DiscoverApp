@@ -149,6 +149,7 @@ struct ZustandsPunkt: View {
             .fill(farbe)
             .frame(width: 8, height: 8)
             .shadow(color: farbe.opacity(0.8), radius: 4)
+            .accessibilityHidden(true)
     }
 }
 
@@ -309,6 +310,8 @@ struct Kennzahl: View {
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // VoiceOver liest „15 laufen“ als eine Aussage, nicht in zwei Teilen.
+        .accessibilityElement(children: .combine)
     }
 }
 

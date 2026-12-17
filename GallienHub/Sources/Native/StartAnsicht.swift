@@ -75,10 +75,18 @@ struct StartAnsicht: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                ZustandsPunkt(farbe: hub.messwerte == nil ? HubFarbe.bernstein : HubFarbe.gruen)
-                Text(hub.messwerte == nil ? "Verbinde mit dem Server …" : "Gallienserver ist online")
-                    .font(.subheadline.weight(.semibold))
-                if !hub.container.isEmpty {
+                if let stand = hub.offlineStand {
+                    ZustandsPunkt(farbe: HubFarbe.bernstein)
+                    Text("Offline · Stand \(stand.formatted(.relative(presentation: .named)))")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                } else {
+                    ZustandsPunkt(farbe: hub.messwerte == nil ? HubFarbe.bernstein : HubFarbe.gruen)
+                    Text(hub.messwerte == nil ? "Verbinde mit dem Server …" : "Gallienserver ist online")
+                        .font(.subheadline.weight(.semibold))
+                }
+                if !hub.container.isEmpty, hub.offlineStand == nil {
                     let aktiv = hub.aktiveDienste
                     let laufen = aktiv.filter(\.laeuft).count
                     Text(laufen == aktiv.count ? "· alle \(aktiv.count) Dienste laufen" : "· \(laufen) von \(aktiv.count) Diensten laufen")
@@ -658,6 +666,8 @@ struct ProfilAnsicht: View {
     @Environment(\.openURL) private var oeffnen
     @ObservedObject private var mitteilungen = HubNotificationCoordinator.shared
     @State private var abmeldenFragen = false
+    @AppStorage(HubNotificationCoordinator.ueberNtfyKey) private var ueberNtfy = false
+    @State private var testLaeuft = false
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -685,9 +695,38 @@ struct ProfilAnsicht: View {
                 }
                 .glasZeile()
 
+                if let kanal = hub.handyKanal, kanal.configured, let server = kanal.server, let thema = kanal.topic {
+                    Section {
+                        LabeledContent("Server", value: server)
+                        LabeledContent("Thema", value: thema)
+                        Button {
+                            UIPasteboard.general.string = "\(server)/\(thema)"
+                            hub.zeige("Abo-Adresse kopiert.")
+                        } label: {
+                            Label("Abo-Adresse kopieren", systemImage: "doc.on.doc")
+                        }
+                        Button {
+                            testLaeuft = true
+                            Task {
+                                await hub.aktion("/api/notify/phone/test", erfolg: "Testnachricht gesendet.")
+                                testLaeuft = false
+                            }
+                        } label: {
+                            Label(testLaeuft ? "Sende …" : "Testnachricht senden", systemImage: "paperplane")
+                        }
+                        .disabled(testLaeuft)
+                        Toggle("Warnungen nur über ntfy", isOn: $ueberNtfy)
+                    } header: {
+                        Text("Aufs Handy (ntfy)")
+                    } footer: {
+                        Text("In der ntfy-App diesen Server und dieses Thema abonnieren. Warnungen kommen dann sofort — auch wenn die App geschlossen ist. Ein Tipp darauf öffnet die Zentrale.")
+                    }
+                    .glasZeile()
+                }
+
                 Section("Mitteilungen") {
                     LabeledContent("Serverhinweise") {
-                        Text(mitteilungsText).foregroundStyle(.secondary)
+                        Text(ueberNtfy ? "Über ntfy" : mitteilungsText).foregroundStyle(.secondary)
                     }
                     if mitteilungen.authorizationStatus == .denied {
                         Button("In den Einstellungen erlauben") {

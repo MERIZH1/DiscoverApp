@@ -1,0 +1,199 @@
+import SwiftUI
+import WidgetKit
+
+// Serverstatus für Home- und Sperrbildschirm. Holt alle 15 Minuten selbst
+// den Stand vom Hub (Anmeldung aus dem gemeinsamen Schlüsselbund) und fällt
+// sonst auf den Stand zurück, den die App zuletzt hinterlegt hat.
+
+struct StandEintrag: TimelineEntry {
+    let date: Date
+    let stand: WidgetStand?
+    let frisch: Bool
+}
+
+struct StandQuelle: TimelineProvider {
+    func placeholder(in context: Context) -> StandEintrag {
+        StandEintrag(date: .now, stand: .beispiel, frisch: true)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (StandEintrag) -> Void) {
+        if context.isPreview {
+            completion(placeholder(in: context))
+            return
+        }
+        Task { completion(await eintrag()) }
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<StandEintrag>) -> Void) {
+        Task {
+            let eintrag = await eintrag()
+            completion(Timeline(entries: [eintrag], policy: .after(.now.addingTimeInterval(15 * 60))))
+        }
+    }
+
+    private func eintrag() async -> StandEintrag {
+        if let neu = await WidgetStand.holen() {
+            neu.merken()
+            return StandEintrag(date: .now, stand: neu, frisch: true)
+        }
+        return StandEintrag(date: .now, stand: WidgetStand.gemerkt(), frisch: false)
+    }
+}
+
+private enum Farbe {
+    static let akzent = Color(red: 0.49, green: 0.61, blue: 1.0)
+    static let gruen = Color(red: 0.24, green: 0.86, blue: 0.52)
+    static let bernstein = Color(red: 1.0, green: 0.72, blue: 0.30)
+    static let rot = Color(red: 1.0, green: 0.37, blue: 0.42)
+
+    static func lage(_ lage: WidgetStand.Lage) -> Color {
+        switch lage {
+        case .gut: gruen
+        case .hinweis: bernstein
+        case .stoerung: rot
+        }
+    }
+
+    static func symbol(_ lage: WidgetStand.Lage) -> String {
+        switch lage {
+        case .gut: "checkmark.seal.fill"
+        case .hinweis: "exclamationmark.circle.fill"
+        case .stoerung: "exclamationmark.triangle.fill"
+        }
+    }
+}
+
+struct StandAnsicht: View {
+    @Environment(\.widgetFamily) private var familie
+    let eintrag: StandEintrag
+
+    var body: some View {
+        Group {
+            if let stand = eintrag.stand {
+                switch familie {
+                case .accessoryCircular: rund(stand)
+                case .accessoryRectangular: schmal(stand)
+                case .accessoryInline: Label(stand.titel, systemImage: Farbe.symbol(stand.lage))
+                case .systemMedium: mittel(stand)
+                default: klein(stand)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Image(systemName: "person.crop.circle.badge.exclamationmark")
+                        .font(.title3)
+                    Text("In der App anmelden")
+                        .font(.caption.weight(.semibold))
+                }
+            }
+        }
+        .widgetURL(URL(string: (eintrag.stand?.lage ?? .gut) == .gut ? "gallienhub://start" : "gallienhub://zentrale"))
+        .containerBackground(for: .widget) {
+            LinearGradient(colors: [Color(red: 0.10, green: 0.09, blue: 0.22), Color(red: 0.03, green: 0.05, blue: 0.09)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private func kopf(_ stand: WidgetStand) -> some View {
+        HStack(alignment: .top) {
+            Image(systemName: Farbe.symbol(stand.lage))
+                .font(.title3)
+                .foregroundStyle(Farbe.lage(stand.lage))
+            Spacer()
+            Text(eintrag.frisch ? stand.zeit.formatted(date: .omitted, time: .shortened) : "Stand " + stand.zeit.formatted(date: .omitted, time: .shortened))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func klein(_ stand: WidgetStand) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            kopf(stand)
+            Spacer(minLength: 0)
+            Text(stand.titel)
+                .font(.headline)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            Text(stand.diensteText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(stand.downloadText)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func mittel(_ stand: WidgetStand) -> some View {
+        HStack(spacing: 16) {
+            klein(stand)
+            VStack(alignment: .leading, spacing: 10) {
+                wert("Prozessor", stand.cpu, symbol: "cpu")
+                wert("Speicher", stand.memory, symbol: "memorychip")
+                wert("Platte", stand.disk, symbol: "internaldrive")
+                if stand.downloads.count > 0, let anteil = stand.downloads.progress {
+                    ProgressView(value: min(max(anteil / 100, 0), 1))
+                        .tint(Farbe.akzent)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func wert(_ titel: String, _ prozent: Double?, symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+            Text(titel)
+                .font(.caption)
+            Spacer(minLength: 4)
+            Text(prozent.map { "\(Int($0.rounded())) %" } ?? "–")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle((prozent ?? 0) >= 85 ? Farbe.rot : (prozent ?? 0) >= 70 ? Farbe.bernstein : .white)
+        }
+    }
+
+    private func schmal(_ stand: WidgetStand) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(stand.titel, systemImage: Farbe.symbol(stand.lage))
+                .font(.headline)
+                .widgetAccentable()
+            Text(stand.diensteText)
+                .font(.caption)
+            Text(stand.downloadText)
+                .font(.caption)
+        }
+    }
+
+    private func rund(_ stand: WidgetStand) -> some View {
+        Gauge(value: Double(stand.services.running), in: 0...Double(max(stand.services.active, 1))) {
+            Image(systemName: "server.rack")
+        } currentValueLabel: {
+            Text("\(stand.services.running)")
+        }
+        .gaugeStyle(.accessoryCircularCapacity)
+        .widgetAccentable()
+    }
+}
+
+struct ServerStatusWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "GallienServerStatus", provider: StandQuelle()) { eintrag in
+            StandAnsicht(eintrag: eintrag)
+        }
+        .configurationDisplayName("Serverstatus")
+        .description("Ob alles läuft, Auslastung und Downloads.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+    }
+}
+
+@main
+struct GallienWidgets: WidgetBundle {
+    var body: some Widget {
+        ServerStatusWidget()
+    }
+}

@@ -41,36 +41,86 @@ struct NetzTransport: HubTransport {
     static var bevorzugt = 0
     static var aktuelleBasis: URL { wege[bevorzugt] }
 
-    /// Eigene Sitzung mit dem gemeinsamen Cookie-Speicher: Das Sitzungscookie
-    /// aus der Anmeldung gilt damit für alle weiteren Anfragen und übersteht
-    /// einen Neustart der App.
-    static let sitzung: URLSession = {
-        let konfiguration = URLSessionConfiguration.default
-        konfiguration.httpCookieStorage = .shared
+    /// Cookies nur im Arbeitsspeicher. Dauerhaft liegt die Anmeldung im
+    /// Schlüsselbund (`Sitzung`) — nicht als Cookie-Datei im App-Ordner.
+    static let konfiguration: URLSessionConfiguration = {
+        let konfiguration = URLSessionConfiguration.ephemeral
         konfiguration.httpCookieAcceptPolicy = .always
         konfiguration.httpShouldSetCookies = true
         konfiguration.requestCachePolicy = .reloadIgnoringLocalCacheData
         konfiguration.timeoutIntervalForRequest = 25
         konfiguration.waitsForConnectivity = false
         konfiguration.httpAdditionalHeaders = ["User-Agent": "GallienHub-iOS/2.0"]
-        return URLSession(configuration: konfiguration)
+        return konfiguration
     }()
+    static var speicher: HTTPCookieStorage { konfiguration.httpCookieStorage ?? .shared }
+    static let sitzung = URLSession(configuration: konfiguration)
 
-    /// Das Sitzungscookie des Hubs ist signiert, nicht an den Namen gebunden.
-    /// Nach der Anmeldung über Tailscale gilt es deshalb auch im Heimnetz —
+    private static let sperre = NSLock()
+    private static var zuletztGemerkt: String?
+    private static var zuletztMerkzeit: Date?
+    private static let einmalHergestellt: Void = stelleSitzungHer()
+
+    /// Holt die Anmeldung aus dem Schlüsselbund in den Cookie-Speicher —
+    /// für Tailscale und Heimnetz, denn das Cookie ist signiert, nicht an
+    /// den Namen gebunden.
+    private static func stelleSitzungHer() {
+        // Umzug: Bis 2.0.11 lag das Cookie im gemeinsamen Speicher (als Datei).
+        if speicher !== HTTPCookieStorage.shared {
+            let alt = HTTPCookieStorage.shared.cookies?.filter { $0.name == HubAdresse.sitzungsCookie } ?? []
+            if Sitzung.laden() == nil, let vorlage = alt.first {
+                Sitzung.merken(vorlage.value, ablauf: vorlage.expiresDate)
+            }
+            alt.forEach(HTTPCookieStorage.shared.deleteCookie)
+        }
+        guard let gespeichert = Sitzung.laden() else { return }
+        sperre.withLock { zuletztGemerkt = gespeichert.wert; zuletztMerkzeit = gespeichert.gemerkt }
+        for basis in wege { setze(gespeichert.wert, ablauf: gespeichert.ablauf, fuer: basis) }
+    }
+
+    private static func setze(_ wert: String, ablauf: Date?, fuer ziel: URL) {
+        guard let host = ziel.host else { return }
+        var werte: [HTTPCookiePropertyKey: Any] = [
+            .name: HubAdresse.sitzungsCookie, .value: wert, .domain: host, .path: "/",
+        ]
+        if let ablauf { werte[.expires] = ablauf }
+        if ziel.scheme == "https" { werte[.secure] = "TRUE" }
+        if let cookie = HTTPCookie(properties: werte) { speicher.setCookie(cookie) }
+    }
+
+    /// Nach der Anmeldung über Tailscale gilt das Cookie auch im Heimnetz —
     /// es muss nur für die andere Adresse hinterlegt sein.
     static func spiegleSitzung(nach ziel: URL) {
         guard let host = ziel.host else { return }
-        let speicher = HTTPCookieStorage.shared
-        let alle = speicher.cookies ?? []
-        guard !alle.contains(where: { $0.name == HubAdresse.sitzungsCookie && $0.domain == host }),
-              let vorlage = alle.first(where: { $0.name == HubAdresse.sitzungsCookie }) else { return }
-        var werte: [HTTPCookiePropertyKey: Any] = [
-            .name: vorlage.name, .value: vorlage.value, .domain: host, .path: "/",
-        ]
-        if let ablauf = vorlage.expiresDate { werte[.expires] = ablauf }
-        if ziel.scheme == "https" { werte[.secure] = "TRUE" }
-        if let kopie = HTTPCookie(properties: werte) { speicher.setCookie(kopie) }
+        let alle = speicher.cookies?.filter { $0.name == HubAdresse.sitzungsCookie } ?? []
+        guard !alle.contains(where: { $0.domain == host }), let vorlage = alle.first else { return }
+        setze(vorlage.value, ablauf: vorlage.expiresDate, fuer: ziel)
+    }
+
+    /// Schreibt die aktuelle Anmeldung in den Schlüsselbund. Flask signiert
+    /// bei jeder Antwort neu, ein älteres Cookie bleibt aber gültig — darum
+    /// nur alle paar Stunden, außer direkt nach der Anmeldung.
+    static func merkeSitzung(sofort: Bool = false) {
+        guard let aktuell = speicher.cookies?
+            .filter({ $0.name == HubAdresse.sitzungsCookie })
+            .max(by: { ($0.expiresDate ?? .distantPast) < ($1.expiresDate ?? .distantPast) }) else { return }
+        let faellig = sperre.withLock { () -> Bool in
+            guard aktuell.value != zuletztGemerkt else { return false }
+            let alt = zuletztMerkzeit.map { Date.now.timeIntervalSince($0) } ?? .infinity
+            guard sofort || alt > 6 * 3600 else { return false }
+            zuletztGemerkt = aktuell.value
+            zuletztMerkzeit = .now
+            return true
+        }
+        if faellig { Sitzung.merken(aktuell.value, ablauf: aktuell.expiresDate) }
+    }
+
+    /// Abmelden: Cookie weg, Schlüsselbund leer, Widget ohne Stand.
+    static func vergiss() {
+        speicher.cookies?.forEach(speicher.deleteCookie)
+        sperre.withLock { zuletztGemerkt = nil; zuletztMerkzeit = nil }
+        Sitzung.vergessen()
+        Tresor.loeschen("widget-stand")
     }
 
     func senden(_ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
@@ -89,6 +139,7 @@ struct NetzTransport: HubTransport {
 
     private func senden(an basis: URL, _ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
         guard let url = URL(string: pfad, relativeTo: basis) else { throw HubFehler.unerwartet }
+        _ = Self.einmalHergestellt
         Self.spiegleSitzung(nach: basis)
         var anfrage = URLRequest(url: url)
         anfrage.httpMethod = methode
@@ -125,6 +176,7 @@ struct NetzTransport: HubTransport {
         if !typ.contains("json"), daten.first == UInt8(ascii: "<") {
             throw HubFehler.abgemeldet
         }
+        Self.merkeSitzung()
         return daten
     }
 }
@@ -138,25 +190,5 @@ enum HubJSON {
 
     static func daten(_ objekt: [String: Any]) -> Data? {
         try? JSONSerialization.data(withJSONObject: objekt)
-    }
-}
-
-enum HubAdresse {
-    static let basis = URL(string: "https://gallien.tail24f6af.ts.net:8443/")!
-    static let tailscaleHost = "gallien.tail24f6af.ts.net"
-    static let lanHost = "192.168.2.14"
-    static let lanBasis = URL(string: "http://192.168.2.14:1111/")!
-    static let sitzungsCookie = "gallien_hub_session"
-
-    static var anmeldung: URL { URL(string: "auth/mobile/start", relativeTo: basis)!.absoluteURL }
-
-    static func austausch(_ code: String) -> URL? {
-        var teile = URLComponents(url: URL(string: "auth/mobile/exchange", relativeTo: basis)!.absoluteURL, resolvingAgainstBaseURL: false)
-        teile?.queryItems = [URLQueryItem(name: "code", value: code)]
-        return teile?.url
-    }
-
-    static func pfad(_ wert: String) -> String {
-        wert.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? wert
     }
 }

@@ -19,7 +19,10 @@ struct GallienHubApp: App {
                 .environment(hub)
                 .preferredColorScheme(.dark)
                 .tint(.white)
+                // Große Schrift ja, aber nur so groß, dass Kacheln lesbar bleiben.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .task { await hub.starte() }
+                .onOpenURL { hub.oeffne(link: $0) }
                 .onChange(of: phase) { _, neu in
                     guard !hub.demo else { return }
                     if neu == .background {

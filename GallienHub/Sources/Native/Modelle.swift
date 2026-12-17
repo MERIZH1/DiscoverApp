@@ -380,6 +380,13 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
     var fertig: Bool { ton == "success" }
 }
 
+/// ntfy-Kanal des Servers, damit das Handy ihn abonnieren kann.
+struct HandyKanal: Decodable, Equatable {
+    let configured: Bool
+    let server: String?
+    let topic: String?
+}
+
 /// Macht aus „Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264“
 /// „Leuchtfeuer“ + „S3 E4“ + „1080p · Deutsch“.
 struct ReleaseName: Hashable {
