@@ -50,6 +50,8 @@ struct DemoTransport: HubTransport {
         case "/api/network": return netzwerk()
         case "/api/topology": return landkarte()
         case "/api/audit": return protokoll()
+        case "/api/seerr/accounts":
+            return ["accounts": [["id": 1, "name": "Alex"], ["id": 2, "name": "Sam"], ["id": 3, "name": "Besuch"]]]
         default: break
         }
         if weg.hasPrefix("/api/media/seasons/") {
@@ -122,6 +124,7 @@ struct DemoTransport: HubTransport {
                 "health": gesundheit, "can_control": !geschuetzt, "protected": geschuetzt, "manually_stopped": manuell,
                 "launch_port": port, "launch_scheme": "http", "launch_path": "/", "proxy_port": port + 10_000,
                 "ports": [["ip": "0.0.0.0", "private": port, "public": port, "type": "tcp"] as [String: Any]],
+                "sso": name == "seerr" ? "seerr" as Any : NSNull() as Any,
             ]
         }
     }

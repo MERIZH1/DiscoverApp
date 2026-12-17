@@ -66,6 +66,8 @@ struct Container: Decodable, Identifiable, Hashable {
     let launchUrl: String?
     let proxyPort: Int?
     let ports: [Port]?
+    /// "seerr": Der Hub meldet beim Öffnen stellvertretend an.
+    let sso: String?
 
     var titel: String { displayName ?? name ?? "Unbenannt" }
     var kategorie: String { category ?? "Sonstiges" }
@@ -130,6 +132,15 @@ struct ZuletztGeoeffnet: Decodable {
         let ts: Int?
     }
     let entries: [Eintrag]
+}
+
+struct SeerrKonto: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
+struct SeerrKonten: Decodable {
+    let accounts: [SeerrKonto]
 }
 
 // MARK: - Messwerte

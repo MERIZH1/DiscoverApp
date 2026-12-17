@@ -54,6 +54,7 @@ final class HubStore {
     var landkarte: Landkarte?
     var protokoll: [Protokoll.Eintrag] = []
     var befehle: [Befehlsliste.Gruppe] = []
+    var seerrKonten: [SeerrKonto] = []
 
     var favoriten: Set<String>
 
@@ -135,6 +136,7 @@ final class HubStore {
             bootstrap = try? await laden("/api/bootstrap")
             anmeldung = .bereit
             await allesLaden()
+            await ladeSeerrKonten()
             vorfuehren(UserDefaults.standard.string(forKey: "screen"))
             return
         }
@@ -142,6 +144,7 @@ final class HubStore {
             bootstrap = try await laden("/api/bootstrap")
             anmeldung = .bereit
             await allesLaden()
+            if istAdmin { await ladeSeerrKonten() }
         } catch HubFehler.abgemeldet {
             anmeldung = .abgemeldet
         } catch {
@@ -284,6 +287,12 @@ final class HubStore {
         }
     }
 
+    func ladeSeerrKonten() async {
+        if let werte: SeerrKonten = await still({ try await laden("/api/seerr/accounts") }) {
+            seerrKonten = werte.accounts
+        }
+    }
+
     func ladeProtokoll() async {
         if let werte: Protokoll = await still({ try await laden("/api/audit") }) {
             protokoll = werte.entries
@@ -364,9 +373,10 @@ final class HubStore {
     /// meldet dabei stellvertretend an, wo er kann (Seerr), und merkt sich
     /// den Aufruf für „Zuletzt geöffnet". Das Einmal-Ticket ersetzt die
     /// Hub-Anmeldung, die Safari selbst nicht hat.
-    func oeffne(_ dienst: Container, mit oeffner: OpenURLAction) async {
+    func oeffne(_ dienst: Container, mit oeffner: OpenURLAction, als konto: SeerrKonto? = nil) async {
+        let wunsch: [String: Any] = konto.map { ["als": $0.id] } ?? [:]
         if !demo,
-           let ticket: OeffnenTicket = try? await senden("/api/open/\(HubAdresse.pfad(dienst.id))/ticket"),
+           let ticket: OeffnenTicket = try? await senden("/api/open/\(HubAdresse.pfad(dienst.id))/ticket", body: wunsch),
            let pfad = ticket.path,
            let url = URL(string: pfad, relativeTo: NetzTransport.aktuelleBasis)?.absoluteURL {
             oeffner(url)

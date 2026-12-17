@@ -155,6 +155,15 @@ struct DienstMenue: View {
     var body: some View {
         if dienst.startAdresse() != nil {
             Button { Task { await hub.oeffne(dienst, mit: oeffnen) } } label: { Label("Öffnen", systemImage: "arrow.up.forward.app") }
+            if dienst.sso == "seerr", hub.istAdmin, !hub.seerrKonten.isEmpty {
+                Menu {
+                    ForEach(hub.seerrKonten) { konto in
+                        Button(konto.name) { Task { await hub.oeffne(dienst, mit: oeffnen, als: konto) } }
+                    }
+                } label: {
+                    Label("Öffnen als …", systemImage: "person.crop.circle")
+                }
+            }
         }
         Button { hub.umschaltenFavorit(dienst) } label: {
             Label(hub.istFavorit(dienst) ? "Von Favoriten lösen" : "Als Favorit anheften",
@@ -231,6 +240,23 @@ struct DienstDetail: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .listRowBackground(Color.clear)
+            }
+
+            if dienst.sso == "seerr", hub.istAdmin, !hub.seerrKonten.isEmpty {
+                Section {
+                    ForEach(hub.seerrKonten) { konto in
+                        Button {
+                            Task { await hub.oeffne(dienst, mit: oeffnen, als: konto) }
+                        } label: {
+                            Label(konto.name, systemImage: "person.crop.circle")
+                        }
+                    }
+                } header: {
+                    Text("Öffnen als")
+                } footer: {
+                    Text("Der Hub meldet dich bei Seerr automatisch an. Hier wählst du ein anderes Konto, etwa für Besuch.")
+                }
+                .glasZeile()
             }
 
             if dienst.steuerbar {
