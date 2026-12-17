@@ -74,7 +74,7 @@ struct ServerAnsicht: View {
                 Section {
                     LabeledContent("Rechner", value: werte?.host?.hostname ?? "–")
                     LabeledContent("System", value: werte?.host?.os ?? "–")
-                    LabeledContent("Kerne", value: werte?.host?.cpuCores.map(String.init) ?? "–")
+                    LabeledContent("Kerne", value: werte?.host?.cpuCores.map { String($0) } ?? "–")
                     LabeledContent("In Betrieb", value: Format.laufzeit(werte?.uptime))
                     if hub.istAdmin {
                         Button(role: .destructive) { neustartFragen = true } label: {
@@ -186,6 +186,10 @@ struct VerlaufKarte: View {
         }
     }
 
+    private var achsenFormat: Date.FormatStyle {
+        hub.verlaufBereich == "7d" ? Date.FormatStyle().weekday(.abbreviated) : Date.FormatStyle().hour().minute()
+    }
+
     private var farbe: Color {
         switch groesse {
         case "memory": HubFarbe.violett
@@ -246,7 +250,7 @@ struct VerlaufKarte: View {
                 }
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisValueLabel(format: hub.verlaufBereich == "7d" ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute())
+                        AxisValueLabel(format: achsenFormat)
                     }
                 }
                 .frame(height: 170)
@@ -489,7 +493,7 @@ struct LandkartenAnsicht: View {
 
     private func verbindungen(_ knoten: Landkarte.Knoten) -> [String] {
         let kanten = hub.landkarte?.edges ?? []
-        let namen = Dictionary(uniqueKeysWithValues: (hub.landkarte?.nodes ?? []).map { ($0.id, $0.name ?? $0.id) })
+        let namen = Dictionary((hub.landkarte?.nodes ?? []).map { ($0.id, $0.name ?? $0.id) }, uniquingKeysWith: { erster, _ in erster })
         return kanten.filter { $0.source == knoten.id }.compactMap { namen[$0.target] }
     }
 

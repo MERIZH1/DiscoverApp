@@ -17,7 +17,7 @@ struct DiensteAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Dienste")
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .safeAreaBar(edge: .top, spacing: 0) {
                 Picker("Ansicht", selection: $hub.diensteAbschnitt) {
                     Text("Installiert").tag(0)
                     Text("App-Store").tag(1)
@@ -153,8 +153,8 @@ struct DienstMenue: View {
     let dienst: Container
 
     var body: some View {
-        if let url = dienst.startAdresse() {
-            Button { oeffnen(url) } label: { Label("Öffnen", systemImage: "arrow.up.forward.app") }
+        if dienst.startAdresse() != nil {
+            Button { Task { await hub.oeffne(dienst, mit: oeffnen) } } label: { Label("Öffnen", systemImage: "arrow.up.forward.app") }
         }
         Button { hub.umschaltenFavorit(dienst) } label: {
             Label(hub.istFavorit(dienst) ? "Von Favoriten lösen" : "Als Favorit anheften",
@@ -212,8 +212,8 @@ struct DienstDetail: View {
                         if let status = dienst.status { Text("· \(status)").font(.subheadline).foregroundStyle(.secondary) }
                     }
                     HStack(spacing: 10) {
-                        if let url = dienst.startAdresse() {
-                            Button { oeffnen(url) } label: {
+                        if dienst.startAdresse() != nil {
+                            Button { Task { await hub.oeffne(dienst, mit: oeffnen) } } label: {
                                 Label("Öffnen", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glassProminent)
@@ -282,13 +282,12 @@ struct DienstDetail: View {
         .task { await laden(dienst) }
         .confirmationDialog(frage == "stop" ? "\(dienst.titel) stoppen?" : "\(dienst.titel) neu starten?",
                             isPresented: Binding(get: { frage != nil }, set: { if !$0 { frage = nil } }),
-                            titleVisibility: .visible) {
-            Button(frage == "stop" ? "Stoppen" : "Neu starten", role: frage == "stop" ? .destructive : nil) {
-                let aktion = frage ?? "restart"
+                            titleVisibility: .visible, presenting: frage) { aktion in
+            Button(aktion == "stop" ? "Stoppen" : "Neu starten", role: aktion == "stop" ? .destructive : nil) {
                 Task { await hub.steuere(dienst, aktion) }
             }
-        } message: {
-            Text(frage == "stop" ? "Der Dienst bleibt aus, bis du ihn wieder startest – auch nach einem Neustart des Servers." : "Der Dienst ist für einige Sekunden nicht erreichbar.")
+        } message: { aktion in
+            Text(aktion == "stop" ? "Der Dienst bleibt aus, bis du ihn wieder startest – auch nach einem Neustart des Servers." : "Der Dienst ist für einige Sekunden nicht erreichbar.")
         }
     }
 
@@ -567,16 +566,16 @@ struct UpdateListe: View {
         }
         .confirmationDialog("\(bestaetigen?.name ?? "Container") aktualisieren?",
                             isPresented: Binding(get: { bestaetigen != nil }, set: { if !$0 { bestaetigen = nil } }),
-                            titleVisibility: .visible) {
+                            titleVisibility: .visible, presenting: bestaetigen) { eintrag in
             Button("Aktualisieren") {
-                if let slug = bestaetigen?.slug {
+                if let slug = eintrag.slug {
                     Task {
                         await hub.aktion("/api/updates/\(slug)/apply", erfolg: "Update gestartet.")
                         await hub.ladeAktualisierungen()
                     }
                 }
             }
-        } message: {
+        } message: { _ in
             Text("Der Dienst ist während des Updates kurz nicht erreichbar.")
         }
     }

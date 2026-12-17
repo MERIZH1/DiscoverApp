@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 @main
@@ -99,7 +100,7 @@ struct AnmeldeAnsicht: View {
                         case .success(let code):
                             Task { await hub.anmeldenMitCode(code) }
                         case .failure(let fehler):
-                            let abgebrochen = (fehler as NSError).code == 1
+                            let abgebrochen = (fehler as? ASWebAuthenticationSessionError)?.code == .canceledLogin
                             if !abgebrochen { hub.anmeldeFehler = fehler.localizedDescription }
                         }
                     }

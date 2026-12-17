@@ -16,7 +16,7 @@ struct MedienAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Medien")
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .safeAreaBar(edge: .top, spacing: 0) {
                 Picker("Ansicht", selection: $hub.medienAbschnitt) {
                     Text("Wünsche").tag(0)
                     Text("Downloads").tag(1)
@@ -309,9 +309,8 @@ struct ReleaseAuswahl: View {
             .onAppear { if ziel.isEmpty { ziel = ziele.first?.id ?? "" } }
             .confirmationDialog(auswahl?.title ?? "Release wählen",
                                 isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
-                                titleVisibility: .visible) {
-                Button(auswahl?.allowed == true ? "Herunterladen" : "Trotzdem herunterladen") {
-                    if let release = auswahl {
+                                titleVisibility: .visible, presenting: auswahl) { release in
+                Button(release.allowed == true ? "Herunterladen" : "Trotzdem herunterladen") {
                         Task {
                             let ok = await hub.aktion("/api/media/releases/grab",
                                                       body: ["token": release.token, "force": release.allowed != true])
@@ -320,10 +319,9 @@ struct ReleaseAuswahl: View {
                                 schliessen()
                             }
                         }
-                    }
                 }
-            } message: {
-                Text(auswahl?.allowed == true ? "Radarr/Sonarr lädt genau diesen Release." : "Dieser Release passt nicht zu deinem Profil.")
+            } message: { release in
+                Text(release.allowed == true ? "Radarr/Sonarr lädt genau diesen Release." : "Dieser Release passt nicht zu deinem Profil.")
             }
         }
     }

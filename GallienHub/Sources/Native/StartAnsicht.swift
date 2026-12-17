@@ -196,7 +196,7 @@ struct StartAnsicht: View {
                 ForEach(Array(hub.zuletzt.prefix(4).enumerated()), id: \.offset) { index, eintrag in
                     let dienst = hub.dienst(namens: eintrag.containerName)
                     Button {
-                        if let url = dienst?.startAdresse() { oeffnen(url) }
+                        if let dienst { Task { await hub.oeffne(dienst, mit: oeffnen) } }
                     } label: {
                         HStack(spacing: 12) {
                             DienstSymbol(icon: dienst?.icon, schluessel: eintrag.containerName ?? "", groesse: 34)
@@ -290,7 +290,7 @@ struct FavoritKachel: View {
 
     var body: some View {
         Button {
-            if let url = dienst.startAdresse() { oeffnen(url) }
+            Task { await hub.oeffne(dienst, mit: oeffnen) }
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 DienstSymbol(icon: dienst.icon, schluessel: dienst.name ?? dienst.id, groesse: 42)

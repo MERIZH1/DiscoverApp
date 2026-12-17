@@ -134,12 +134,13 @@ struct SuchAnsicht: View {
 }
 
 private struct DienstTreffer: View {
+    @Environment(HubStore.self) private var hub
     @Environment(\.openURL) private var oeffnen
     let dienst: Container
 
     var body: some View {
         Button {
-            if let url = dienst.startAdresse() { oeffnen(url) }
+            Task { await hub.oeffne(dienst, mit: oeffnen) }
         } label: {
             HStack(spacing: 12) {
                 DienstSymbol(icon: dienst.icon, schluessel: dienst.name ?? dienst.id, groesse: 34)

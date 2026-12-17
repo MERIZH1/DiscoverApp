@@ -356,6 +356,27 @@ final class HubStore {
         }
     }
 
+    // MARK: - Dienste öffnen
+
+    private struct OeffnenTicket: Decodable { let path: String? }
+
+    /// Öffnet einen Dienst in Safari — über den Hub, nicht direkt. Der Hub
+    /// meldet dabei stellvertretend an, wo er kann (Seerr), und merkt sich
+    /// den Aufruf für „Zuletzt geöffnet". Das Einmal-Ticket ersetzt die
+    /// Hub-Anmeldung, die Safari selbst nicht hat.
+    func oeffne(_ dienst: Container, mit oeffner: OpenURLAction) async {
+        if !demo,
+           let ticket: OeffnenTicket = try? await senden("/api/open/\(HubAdresse.pfad(dienst.id))/ticket"),
+           let pfad = ticket.path,
+           let url = URL(string: pfad, relativeTo: HubAdresse.basis)?.absoluteURL {
+            oeffner(url)
+            try? await Task.sleep(for: .seconds(2))
+            await ladeZuletzt()
+            return
+        }
+        if let url = dienst.startAdresse() { oeffner(url) }
+    }
+
     // MARK: - Container-Aktionen
 
     func steuere(_ dienst: Container, _ aktion: String) async {
