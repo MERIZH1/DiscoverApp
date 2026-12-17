@@ -1,0 +1,583 @@
+import SwiftUI
+
+struct DiensteAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @State private var suche = ""
+    @State private var nurGestoppt = false
+
+    var body: some View {
+        @Bindable var hub = hub
+        NavigationStack {
+            Group {
+                switch hub.diensteAbschnitt {
+                case 1: KatalogListe()
+                case 2: UpdateListe()
+                default: installiert
+                }
+            }
+            .hubGrund()
+            .navigationTitle("Dienste")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("Ansicht", selection: $hub.diensteAbschnitt) {
+                    Text("Installiert").tag(0)
+                    Text("App-Store").tag(1)
+                    Text("Updates").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+            .navigationDestination(for: Container.self) { DienstDetail(dienstID: $0.id) }
+            .navigationDestination(for: Katalog.App.self) { KatalogDetail(app: $0) }
+        }
+    }
+
+    private var gruppen: [(String, [Container])] {
+        let gefiltert = hub.container.filter { dienst in
+            (!nurGestoppt || !dienst.laeuft) &&
+            (suche.isEmpty || dienst.titel.localizedCaseInsensitiveContains(suche) ||
+             (dienst.description ?? "").localizedCaseInsensitiveContains(suche) ||
+             (dienst.name ?? "").localizedCaseInsensitiveContains(suche))
+        }
+        let sortiert = Dictionary(grouping: gefiltert, by: \.kategorie)
+        return sortiert.keys.sorted().map { ($0, sortiert[$0]!.sorted { $0.titel.localizedCompare($1.titel) == .orderedAscending }) }
+    }
+
+    private var installiert: some View {
+        List {
+            Section {
+                HStack(spacing: 18) {
+                    Kennzahl(wert: "\(hub.laufend)", titel: "laufen", farbe: HubFarbe.gruen)
+                    Kennzahl(wert: "\(hub.container.count - hub.laufend)", titel: "gestoppt")
+                    Kennzahl(wert: "\(hub.container.filter(\.ungesund).count)", titel: "gestört",
+                             farbe: hub.container.contains(where: \.ungesund) ? HubFarbe.rot : .secondary)
+                }
+                .padding(.vertical, 4)
+            }
+            .glasZeile()
+
+            ForEach(gruppen, id: \.0) { kategorie, dienste in
+                Section {
+                    ForEach(dienste) { dienst in
+                        NavigationLink(value: dienst) {
+                            DienstZeile(dienst: dienst)
+                        }
+                        .contextMenu { DienstMenue(dienst: dienst) }
+                        .swipeActions(edge: .trailing) {
+                            if dienst.steuerbar {
+                                if dienst.laeuft {
+                                    Button { Task { await hub.steuere(dienst, "restart") } } label: {
+                                        Label("Neustart", systemImage: "arrow.clockwise")
+                                    }
+                                    .tint(HubFarbe.akzent)
+                                } else {
+                                    Button { Task { await hub.steuere(dienst, "start") } } label: {
+                                        Label("Starten", systemImage: "play.fill")
+                                    }
+                                    .tint(HubFarbe.gruen)
+                                }
+                            }
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button { hub.umschaltenFavorit(dienst) } label: {
+                                Label(hub.istFavorit(dienst) ? "Lösen" : "Anheften", systemImage: hub.istFavorit(dienst) ? "star.slash.fill" : "star.fill")
+                            }
+                            .tint(HubFarbe.bernstein)
+                        }
+                    }
+                } header: {
+                    Text("\(kategorie) · \(dienste.count)")
+                }
+                .glasZeile()
+            }
+
+            if gruppen.isEmpty, !hub.container.isEmpty {
+                LeerHinweis(titel: "Nichts gefunden", symbol: "magnifyingglass", text: "Kein Dienst passt zu „\(suche)“.")
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .searchable(text: $suche, prompt: "Dienste durchsuchen")
+        .refreshable { await hub.ladeContainer() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Toggle("Nur gestoppte", isOn: $nurGestoppt)
+                } label: {
+                    Image(systemName: nurGestoppt ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                }
+            }
+        }
+        .overlay {
+            if hub.container.isEmpty {
+                ProgressView()
+            }
+        }
+    }
+}
+
+struct DienstZeile: View {
+    @Environment(HubStore.self) private var hub
+    let dienst: Container
+
+    var body: some View {
+        HStack(spacing: 12) {
+            DienstSymbol(icon: dienst.icon, schluessel: dienst.name ?? dienst.id, groesse: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(dienst.titel).font(.body.weight(.semibold)).lineLimit(1)
+                    if hub.istFavorit(dienst) {
+                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(HubFarbe.bernstein)
+                    }
+                }
+                Text(dienst.description ?? dienst.image ?? "")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                ZustandsPunkt(farbe: dienst.ungesund ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : Color.secondary)
+                Text(dienst.zustandText)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Dasselbe Menü beim langen Drücken, überall wo ein Dienst auftaucht.
+struct DienstMenue: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    let dienst: Container
+
+    var body: some View {
+        if let url = dienst.startAdresse() {
+            Button { oeffnen(url) } label: { Label("Öffnen", systemImage: "arrow.up.forward.app") }
+        }
+        Button { hub.umschaltenFavorit(dienst) } label: {
+            Label(hub.istFavorit(dienst) ? "Von Favoriten lösen" : "Als Favorit anheften",
+                  systemImage: hub.istFavorit(dienst) ? "star.slash" : "star")
+        }
+        if dienst.steuerbar {
+            Divider()
+            if dienst.laeuft {
+                Button { Task { await hub.steuere(dienst, "restart") } } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
+                Button(role: .destructive) { Task { await hub.steuere(dienst, "stop") } } label: { Label("Stoppen", systemImage: "stop.fill") }
+            } else {
+                Button { Task { await hub.steuere(dienst, "start") } } label: { Label("Starten", systemImage: "play.fill") }
+            }
+        }
+    }
+}
+
+// MARK: - Detail
+
+struct DienstDetail: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    let dienstID: String
+    @State private var statistik: ContainerStatistik?
+    @State private var frage: String?
+
+    private var dienst: Container? { hub.container.first { $0.id == dienstID } }
+
+    var body: some View {
+        Group {
+            if let dienst {
+                inhalt(dienst)
+            } else {
+                LeerHinweis(titel: "Dienst nicht gefunden", symbol: "shippingbox")
+            }
+        }
+        .hubGrund()
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func inhalt(_ dienst: Container) -> some View {
+        List {
+            Section {
+                VStack(spacing: 14) {
+                    DienstSymbol(icon: dienst.icon, schluessel: dienst.name ?? dienst.id, groesse: 84)
+                    VStack(spacing: 4) {
+                        Text(dienst.titel).font(.title2.weight(.bold))
+                        if let text = dienst.description {
+                            Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        ZustandsPunkt(farbe: dienst.ungesund ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : Color.secondary)
+                        Text(dienst.zustandText).font(.subheadline.weight(.semibold))
+                        if let status = dienst.status { Text("· \(status)").font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                    HStack(spacing: 10) {
+                        if let url = dienst.startAdresse() {
+                            Button { oeffnen(url) } label: {
+                                Label("Öffnen", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .tint(.white)
+                            .foregroundStyle(.black)
+                        }
+                        Button { hub.umschaltenFavorit(dienst) } label: {
+                            Image(systemName: hub.istFavorit(dienst) ? "star.fill" : "star")
+                                .foregroundStyle(HubFarbe.bernstein)
+                        }
+                        .buttonStyle(.glass)
+                    }
+                    .controlSize(.large)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Color.clear)
+            }
+
+            if dienst.steuerbar {
+                Section("Steuern") {
+                    if dienst.laeuft {
+                        Button { frage = "restart" } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
+                        Button(role: .destructive) { frage = "stop" } label: { Label("Stoppen", systemImage: "stop.fill") }
+                    } else {
+                        Button { Task { await hub.steuere(dienst, "start") } } label: { Label("Starten", systemImage: "play.fill") }
+                    }
+                }
+                .glasZeile()
+            } else if dienst.`protected` == true {
+                Section {
+                    Label("Geschützter Systemdienst – Steuerung nur am Server.", systemImage: "lock.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .glasZeile()
+            }
+
+            if dienst.laeuft, let statistik {
+                Section("Verbrauch") {
+                    LabeledContent("Prozessor", value: Format.prozent(statistik.cpuPercent))
+                    LabeledContent("Arbeitsspeicher", value: "\(Format.bytes(statistik.memoryUsage)) (\(Format.prozent(statistik.memoryPercent)))")
+                }
+                .glasZeile()
+            }
+
+            Section("Details") {
+                if let image = dienst.image { LabeledContent("Image") { Text(image).font(.caption.monospaced()).multilineTextAlignment(.trailing) } }
+                if let projekt = dienst.project { LabeledContent("Projekt", value: projekt) }
+                LabeledContent("Kategorie", value: dienst.kategorie)
+                ForEach(Array((dienst.ports ?? []).enumerated()), id: \.offset) { _, port in
+                    if let oeffentlich = port.`public` {
+                        LabeledContent("Port", value: "\(oeffentlich) → \(port.`private` ?? 0)/\(port.type ?? "tcp")")
+                    }
+                }
+                NavigationLink {
+                    ProtokollAnsicht(dienst: dienst)
+                } label: {
+                    Label("Protokoll", systemImage: "text.alignleft")
+                }
+            }
+            .glasZeile()
+        }
+        .navigationTitle(dienst.titel)
+        .refreshable { await laden(dienst) }
+        .task { await laden(dienst) }
+        .confirmationDialog(frage == "stop" ? "\(dienst.titel) stoppen?" : "\(dienst.titel) neu starten?",
+                            isPresented: Binding(get: { frage != nil }, set: { if !$0 { frage = nil } }),
+                            titleVisibility: .visible) {
+            Button(frage == "stop" ? "Stoppen" : "Neu starten", role: frage == "stop" ? .destructive : nil) {
+                let aktion = frage ?? "restart"
+                Task { await hub.steuere(dienst, aktion) }
+            }
+        } message: {
+            Text(frage == "stop" ? "Der Dienst bleibt aus, bis du ihn wieder startest – auch nach einem Neustart des Servers." : "Der Dienst ist für einige Sekunden nicht erreichbar.")
+        }
+    }
+
+    private func laden(_ dienst: Container) async {
+        await hub.ladeContainer()
+        guard dienst.laeuft else { return }
+        statistik = try? await hub.laden("/api/containers/\(HubAdresse.pfad(dienst.id))/stats")
+    }
+}
+
+struct ProtokollAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    let dienst: Container
+    @State private var text: String?
+
+    var body: some View {
+        ScrollView {
+            ScrollViewReader { leser in
+                Text(text ?? "Lade Protokoll …")
+                    .font(.caption2.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .id("text")
+                    .onChange(of: text) { _, _ in leser.scrollTo("text", anchor: .bottom) }
+            }
+        }
+        .hubGrund()
+        .navigationTitle("Protokoll")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Task { await laden() } } label: { Image(systemName: "arrow.clockwise") }
+            }
+            if let text {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: text) { Image(systemName: "square.and.arrow.up") }
+                }
+            }
+        }
+        .task { await laden() }
+    }
+
+    private func laden() async {
+        let antwort: ContainerProtokoll? = try? await hub.laden("/api/containers/\(HubAdresse.pfad(dienst.id))/logs?tail=300")
+        text = (antwort?.logs).flatMap { $0.isEmpty ? nil : $0 } ?? "Keine Einträge."
+    }
+}
+
+// MARK: - App-Store
+
+struct KatalogListe: View {
+    @Environment(HubStore.self) private var hub
+    @State private var suche = ""
+
+    private var gruppen: [(String, [Katalog.App])] {
+        let apps = (hub.katalog?.apps ?? []).filter {
+            suche.isEmpty || ($0.name ?? $0.slug).localizedCaseInsensitiveContains(suche) || ($0.tagline ?? "").localizedCaseInsensitiveContains(suche)
+        }
+        let gruppiert = Dictionary(grouping: apps) { $0.category ?? "Sonstiges" }
+        return gruppiert.keys.sorted().map { ($0, gruppiert[$0]!.sorted { ($0.name ?? "") < ($1.name ?? "") }) }
+    }
+
+    var body: some View {
+        List {
+            ForEach(gruppen, id: \.0) { kategorie, apps in
+                Section(kategorie) {
+                    ForEach(apps) { app in
+                        NavigationLink(value: app) {
+                            HStack(spacing: 12) {
+                                DienstSymbol(icon: app.icon, schluessel: app.slug, groesse: 40)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(app.name ?? app.slug).font(.body.weight(.semibold))
+                                    Text(app.tagline ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer(minLength: 8)
+                                if app.installiert || app.vorhanden {
+                                    Text(app.installiert ? "Installiert" : "Vorhanden")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(HubFarbe.gruen)
+                                }
+                            }
+                        }
+                    }
+                }
+                .glasZeile()
+            }
+        }
+        .searchable(text: $suche, prompt: "Apps suchen")
+        .refreshable { await hub.ladeKatalog() }
+        .task { if hub.katalog == nil { await hub.ladeKatalog() } }
+        .overlay { if hub.katalog == nil { ProgressView() } }
+    }
+}
+
+struct KatalogDetail: View {
+    @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
+    let app: Katalog.App
+    @State private var port = ""
+    @State private var laeuft = false
+    @State private var stand: String?
+    @State private var entfernenFragen = false
+
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 12) {
+                    DienstSymbol(icon: app.icon, schluessel: app.slug, groesse: 84)
+                    Text(app.name ?? app.slug).font(.title2.weight(.bold))
+                    if let tagline = app.tagline { Text(tagline).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+            }
+
+            if let text = app.description {
+                Section("Beschreibung") { Text(text).font(.subheadline) }.glasZeile()
+            }
+
+            Section {
+                if app.installiert {
+                    Label("Über den Hub installiert", systemImage: "checkmark.seal.fill").foregroundStyle(HubFarbe.gruen)
+                    Button("Entfernen", role: .destructive) { entfernenFragen = true }
+                } else if app.vorhanden {
+                    Label("Läuft bereits auf dem Server", systemImage: "checkmark.circle.fill").foregroundStyle(HubFarbe.gruen)
+                } else {
+                    TextField("Port", text: $port)
+                        .keyboardType(.numberPad)
+                    Button {
+                        Task { await installieren() }
+                    } label: {
+                        HStack {
+                            Text(laeuft ? "Wird installiert …" : "Installieren").font(.headline)
+                            Spacer()
+                            if laeuft { ProgressView() } else { Image(systemName: "arrow.down.circle.fill") }
+                        }
+                    }
+                    .disabled(laeuft)
+                }
+                if let stand { Text(stand).font(.footnote).foregroundStyle(.secondary) }
+            } header: {
+                Text("Installation")
+            } footer: {
+                if !app.installiert && !app.vorhanden {
+                    Text("Vorher prüft der Hub Port, Speicherplatz und Abhängigkeiten. Nichts wird ohne diese Prüfung angelegt.")
+                }
+            }
+            .glasZeile()
+
+            Section("Technik") {
+                if let image = app.image { LabeledContent("Image") { Text(image).font(.caption.monospaced()) } }
+                if let docs = app.docs, let url = URL(string: docs) {
+                    Button { oeffnen(url) } label: { Label("Dokumentation", systemImage: "book") }
+                }
+            }
+            .glasZeile()
+        }
+        .hubGrund()
+        .navigationTitle(app.name ?? app.slug)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if port.isEmpty, let standard = app.defaultPort { port = String(standard) } }
+        .confirmationDialog("\(app.name ?? app.slug) entfernen?", isPresented: $entfernenFragen, titleVisibility: .visible) {
+            Button("Entfernen", role: .destructive) {
+                Task {
+                    if await hub.aktion("/api/catalog/\(app.slug)/remove") { await hub.ladeKatalog() }
+                }
+            }
+        } message: {
+            Text("Container und Einstellungen der App werden gelöscht. Deine Daten-Ordner bleiben erhalten.")
+        }
+    }
+
+    private func installieren() async {
+        let wunsch = Int(port) ?? app.defaultPort ?? 0
+        laeuft = true
+        defer { laeuft = false }
+        do {
+            stand = "Prüfe Voraussetzungen …"
+            let _: Meldung = try await hub.senden("/api/catalog/\(app.slug)/preflight", body: ["port": wunsch])
+            stand = "Installation läuft …"
+            let start: Auftragsstand = try await hub.senden("/api/catalog/\(app.slug)/install", body: ["port": wunsch])
+            if let kennung = start.kennung {
+                for _ in 0..<120 {
+                    try await Task.sleep(for: .seconds(2))
+                    let neu: Auftragsstand = try await hub.laden("/api/catalog/jobs/\(kennung)")
+                    stand = neu.message ?? stand
+                    if neu.fertig {
+                        hub.zeige(neu.fehlgeschlagen ? (neu.error ?? "Installation fehlgeschlagen.") : "\(app.name ?? app.slug) ist installiert.",
+                                  fehler: neu.fehlgeschlagen)
+                        break
+                    }
+                }
+            } else {
+                hub.zeige(start.message ?? "Installation gestartet.")
+            }
+            await hub.ladeKatalog()
+            await hub.ladeContainer()
+        } catch {
+            stand = nil
+            hub.zeige(error.localizedDescription, fehler: true)
+        }
+    }
+}
+
+// MARK: - Updates
+
+struct UpdateListe: View {
+    @Environment(HubStore.self) private var hub
+    @State private var prueft = false
+    @State private var bestaetigen: Aktualisierungen.Eintrag?
+
+    private var eintraege: [Aktualisierungen.Eintrag] {
+        (hub.aktualisierungen?.items ?? []).sorted {
+            ($0.available == true ? 0 : 1, $0.name ?? "") < ($1.available == true ? 0 : 1, $1.name ?? "")
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 18) {
+                    Kennzahl(wert: "\(hub.aktualisierungen?.summary?.available ?? 0)", titel: "verfügbar",
+                             farbe: (hub.aktualisierungen?.summary?.available ?? 0) > 0 ? HubFarbe.bernstein : .primary)
+                    Kennzahl(wert: "\(hub.aktualisierungen?.summary?.checked ?? 0)", titel: "geprüft")
+                    Kennzahl(wert: "\(hub.aktualisierungen?.summary?.managed ?? 0)", titel: "verwaltet")
+                }
+                .padding(.vertical, 4)
+                if let zuletzt = hub.aktualisierungen?.schedule?.lastScan {
+                    Text("Zuletzt geprüft \(Format.vor(zuletzt))").font(.caption).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Vor jedem Update legt der Hub einen Rückfallpunkt an. Geht etwas schief, wird automatisch zurückgerollt.")
+            }
+            .glasZeile()
+
+            Section("Container") {
+                ForEach(eintraege) { eintrag in
+                    HStack(spacing: 12) {
+                        Image(systemName: eintrag.available == true ? "arrow.up.circle.fill" : "checkmark.circle")
+                            .font(.title3)
+                            .foregroundStyle(eintrag.available == true ? HubFarbe.bernstein : HubFarbe.gruen)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(eintrag.name ?? eintrag.image ?? "Container").font(.subheadline.weight(.semibold))
+                            Text(eintrag.error ?? eintrag.image ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        if eintrag.available == true, eintrag.slug != nil, eintrag.`protected` != true {
+                            Button("Update") { bestaetigen = eintrag }
+                                .buttonStyle(.glassProminent)
+                                .tint(HubFarbe.akzent)
+                                .controlSize(.small)
+                        }
+                    }
+                }
+            }
+            .glasZeile()
+        }
+        .refreshable { await hub.ladeAktualisierungen() }
+        .task { if hub.aktualisierungen == nil { await hub.ladeAktualisierungen() } }
+        .overlay { if hub.aktualisierungen == nil { ProgressView() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    prueft = true
+                    Task {
+                        await hub.aktion("/api/updates/scan", erfolg: "Suche nach Updates gestartet.")
+                        try? await Task.sleep(for: .seconds(3))
+                        await hub.ladeAktualisierungen()
+                        prueft = false
+                    }
+                } label: {
+                    if prueft { ProgressView() } else { Label("Jetzt prüfen", systemImage: "arrow.clockwise") }
+                }
+            }
+        }
+        .confirmationDialog("\(bestaetigen?.name ?? "Container") aktualisieren?",
+                            isPresented: Binding(get: { bestaetigen != nil }, set: { if !$0 { bestaetigen = nil } }),
+                            titleVisibility: .visible) {
+            Button("Aktualisieren") {
+                if let slug = bestaetigen?.slug {
+                    Task {
+                        await hub.aktion("/api/updates/\(slug)/apply", erfolg: "Update gestartet.")
+                        await hub.ladeAktualisierungen()
+                    }
+                }
+            }
+        } message: {
+            Text("Der Dienst ist während des Updates kurz nicht erreichbar.")
+        }
+    }
+}

@@ -1,0 +1,673 @@
+import Foundation
+
+// Alle Felder sind optional: Ein fehlendes oder neues Feld am Server darf
+// die App nie zum Absturz bringen. Die berechneten Eigenschaften liefern
+// sinnvolle Standardwerte für die Oberfläche.
+
+/// Nimmt jeden JSON-Wert an, ohne ihn zu lesen. Für Felder, die mal `null`,
+/// mal ein Objekt sind und nur als „vorhanden ja/nein" interessieren.
+struct BeliebigerWert: Decodable, Hashable {
+    init() {}
+    init(from decoder: Decoder) throws {}
+}
+
+// MARK: - Anmeldung
+
+struct Bootstrap: Decodable {
+    struct Nutzer: Decodable {
+        let name: String?
+        let preferredUsername: String?
+        let isAdmin: Bool?
+    }
+    struct Adressen: Decodable {
+        let tailscale: String?
+        let lan: String?
+        let authentik: String?
+    }
+    let csrfToken: String?
+    let isAdmin: Bool?
+    let name: String?
+    let user: Nutzer?
+    let urls: Adressen?
+
+    var anzeigename: String {
+        let roh = user?.name ?? name ?? user?.preferredUsername ?? "du"
+        return roh.split(separator: " ").first.map(String.init) ?? roh
+    }
+}
+
+// MARK: - Container
+
+struct Container: Decodable, Identifiable, Hashable {
+    struct Port: Decodable, Hashable {
+        let ip: String?
+        let `private`: Int?
+        let `public`: Int?
+        let type: String?
+    }
+    let id: String
+    let name: String?
+    let displayName: String?
+    let description: String?
+    let category: String?
+    let icon: String?
+    let image: String?
+    let project: String?
+    let state: String?
+    let status: String?
+    let health: String?
+    let canControl: Bool?
+    let `protected`: Bool?
+    let `internal`: Bool?
+    let manuallyStopped: Bool?
+    let launchPort: Int?
+    let launchScheme: String?
+    let launchPath: String?
+    let launchUrl: String?
+    let proxyPort: Int?
+    let ports: [Port]?
+
+    var titel: String { displayName ?? name ?? "Unbenannt" }
+    var kategorie: String { category ?? "Sonstiges" }
+    var laeuft: Bool { state == "running" }
+    var ungesund: Bool { health == "unhealthy" }
+    var steuerbar: Bool { (canControl ?? false) && !(`protected` ?? false) }
+
+    var zustandText: String {
+        if ungesund { return "Gestört" }
+        if laeuft { return health == "starting" ? "Startet" : "Läuft" }
+        if manuallyStopped == true { return "Gestoppt" }
+        switch state ?? "" {
+        case "restarting": return "Startet neu"
+        case "paused": return "Pausiert"
+        case "created": return "Angelegt"
+        default: return "Aus"
+        }
+    }
+
+    /// Dieselbe Logik wie im Web: über Tailscale läuft jeder Dienst hinter
+    /// dem Türsteher auf einem eigenen HTTPS-Port.
+    func startAdresse(tailscale: Bool = true) -> URL? {
+        if let launchUrl, let url = URL(string: launchUrl) { return url }
+        guard let port = launchPort else { return nil }
+        var pfad = launchPath ?? "/"
+        if !pfad.hasPrefix("/") { pfad = "/" + pfad }
+        if tailscale, let proxy = proxyPort {
+            return URL(string: "https://\(HubAdresse.tailscaleHost):\(proxy)\(pfad)")
+        }
+        let schema = launchScheme ?? "http"
+        let ohnePort = (schema == "https" && port == 443) || (schema == "http" && port == 80)
+        return URL(string: "\(schema)://\(HubAdresse.lanHost)\(ohnePort ? "" : ":\(port)")\(pfad)")
+    }
+}
+
+struct ContainerListe: Decodable {
+    struct Zusammenfassung: Decodable {
+        let total: Int?
+        let running: Int?
+        let stopped: Int?
+        let unhealthy: Int?
+    }
+    let containers: [Container]
+    let summary: Zusammenfassung?
+}
+
+struct ContainerStatistik: Decodable {
+    let cpuPercent: Double?
+    let memoryPercent: Double?
+    let memoryUsage: Int64?
+    let memoryLimit: Int64?
+}
+
+struct ContainerProtokoll: Decodable {
+    let logs: String?
+}
+
+struct ZuletztGeoeffnet: Decodable {
+    struct Eintrag: Decodable, Hashable {
+        let containerName: String?
+        let displayName: String?
+        let ts: Int?
+    }
+    let entries: [Eintrag]
+}
+
+// MARK: - Messwerte
+
+struct Datentraeger: Decodable, Hashable, Identifiable {
+    let id: String?
+    let name: String?
+    let mount: String?
+    let mounted: Bool?
+    let percent: Double?
+    let used: Int64?
+    let free: Int64?
+    let total: Int64?
+    let filesystem: String?
+    let source: String?
+
+    var kennung: String { id ?? mount ?? name ?? UUID().uuidString }
+    var titel: String { name ?? mount ?? "Datenträger" }
+}
+
+struct Messwerte: Decodable {
+    struct Speicher: Decodable {
+        let percent: Double?
+        let used: Int64?
+        let total: Int64?
+        let available: Int64?
+    }
+    struct Platten: Decodable {
+        let items: [Datentraeger]?
+        let root: Datentraeger?
+        let data: Datentraeger?
+    }
+    struct Netz: Decodable {
+        let rxRate: Double?
+        let txRate: Double?
+        let rxBytes: Int64?
+        let txBytes: Int64?
+    }
+    struct Rechner: Decodable {
+        let hostname: String?
+        let os: String?
+        let cpuModel: String?
+        let cpuCores: Int?
+        let rebootRequired: Bool?
+        let rebootPackages: [String]?
+    }
+    struct Sensor: Decodable, Hashable {
+        let label: String?
+        let value: Double?
+    }
+    let ts: Int?
+    let cpuPercent: Double?
+    let load: [Double]?
+    let memory: Speicher?
+    let disks: Platten?
+    let network: Netz?
+    let host: Rechner?
+    let temperature: Double?
+    let temperatureSensors: [Sensor]?
+    let uptime: Double?
+}
+
+struct Messverlauf: Decodable {
+    struct Punkt: Decodable, Hashable {
+        let ts: Int
+        let cpu: Double?
+        let memory: Double?
+        let temperature: Double?
+        let rxRate: Double?
+        let txRate: Double?
+        let diskData: Double?
+        let diskRoot: Double?
+
+        var zeit: Date { Date(timeIntervalSince1970: TimeInterval(ts)) }
+    }
+    let points: [Punkt]
+    let range: String?
+}
+
+// MARK: - Downloads
+
+struct Downloads: Decodable {
+    struct Auftrag: Decodable, Hashable {
+        let name: String?
+        let category: String?
+        let status: String?
+        let percentage: Double?
+        let sizeLeft: String?
+        let timeLeft: String?
+    }
+    struct Warteschlange: Decodable {
+        let count: Int?
+        let speed: String?
+        let speedKbps: Double?
+        let timeLeft: String?
+        let sizeLeft: String?
+        let paused: Bool?
+        let status: String?
+        let diskFreeGb: Double?
+        let jobs: [Auftrag]?
+    }
+    struct Verlauf: Decodable, Hashable {
+        let name: String?
+        let status: String?
+        let category: String?
+        let size: String?
+        let completed: Int?
+    }
+    let available: Bool?
+    let configured: Bool?
+    let queue: Warteschlange?
+    let history: [Verlauf]?
+
+    var aktiv: Int { queue?.count ?? 0 }
+}
+
+// MARK: - Zentrale
+
+struct Ereignis: Decodable, Identifiable, Hashable {
+    struct Aktion: Decodable, Hashable {
+        let type: String?
+        let label: String?
+        let operation: String?
+        let containerId: String?
+    }
+    let id: Int
+    let severity: String?
+    let title: String?
+    let detail: String?
+    let source: String?
+    let state: String?
+    let firstSeen: Int?
+    let lastSeen: Int?
+    let occurrences: Int?
+    let action: Aktion?
+
+    var offen: Bool { state == "open" }
+    var kritisch: Bool { severity == "critical" }
+    var zuletzt: Date { Date(timeIntervalSince1970: TimeInterval(lastSeen ?? firstSeen ?? 0)) }
+}
+
+struct Ereignisse: Decodable {
+    struct Zusammenfassung: Decodable {
+        let open: Int?
+        let critical: Int?
+        let warning: Int?
+        let info: Int?
+        let acknowledged: Int?
+    }
+    struct Pruefung: Decodable {
+        let lastRun: Double?
+        let error: String?
+    }
+    let events: [Ereignis]
+    let summary: Zusammenfassung?
+    let engine: Pruefung?
+}
+
+struct AutopilotRegel: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String?
+    let description: String?
+    let automatic: Bool?
+    let risk: String?
+}
+
+struct Autopilot: Decodable {
+    let rules: [AutopilotRegel]
+}
+
+struct BefehlsPlan: Decodable {
+    let kind: String?
+    let title: String?
+    let detail: String?
+    let token: String?
+    let confirmLabel: String?
+    let view: String?
+    let url: String?
+}
+
+struct Befehlsliste: Decodable {
+    struct Gruppe: Decodable, Hashable {
+        struct Eintrag: Decodable, Hashable {
+            let befehl: String?
+            let wirkung: String?
+        }
+        let gruppe: String?
+        let hinweis: String?
+        let eintraege: [Eintrag]?
+    }
+    let groups: [Gruppe]
+}
+
+// MARK: - Medien
+
+struct MedienStufe: Decodable, Hashable {
+    let key: String?
+    let label: String?
+    let detail: String?
+    let tone: String?
+    let step: Int?
+}
+
+struct Suchziel: Decodable, Hashable, Identifiable {
+    let id: String
+    let label: String?
+}
+
+struct MedienWunsch: Decodable, Identifiable, Hashable {
+    let requestId: Int?
+    let arrId: Int?
+    let tmdbId: Int?
+    let title: String?
+    let year: Int?
+    let mediaType: String?
+    let source: String?
+    let requestedBy: String?
+    let requestedAt: Int?
+    let canRetry: Bool?
+    let canSearch: Bool?
+    let stage: MedienStufe?
+    let targets: [Suchziel]?
+
+    var id: String { "\(source ?? "-")-\(arrId ?? 0)-\(requestId ?? 0)-\(title ?? "")" }
+    var titel: String { title ?? "Unbekannt" }
+    var istSerie: Bool { mediaType == "tv" }
+    var ton: String { stage?.tone ?? "neutral" }
+}
+
+struct MedienUebersicht: Decodable {
+    struct Dienst: Decodable {
+        let configured: Bool?
+        let available: Bool?
+        let error: String?
+    }
+    struct Zusammenfassung: Decodable {
+        let total: Int?
+        let attention: Int?
+        let downloading: Int?
+        let available: Int?
+    }
+    let items: [MedienWunsch]
+    let services: [String: Dienst]?
+    let summary: Zusammenfassung?
+}
+
+struct Fundstueck: Decodable, Identifiable, Hashable {
+    let tmdbId: Int
+    let mediaType: String?
+    let title: String?
+    let year: String?
+    let overview: String?
+    let poster: String?
+    let known: Bool?
+
+    var id: String { "\(mediaType ?? "x")-\(tmdbId)" }
+    var istSerie: Bool { mediaType == "tv" }
+    var posterAdresse: URL? {
+        guard let poster, !poster.isEmpty else { return nil }
+        if poster.hasPrefix("http") { return URL(string: poster) }
+        return URL(string: "https://image.tmdb.org/t/p/w185\(poster)")
+    }
+}
+
+struct Suchergebnis: Decodable {
+    let results: [Fundstueck]
+}
+
+struct Staffeln: Decodable {
+    struct Staffel: Decodable, Identifiable, Hashable {
+        let number: Int
+        let name: String?
+        let episodes: Int?
+        let status: String?
+        var id: Int { number }
+    }
+    let title: String?
+    let seasons: [Staffel]
+}
+
+struct Release: Decodable, Identifiable, Hashable {
+    struct Qualitaet: Decodable, Hashable {
+        let resolutionLabel: String?
+        let source: String?
+    }
+    struct Sprache: Decodable, Hashable {
+        let code: String?
+        let label: String?
+        let flag: String?
+    }
+    struct Merkmal: Decodable, Hashable {
+        let kind: String?
+        let label: String?
+    }
+    let token: String
+    let title: String?
+    let allowed: Bool?
+    let recommended: Bool?
+    let fullSeason: Bool?
+    let seasonNumber: Int?
+    let quality: Qualitaet?
+    let languages: [Sprache]?
+    let features: [Merkmal]?
+    let customFormats: [String]?
+    let rejections: [String]?
+    let `protocol`: String?
+    let seeders: Int?
+    let size: Int64?
+    let ageHours: Double?
+    let indexer: String?
+    let customFormatScore: Int?
+
+    var id: String { token }
+}
+
+struct Releases: Decodable {
+    let results: [Release]
+}
+
+struct QualitaetsUebersicht: Decodable {
+    struct Fund: Decodable, Identifiable, Hashable {
+        let key: String?
+        let title: String?
+        let year: Int?
+        let mediaType: String?
+        let source: String?
+        let arrId: Int?
+        let needsUpgrade: Bool?
+        let missing: Bool?
+        let partial: Bool?
+        let reasons: [String]?
+        let sizeBytes: Int64?
+        let targets: [Suchziel]?
+        var id: String { key ?? "\(source ?? "")-\(arrId ?? 0)" }
+    }
+    struct Einstellungen: Decodable {
+        let minimumResolution: Int?
+        let requireGerman: Bool?
+    }
+    struct Zusammenfassung: Decodable {
+        let total: Int?
+        let findings: Int?
+        let upgrade: Int?
+        let missing: Int?
+        let partial: Int?
+    }
+    let items: [Fund]
+    let settings: Einstellungen?
+    let summary: Zusammenfassung?
+}
+
+// MARK: - Server-Verwaltung
+
+struct Sicherungen: Decodable {
+    struct Pruefstand: Decodable, Hashable {
+        let status: String?
+        let checkedAt: Int?
+        let message: String?
+    }
+    struct Punkt: Decodable, Identifiable, Hashable {
+        let id: String
+        let name: String?
+        let type: String?
+        let path: String?
+        let size: Int64?
+        let ageSeconds: Double?
+        let readable: Bool?
+        let verification: Pruefstand?
+    }
+    struct Pruefung: Decodable, Hashable {
+        let key: String?
+        let label: String?
+        let ok: Bool?
+    }
+    struct Zusammenfassung: Decodable {
+        let score: Int?
+        let status: String?
+        let count: Int?
+        let verified: Int?
+        let checks: [Pruefung]?
+    }
+    struct Zeitplan: Decodable {
+        let enabled: Bool?
+        let intervalHours: Int?
+        let retention: Int?
+    }
+    let points: [Punkt]
+    let summary: Zusammenfassung?
+    let schedule: Zeitplan?
+}
+
+struct Aktualisierungen: Decodable {
+    struct Eintrag: Decodable, Identifiable, Hashable {
+        let key: String?
+        let name: String?
+        let image: String?
+        let project: String?
+        let state: String?
+        let available: Bool?
+        let managed: Bool?
+        let `protected`: Bool?
+        let slug: String?
+        let checkedAt: Int?
+        let error: String?
+        var id: String { key ?? name ?? image ?? UUID().uuidString }
+    }
+    struct Zeitplan: Decodable {
+        let enabled: Bool?
+        let intervalHours: Int?
+        let lastScan: Int?
+    }
+    struct Zusammenfassung: Decodable {
+        let total: Int?
+        let available: Int?
+        let managed: Int?
+        let checked: Int?
+    }
+    let items: [Eintrag]
+    let schedule: Zeitplan?
+    let summary: Zusammenfassung?
+}
+
+struct Katalog: Decodable {
+    struct App: Decodable, Identifiable, Hashable {
+        let slug: String
+        let name: String?
+        let tagline: String?
+        let description: String?
+        let category: String?
+        let icon: String?
+        let image: String?
+        let defaultPort: Int?
+        let docs: String?
+        let installed: BeliebigerWert?
+        let present: BeliebigerWert?
+        var id: String { slug }
+        var installiert: Bool { installed != nil }
+        var vorhanden: Bool { present != nil }
+    }
+    let apps: [App]
+    let usedPorts: [Int]?
+}
+
+struct Auftragsstand: Decodable {
+    let status: String?
+    let state: String?
+    let message: String?
+    let error: String?
+    let jobId: String?
+    let id: String?
+
+    var kennung: String? { jobId ?? id }
+    var fertig: Bool {
+        let wert = (status ?? state ?? "").lowercased()
+        return ["done", "completed", "success", "succeeded", "failed", "error", "finished"].contains(wert)
+    }
+    var fehlgeschlagen: Bool {
+        let wert = (status ?? state ?? "").lowercased()
+        return ["failed", "error"].contains(wert) || error != nil
+    }
+}
+
+struct Netzwerk: Decodable {
+    struct Geraet: Decodable, Identifiable, Hashable {
+        let ip: String
+        let name: String?
+        let host: String?
+        let online: Bool?
+        let queries: Int?
+        let blocked: Int?
+        let lastSeen: Int?
+        let lastDomain: String?
+        var id: String { ip }
+        var titel: String { name ?? host ?? ip }
+    }
+    struct Plattform: Decodable, Identifiable, Hashable {
+        let name: String
+        let group: String?
+        let count: Int?
+        let blocked: Int?
+        var id: String { name }
+    }
+    struct Vorfall: Decodable, Identifiable, Hashable {
+        let ts: Int?
+        let domain: String?
+        let device: String?
+        let service: String?
+        let purpose: String?
+        let kind: String?
+        let reason: String?
+        var id: String { "\(ts ?? 0)-\(domain ?? "")-\(device ?? "")" }
+    }
+    struct Zusammenfassung: Decodable {
+        let devices: Int?
+        let online: Int?
+        let queries: Int?
+        let blocked: Int?
+    }
+    struct Dienst: Decodable {
+        let available: Bool?
+        let configured: Bool?
+        let error: String?
+    }
+    let devices: [Geraet]
+    let platforms: [Plattform]?
+    let timeline: [Vorfall]?
+    let summary: Zusammenfassung?
+    let adguard: Dienst?
+}
+
+struct Landkarte: Decodable {
+    struct Knoten: Decodable, Identifiable, Hashable {
+        let id: String
+        let name: String?
+        let category: String?
+        let state: String?
+        let health: String?
+        let image: String?
+        let project: String?
+    }
+    struct Kante: Decodable, Hashable {
+        let source: String
+        let target: String
+        let kind: String?
+        let label: String?
+    }
+    let nodes: [Knoten]
+    let edges: [Kante]
+}
+
+struct Protokoll: Decodable {
+    struct Eintrag: Decodable, Identifiable, Hashable {
+        let id: Int
+        let ts: Int?
+        let username: String?
+        let action: String?
+        let target: String?
+        let detail: String?
+    }
+    let entries: [Eintrag]
+}

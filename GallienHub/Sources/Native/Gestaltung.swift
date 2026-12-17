@@ -1,0 +1,311 @@
+import SwiftUI
+
+// MARK: - Farben
+
+enum HubFarbe {
+    static let grund = Color(red: 0.024, green: 0.027, blue: 0.043)
+    static let akzent = Color(red: 0.49, green: 0.61, blue: 1.0)
+    static let gruen = Color(red: 0.24, green: 0.86, blue: 0.52)
+    static let bernstein = Color(red: 1.0, green: 0.72, blue: 0.30)
+    static let rot = Color(red: 1.0, green: 0.37, blue: 0.42)
+    static let tuerkis = Color(red: 0.25, green: 0.86, blue: 0.78)
+    static let violett = Color(red: 0.71, green: 0.55, blue: 1.0)
+
+    static func ton(_ wert: String?) -> Color {
+        switch wert ?? "" {
+        case "success", "ok", "available", "running": gruen
+        case "warning", "attention", "pending": bernstein
+        case "danger", "critical", "error", "failed": rot
+        case "active", "info", "downloading": akzent
+        default: .secondary
+        }
+    }
+
+    /// Ampel für Auslastungen: ruhig bis 70 %, Warnung ab 85 %.
+    static func last(_ prozent: Double) -> Color {
+        prozent >= 85 ? rot : prozent >= 70 ? bernstein : akzent
+    }
+}
+
+// MARK: - Hintergrund
+
+/// Dunkler Grund mit drei weichen Farbfeldern — dasselbe Bild wie im Web.
+/// Glas braucht etwas, das durchscheint; auf reinem Schwarz wäre es grau.
+struct HubHintergrund: View {
+    var body: some View {
+        ZStack {
+            HubFarbe.grund
+            RadialGradient(colors: [Color(red: 0.32, green: 0.46, blue: 1.0).opacity(0.42), .clear],
+                           center: UnitPoint(x: 0.0, y: -0.05), startRadius: 0, endRadius: 520)
+            RadialGradient(colors: [Color(red: 0.66, green: 0.41, blue: 1.0).opacity(0.28), .clear],
+                           center: UnitPoint(x: 1.05, y: 0.25), startRadius: 0, endRadius: 460)
+            RadialGradient(colors: [Color(red: 0.14, green: 0.77, blue: 0.73).opacity(0.20), .clear],
+                           center: UnitPoint(x: 0.35, y: 1.1), startRadius: 0, endRadius: 520)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+extension View {
+    /// Inhalt auf dem gemeinsamen Farbgrund, Listen ohne eigene Fläche.
+    func hubGrund() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(HubHintergrund())
+    }
+
+    /// Karte aus Glas. Für hervorgehobene Inhalte — normale Listen bleiben
+    /// schlicht, sonst verliert das Glas seine Wirkung.
+    func glasKarte(radius: CGFloat = 24, tint: Color? = nil) -> some View {
+        self
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(tint.map { Glass.regular.tint($0.opacity(0.18)) } ?? .regular, in: .rect(cornerRadius: radius))
+    }
+
+    /// Zeilenhintergrund für Listen auf dem Farbgrund.
+    func glasZeile() -> some View {
+        listRowBackground(Color.white.opacity(0.07))
+    }
+}
+
+// MARK: - Symbole
+
+enum HubSymbol {
+    /// Übersetzt die Icon-Namen des Servers in SF Symbols.
+    static func fuer(_ name: String?) -> String {
+        switch name ?? "" {
+        case "home": "house.fill"
+        case "grid", "hub": "square.grid.2x2.fill"
+        case "activity": "waveform.path.ecg"
+        case "search": "magnifyingglass"
+        case "download": "arrow.down.circle.fill"
+        case "server": "server.rack"
+        case "cpu": "cpu"
+        case "memory": "memorychip"
+        case "harddrive": "internaldrive.fill"
+        case "star": "star.fill"
+        case "box": "shippingbox.fill"
+        case "play": "play.rectangle.fill"
+        case "sparkles": "sparkles"
+        case "music": "music.note"
+        case "tv": "tv.fill"
+        case "film": "film.fill"
+        case "captions": "captions.bubble.fill"
+        case "file": "doc.text.fill"
+        case "cloud": "cloud.fill"
+        case "folder": "folder.fill"
+        case "layout": "rectangle.3.group.fill"
+        case "eye": "eye.fill"
+        case "bell": "bell.fill"
+        case "network": "point.3.connected.trianglepath.dotted"
+        case "radio": "antenna.radiowaves.left.and.right"
+        case "chart": "chart.bar.fill"
+        case "shield": "checkmark.shield.fill"
+        case "terminal": "terminal.fill"
+        case "lock": "lock.fill"
+        case "key": "key.fill"
+        case "database": "cylinder.split.1x2.fill"
+        case "phone": "iphone"
+        default: "shippingbox.fill"
+        }
+    }
+
+    static let farben: [Color] = [HubFarbe.akzent, HubFarbe.tuerkis, HubFarbe.gruen, HubFarbe.bernstein, HubFarbe.violett,
+                                  Color(red: 1.0, green: 0.53, blue: 0.75)]
+
+    /// Gleiche Farbe für denselben Dienst auf jedem Gerät.
+    static func farbe(fuer schluessel: String) -> Color {
+        let summe = schluessel.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+        return farben[summe % farben.count]
+    }
+}
+
+/// App-Symbol eines Dienstes: farbige, abgerundete Kachel wie auf dem Homescreen.
+struct DienstSymbol: View {
+    let icon: String?
+    let schluessel: String
+    var groesse: CGFloat = 44
+
+    var body: some View {
+        let farbe = HubSymbol.farbe(fuer: schluessel)
+        Image(systemName: HubSymbol.fuer(icon))
+            .font(.system(size: groesse * 0.44, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: groesse, height: groesse)
+            .background(
+                LinearGradient(colors: [farbe, farbe.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: .rect(cornerRadius: groesse * 0.26)
+            )
+            .overlay(RoundedRectangle(cornerRadius: groesse * 0.26).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+    }
+}
+
+/// Zustandspunkt mit sanftem Leuchten.
+struct ZustandsPunkt: View {
+    let farbe: Color
+    var body: some View {
+        Circle()
+            .fill(farbe)
+            .frame(width: 8, height: 8)
+            .shadow(color: farbe.opacity(0.8), radius: 4)
+    }
+}
+
+/// Das Gallien-Zeichen (Sechseck mit Gipfel) als echte Form, gestochen scharf in jeder Größe.
+struct GallienZeichen: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 520
+        let dx = rect.midX - 512 * s
+        let dy = rect.midY - 504 * s
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s + dx, y: y * s + dy) }
+        var pfad = Path()
+        // Gipfel
+        pfad.move(to: p(374, 618))
+        pfad.addLine(to: p(512, 378))
+        pfad.addLine(to: p(650, 618))
+        pfad.addLine(to: p(554, 618))
+        pfad.addLine(to: p(512, 544))
+        pfad.addLine(to: p(470, 618))
+        pfad.closeSubpath()
+        return pfad
+    }
+}
+
+struct GallienSechseck: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 520
+        let dx = rect.midX - 512 * s
+        let dy = rect.midY - 504 * s
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s + dx, y: y * s + dy) }
+        var pfad = Path()
+        pfad.move(to: p(512, 246))
+        pfad.addLine(to: p(736, 374))
+        pfad.addLine(to: p(736, 634))
+        pfad.addLine(to: p(512, 762))
+        pfad.addLine(to: p(288, 634))
+        pfad.addLine(to: p(288, 374))
+        pfad.closeSubpath()
+        return pfad
+    }
+}
+
+struct GallienLogo: View {
+    var groesse: CGFloat = 96
+    var body: some View {
+        ZStack {
+            GallienSechseck().stroke(.white, style: StrokeStyle(lineWidth: groesse * 0.075, lineJoin: .round))
+            GallienZeichen().fill(.white)
+        }
+        .frame(width: groesse * 0.62, height: groesse * 0.62)
+        .frame(width: groesse, height: groesse)
+        .glassEffect(.regular, in: .rect(cornerRadius: groesse * 0.27))
+    }
+}
+
+// MARK: - Formatierung
+
+enum Format {
+    static func bytes(_ wert: Int64?) -> String {
+        guard let wert else { return "–" }
+        return ByteCountFormatter.string(fromByteCount: wert, countStyle: .binary)
+    }
+
+    static func rate(_ wert: Double?) -> String {
+        guard let wert else { return "–" }
+        return ByteCountFormatter.string(fromByteCount: Int64(wert), countStyle: .binary) + "/s"
+    }
+
+    static func prozent(_ wert: Double?) -> String {
+        guard let wert else { return "–" }
+        return wert.formatted(.number.precision(.fractionLength(wert < 10 ? 1 : 0))) + " %"
+    }
+
+    static func laufzeit(_ sekunden: Double?) -> String {
+        guard let sekunden, sekunden > 0 else { return "–" }
+        let tage = Int(sekunden) / 86_400
+        let stunden = (Int(sekunden) % 86_400) / 3_600
+        if tage > 0 { return "\(tage) \(tage == 1 ? "Tag" : "Tage"), \(stunden) Std." }
+        let minuten = (Int(sekunden) % 3_600) / 60
+        return stunden > 0 ? "\(stunden) Std., \(minuten) Min." : "\(minuten) Min."
+    }
+
+    static func vor(_ zeitstempel: Int?) -> String {
+        guard let zeitstempel, zeitstempel > 0 else { return "–" }
+        let datum = Date(timeIntervalSince1970: TimeInterval(zeitstempel))
+        return datum.formatted(.relative(presentation: .named, unitsStyle: .wide))
+    }
+
+    static func alter(stunden: Double?) -> String {
+        guard let stunden else { return "–" }
+        if stunden < 1 { return "unter 1 Std." }
+        if stunden < 48 { return "\(Int(stunden)) Std." }
+        return "\(Int(stunden / 24)) Tage"
+    }
+}
+
+// MARK: - Rückmeldung
+
+/// Glaspille am unteren Rand, verschwindet nach ein paar Sekunden.
+struct HinweisLeiste: View {
+    @Environment(HubStore.self) private var hub
+
+    var body: some View {
+        VStack {
+            Spacer()
+            if let hinweis = hub.hinweis {
+                Label(hinweis.text, systemImage: hinweis.fehler ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(hinweis.fehler ? HubFarbe.rot : .primary)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: hinweis.id) {
+                        try? await Task.sleep(for: .seconds(hinweis.fehler ? 5 : 3))
+                        withAnimation(.snappy) { if hub.hinweis?.id == hinweis.id { hub.hinweis = nil } }
+                    }
+                    .onTapGesture { withAnimation(.snappy) { hub.hinweis = nil } }
+                    .sensoryFeedback(hinweis.fehler ? .error : .success, trigger: hinweis.id)
+            }
+        }
+        .allowsHitTesting(hub.hinweis != nil)
+    }
+}
+
+/// Einheitlicher Leerzustand.
+struct LeerHinweis: View {
+    let titel: String
+    let symbol: String
+    var text: String? = nil
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(titel, systemImage: symbol)
+        } description: {
+            if let text { Text(text) }
+        }
+    }
+}
+
+/// Kleine Kennzahl mit Beschriftung darunter.
+struct Kennzahl: View {
+    let wert: String
+    let titel: String
+    var farbe: Color = .primary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(wert)
+                .font(.title2.weight(.bold).monospacedDigit())
+                .foregroundStyle(farbe)
+                .contentTransition(.numericText())
+            Text(titel)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

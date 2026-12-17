@@ -3,7 +3,6 @@ import Combine
 import Foundation
 import UIKit
 import UserNotifications
-import WebKit
 
 private struct HubEventEnvelope: Decodable {
     let events: [HubNotificationEvent]
@@ -89,39 +88,15 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
         try? BGTaskScheduler.shared.submit(request)
     }
 
-    func acceptBridgeMessage(_ body: Any) {
-        guard JSONSerialization.isValidJSONObject(body),
-              let data = try? JSONSerialization.data(withJSONObject: body),
-              let envelope = try? JSONDecoder().decode(HubEventEnvelope.self, from: data) else {
-            return
-        }
-        Task {
-            await publishNotifications(for: envelope.events)
-        }
-    }
-
     @discardableResult
     func refreshFromServer() async -> Bool {
         guard !Task.isCancelled else { return false }
-        let rawEndpoint = UserDefaults.standard.string(forKey: "gallienHub.endpoint")
-        let endpoint = HubEndpoint(rawValue: rawEndpoint ?? "") ?? .tailscale
-        let url = endpoint.baseURL.appendingPathComponent("api/control/events")
+        let url = HubAdresse.basis.appendingPathComponent("api/control/events")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("GallienHub-iOS/1.1", forHTTPHeaderField: "User-Agent")
-
-        let cookies = await webCookies()
-        let matchingCookies = cookies.filter { cookie in
-            guard let host = endpoint.baseURL.host else { return false }
-            let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
-            return host == domain || host.hasSuffix(".\(domain)")
-        }
-        if let cookieHeader = HTTPCookie.requestHeaderFields(with: matchingCookies)["Cookie"] {
-            request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
-        }
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await NetzTransport.sitzung.data(for: request)
             guard !Task.isCancelled,
                   let response = response as? HTTPURLResponse,
                   response.statusCode == 200,
@@ -148,14 +123,6 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
         }
         task.expirationHandler = {
             operation.cancel()
-        }
-    }
-
-    private func webCookies() async -> [HTTPCookie] {
-        await withCheckedContinuation { continuation in
-            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
-                continuation.resume(returning: cookies)
-            }
         }
     }
 
