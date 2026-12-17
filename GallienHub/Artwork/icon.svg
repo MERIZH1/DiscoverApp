@@ -1,7 +1,46 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" rx="228" fill="#11151c"/>
-  <rect x="144" y="144" width="736" height="736" rx="184" fill="#3979ed"/>
-  <path d="M512 246 736 374v260L512 762 288 634V374z" fill="none" stroke="#fff" stroke-width="30" stroke-linejoin="round"/>
-  <path d="m374 618 138-240 138 240h-96l-42-74-42 74h-96Z" fill="#fff"/>
-</svg>
+  <!-- Gallien Hub, Liquid Glass. Randlos: iOS und Android schneiden die
+       Ecken selbst zu (maskable); gerundete Ecken hier gäben einen Rahmen. -->
+  <defs>
+    <radialGradient id="blau" cx="15%" cy="5%" r="85%">
+      <stop offset="0" stop-color="#5276ff" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#5276ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="violett" cx="100%" cy="45%" r="70%">
+      <stop offset="0" stop-color="#a868ff" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#a868ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tuerkis" cx="30%" cy="105%" r="75%">
+      <stop offset="0" stop-color="#24c4ba" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#24c4ba" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glas" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".07"/>
+    </linearGradient>
+    <linearGradient id="kante" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".4"/>
+    </linearGradient>
+    <filter id="weich" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="30"/>
+    </filter>
+  </defs>
 
+  <!-- Grund: derselbe Farbraum wie der Hintergrund der Oberfläche -->
+  <rect width="1024" height="1024" fill="#06070b"/>
+  <rect width="1024" height="1024" fill="url(#blau)"/>
+  <rect width="1024" height="1024" fill="url(#violett)"/>
+  <rect width="1024" height="1024" fill="url(#tuerkis)"/>
+
+  <!-- Glasplatte mit Schatten und heller Oberkante -->
+  <rect x="172" y="214" width="680" height="680" rx="184" fill="#000" opacity=".4" filter="url(#weich)"/>
+  <rect x="172" y="172" width="680" height="680" rx="184" fill="url(#glas)" stroke="url(#kante)" stroke-width="7"/>
+
+  <!-- Zeichen: Sechseck mit Gipfel, wie in der Seitenleiste -->
+  <g transform="translate(512 512) scale(.76) translate(-512 -504)">
+    <path d="M512 246 736 374v260L512 762 288 634V374z" fill="none" stroke="#fff" stroke-width="40" stroke-linejoin="round"/>
+    <path d="m374 618 138-240 138 240h-96l-42-74-42 74h-96Z" fill="#fff"/>
+  </g>
+</svg>
