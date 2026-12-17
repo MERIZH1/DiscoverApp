@@ -51,8 +51,15 @@ struct DienstTests {
         #expect(d.zustandText == "Gestoppt")
     }
 
+    @Test func sauberBeendeterEinmalJobIstKeinProblem() throws {
+        let d = try dienst(#""state":"exited","status":"Exited (0) 4 months ago""#)
+        #expect(d.abgeschaltet)
+        #expect(!d.gestoert)
+        #expect(d.zustandText == "Erledigt")
+    }
+
     @Test func abgestuerztIstGestoert() throws {
-        let d = try dienst(#""state":"exited","manually_stopped":false"#)
+        let d = try dienst(#""state":"exited","status":"Exited (137) 2 hours ago","manually_stopped":false"#)
         #expect(!d.abgeschaltet)
         #expect(d.gestoert)
     }

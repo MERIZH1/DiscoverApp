@@ -74,8 +74,11 @@ struct Container: Decodable, Identifiable, Hashable {
     var laeuft: Bool { state == "running" }
     var ungesund: Bool { health == "unhealthy" }
     var steuerbar: Bool { (canControl ?? false) && !(`protected` ?? false) }
-    /// Absichtlich gestoppt (Liste im Hub) — kein Problem, nur ausgeblendet.
-    var abgeschaltet: Bool { manuallyStopped == true && !laeuft }
+    /// Einmal-Job, der sauber mit Code 0 fertig wurde (Import, Ersteinrichtung).
+    var beendet: Bool { state == "exited" && (status ?? "").hasPrefix("Exited (0)") }
+    /// Absichtlich gestoppt (Liste im Hub) oder sauber fertig — kein Problem,
+    /// nur ausgeblendet.
+    var abgeschaltet: Bool { !laeuft && (manuallyStopped == true || beendet) }
     /// Läuft nicht oder ist krank, obwohl er laufen sollte.
     var gestoert: Bool { ungesund || (!laeuft && !abgeschaltet) }
 
@@ -83,6 +86,7 @@ struct Container: Decodable, Identifiable, Hashable {
         if ungesund { return "Gestört" }
         if laeuft { return health == "starting" ? "Startet" : "Läuft" }
         if manuallyStopped == true { return "Gestoppt" }
+        if beendet { return "Erledigt" }
         switch state ?? "" {
         case "restarting": return "Startet neu"
         case "paused": return "Pausiert"

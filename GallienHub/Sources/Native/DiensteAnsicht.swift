@@ -135,7 +135,7 @@ struct DiensteAnsicht: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(offen ? "Zuklappen" : "Aufklappen")
                 } footer: {
-                    if !offen { Text("Absichtlich gestoppt. Der Server startet sie nicht von selbst neu.") }
+                    if !offen { Text("Absichtlich gestoppt oder als Einmal-Job fertig. Der Server startet sie nicht von selbst neu.") }
                 }
                 .glasZeile()
             }

@@ -167,6 +167,9 @@ final class HubStore {
         if demo {
             bootstrap = try? await laden("/api/bootstrap")
             anmeldung = .bereit
+            // Gleich zum Ziel springen, nicht erst nach dem Laden — sonst
+            // erwischt ein langsamer Simulator-Start noch die Startseite.
+            vorfuehren(UserDefaults.standard.string(forKey: "screen"))
             await allesLaden()
             await ladeSeerrKonten()
             vorfuehren(UserDefaults.standard.string(forKey: "screen"))
