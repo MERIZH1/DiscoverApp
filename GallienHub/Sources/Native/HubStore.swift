@@ -40,6 +40,49 @@ final class HubStore {
     /// sollen die offene Rückfrage nicht umbauen.
     private(set) var neustartText = ""
 
+    enum NeustartPhase { case herunter, hoch }
+    /// Gesetzt, solange der Server neu startet — die App zeigt dann eine
+    /// Anzeige mit kreisendem Pfeil, bis er wieder antwortet.
+    var neustartSeit: Date?
+    var neustartPhase = NeustartPhase.herunter
+    var neustartVerdeckt = false
+
+    func neustartAusloesen() async {
+        guard await aktion("/api/system/reboot", erfolg: "Neustart angefordert.") else { return }
+        let seit = Date.now
+        neustartSeit = seit
+        neustartPhase = .herunter
+        neustartVerdeckt = false
+        if demo {
+            try? await Task.sleep(for: .seconds(6))
+            neustartSeit = nil
+            zeige("Server ist wieder da.")
+            return
+        }
+        // Fertig erst, wenn er wirklich neu gebootet hat (Laufzeit kürzer als
+        // seit der Anforderung) — nicht schon, solange er noch herunterfährt.
+        while neustartSeit == seit, Date.now.timeIntervalSince(seit) < 600 {
+            try? await Task.sleep(for: .seconds(3))
+            guard let daten = try? await anfrage("GET", "/api/metrics/current"),
+                  let werte = try? HubJSON.decoder.decode(Messwerte.self, from: daten) else {
+                neustartPhase = .hoch
+                continue
+            }
+            if let laufzeit = werte.uptime, laufzeit < Date.now.timeIntervalSince(seit) {
+                let dauer = Int(Date.now.timeIntervalSince(seit))
+                messwerte = werte
+                neustartSeit = nil
+                await allesLaden()
+                zeige("Server ist wieder da – nach \(dauer / 60):\(String(format: "%02d", dauer % 60)) min.")
+                return
+            }
+        }
+        if neustartSeit == seit {
+            neustartSeit = nil
+            zeige("Der Server meldet sich noch nicht zurück.", fehler: true)
+        }
+    }
+
     func frageNachNeustart() {
         neustartText = [messwerte?.host?.neustartGrund,
                         "Alle Dienste sind ein bis zwei Minuten nicht erreichbar. Gestoppte Dienste bleiben gestoppt."]
@@ -458,6 +501,7 @@ final class HubStore {
         case "server": bereich = .server
         case "suche": bereich = .suche
         case "zentrale": zentraleOffen = true
+        case "neustart": neustartSeit = .now.addingTimeInterval(-47); neustartPhase = .hoch
         case "anmeldung": anmeldung = .abgemeldet
         default: break
         }

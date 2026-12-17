@@ -245,6 +245,53 @@ enum Format {
     }
 }
 
+// MARK: - Neustart
+
+/// Solange der Server neu startet: kreisender Pfeil, Phase und Uhr.
+struct NeustartAnzeige: View {
+    @Environment(HubStore.self) private var hub
+    let seit: Date
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.black.opacity(0.4))
+                .ignoresSafeArea()
+            VStack(spacing: 12) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 46, weight: .semibold))
+                    .foregroundStyle(HubFarbe.akzent)
+                    .symbolEffect(.rotate, options: .repeat(.continuous))
+                    .padding(.bottom, 4)
+                    .accessibilityHidden(true)
+                Text("Server startet neu")
+                    .font(.title3.weight(.bold))
+                Text(hub.neustartPhase == .herunter ? "Fährt herunter …" : "Fährt wieder hoch …")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                TimelineView(.periodic(from: seit, by: 1)) { kontext in
+                    let s = max(0, Int(kontext.date.timeIntervalSince(seit)))
+                    Text(String(format: "%d:%02d", s / 60, s % 60))
+                        .font(.largeTitle.weight(.semibold).monospacedDigit())
+                        .contentTransition(.numericText())
+                }
+                Text("Meist ein bis zwei Minuten. Die App meldet sich, sobald er wieder da ist.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Ausblenden") { hub.neustartVerdeckt = true }
+                    .buttonStyle(.glass)
+                    .padding(.top, 6)
+            }
+            .padding(28)
+            .frame(maxWidth: 330)
+            .glassEffect(.regular, in: .rect(cornerRadius: 30))
+            .padding(24)
+        }
+    }
+}
+
 // MARK: - Rückmeldung
 
 /// Glaspille am unteren Rand, verschwindet nach ein paar Sekunden.

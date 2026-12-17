@@ -64,9 +64,14 @@ struct Wurzel: View {
                 HauptAnsicht()
                     .transition(.opacity)
             }
+            if let seit = hub.neustartSeit, !hub.neustartVerdeckt {
+                NeustartAnzeige(seit: seit)
+                    .transition(.opacity)
+            }
             HinweisLeiste()
         }
         .animation(.smooth(duration: 0.35), value: hub.anmeldung)
+        .animation(.smooth(duration: 0.3), value: hub.neustartSeit)
     }
 }
 
@@ -166,7 +171,7 @@ struct HauptAnsicht: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .alert("Server neu starten?", isPresented: $hub.neustartFragen) {
             Button("Neu starten", role: .destructive) {
-                Task { await hub.aktion("/api/system/reboot") }
+                Task { await hub.neustartAusloesen() }
             }
             Button("Abbrechen", role: .cancel) {}
         } message: {
