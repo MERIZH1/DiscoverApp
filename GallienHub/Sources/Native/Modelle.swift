@@ -68,6 +68,8 @@ struct Container: Decodable, Identifiable, Hashable {
     let ports: [Port]?
     /// "seerr": Der Hub meldet beim Öffnen stellvertretend an.
     let sso: String?
+    /// Geschützt, aber über den Server-Helfer neu startbar.
+    let hostRestart: Bool?
 
     var titel: String { displayName ?? name ?? "Unbenannt" }
     var kategorie: String { category ?? "Sonstiges" }
@@ -396,6 +398,8 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
     let canSearch: Bool?
     /// Fertig geladen, Radarr/Sonarr wollen den Import von Hand bestätigen.
     let canImport: Bool?
+    /// Was der Hub hier selbst reparieren kann.
+    let fix: Reparatur?
     let stage: MedienStufe?
     let targets: [Suchziel]?
     let poster: String?
@@ -574,6 +578,87 @@ struct Release: Decodable, Identifiable, Hashable {
     let customFormatScore: Int?
 
     var id: String { token }
+}
+
+struct Reparatur: Decodable, Hashable {
+    let operation: String
+    let label: String
+    let detail: String?
+
+    var symbol: String {
+        switch operation {
+        case "import": "square.and.arrow.down"
+        case "replace": "arrow.triangle.2.circlepath"
+        case "search": "magnifyingglass"
+        case "approve": "checkmark.circle"
+        case "rerequest": "arrow.uturn.backward.circle"
+        default: "arrow.clockwise"
+        }
+    }
+}
+
+/// Bericht und Aufgaben des Server-Helfers (`/api/host`).
+struct HostUebersicht: Decodable {
+    struct Bericht: Decodable {
+        struct Updates: Decodable {
+            let count: Int?
+            let security: Int?
+        }
+        struct Dienst: Decodable, Hashable {
+            let name: String
+            let state: String?
+        }
+        struct Platte: Decodable {
+            let total: Int64?
+            let used: Int64?
+            let free: Int64?
+        }
+        struct DockerPlatz: Decodable {
+            struct Art: Decodable {
+                let size: String?
+                let reclaimable: String?
+            }
+            let types: [String: Art]?
+        }
+        let ts: Int?
+        let kernel: String?
+        let uptime: Int?
+        let rebootRequired: Bool?
+        let rebootPackages: [String]?
+        let updates: Updates?
+        let services: [Dienst]?
+        let failedUnits: [String]?
+        let dataMounted: Bool?
+        let rootDisk: Platte?
+        let journal: String?
+        let dockerSpace: DockerPlatz?
+    }
+    struct Auftrag: Decodable {
+        let id: String?
+        let task: String?
+        let arg: String?
+        let by: String?
+        let started: Int?
+        let ts: Int?
+        let ok: Bool?
+        let output: String?
+        let finished: Int?
+    }
+    struct Aufgabe: Decodable, Identifiable {
+        let id: String
+        let label: String
+        let needsArg: Bool?
+    }
+    let ready: Bool
+    let status: Bericht?
+    let running: Auftrag?
+    let last: Auftrag?
+    let tasks: [Aufgabe]?
+
+    func bezeichnung(_ aufgabe: String?, _ argument: String? = nil) -> String {
+        if let argument, !argument.isEmpty, aufgabe?.hasPrefix("restart-") == true { return "\(argument) neu starten" }
+        return tasks?.first { $0.id == aufgabe }?.label ?? aufgabe ?? "Aufgabe"
+    }
 }
 
 struct Releases: Decodable {

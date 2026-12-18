@@ -90,15 +90,14 @@ struct WunschListe: View {
                         WunschZeile(wunsch: wunsch)
                     }
                     .swipeActions {
-                        if wunsch.canImport == true, let quelle = wunsch.source, let arr = wunsch.arrId {
+                        if let fix = wunsch.fix, let id = wunsch.requestId {
                             Button {
                                 Task {
-                                    if await hub.aktion("/api/media/\(quelle)/\(arr)/import") { await hub.ladeMedien(neu: true) }
+                                    if await hub.aktion("/api/media/requests/\(id)/fix") { await hub.ladeMedien(neu: true) }
                                 }
-                            } label: { Label("Importieren", systemImage: "square.and.arrow.down") }
+                            } label: { Label(fix.label, systemImage: fix.symbol) }
                             .tint(HubFarbe.gruen)
-                        }
-                        if wunsch.canRetry == true, let id = wunsch.requestId {
+                        } else if wunsch.canRetry == true, let id = wunsch.requestId {
                             Button {
                                 Task {
                                     hub.zeige("Wird erneut gesendet …")
@@ -229,20 +228,27 @@ struct WunschDetail: View {
             .glasZeile()
 
             Section("Aktionen") {
-                if wunsch.canImport == true, let quelle = wunsch.source, let arr = wunsch.arrId {
+                if let fix = wunsch.fix, let id = wunsch.requestId {
                     ArbeitsKnopf {
-                        if await hub.aktion("/api/media/\(quelle)/\(arr)/import") { await hub.ladeMedien(neu: true) }
-                    } label: { Label("Jetzt importieren", systemImage: "square.and.arrow.down") }
+                        if await hub.aktion("/api/media/requests/\(id)/fix") { await hub.ladeMedien(neu: true) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(fix.label, systemImage: fix.symbol)
+                            if let detail = fix.detail {
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
                 if wunsch.canSearch == true, !(wunsch.targets ?? []).isEmpty {
                     Button { releasesOffen = true } label: { Label("Release selbst auswählen", systemImage: "list.bullet.rectangle") }
                 }
-                if wunsch.canRetry == true, let id = wunsch.requestId {
+                if wunsch.fix == nil, wunsch.canRetry == true, let id = wunsch.requestId {
                     ArbeitsKnopf {
                         if await hub.aktion("/api/media/requests/\(id)/retry") { await hub.ladeMedien(neu: true) }
                     } label: { Label("Erneut an Radarr/Sonarr senden", systemImage: "arrow.clockwise") }
                 }
-                if wunsch.canSearch != true && wunsch.canRetry != true && wunsch.canImport != true {
+                if wunsch.canSearch != true && wunsch.canRetry != true && wunsch.fix == nil {
                     Text("Gerade ist nichts zu tun – der Wunsch läuft von selbst weiter.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

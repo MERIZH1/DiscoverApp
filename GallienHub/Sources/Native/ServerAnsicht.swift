@@ -60,6 +60,11 @@ struct ServerAnsicht: View {
                 }
 
                 Section("Verwaltung") {
+                    if hub.istAdmin {
+                        NavigationLink { ServerVerwaltung() } label: {
+                            VerwaltungsZeile(symbol: "wrench.and.screwdriver.fill", farbe: HubFarbe.rot, titel: "Server-Verwaltung", unter: "Updates, Systemdienste, Aufräumen")
+                        }
+                    }
                     NavigationLink { NetzwerkAnsicht() } label: {
                         VerwaltungsZeile(symbol: "network", farbe: HubFarbe.akzent, titel: "Netzwerk", unter: "Geräte und Anfragen im Heimnetz")
                     }
@@ -161,7 +166,9 @@ struct VerwaltungsZeile: View {
                 .background(farbe.gradient, in: .rect(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
                 Text(titel).font(.body.weight(.medium))
-                Text(unter).font(.caption).foregroundStyle(.secondary)
+                if !unter.isEmpty {
+                    Text(unter).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }

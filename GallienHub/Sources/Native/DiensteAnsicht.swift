@@ -332,9 +332,19 @@ struct DienstDetail: View {
                 .glasZeile()
             } else if dienst.`protected` == true {
                 Section {
-                    Label("Geschützter Systemdienst – Steuerung nur am Server.", systemImage: "lock.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    if dienst.hostRestart == true {
+                        ArbeitsKnopf {
+                            _ = await hub.aktion("/api/containers/\(HubAdresse.pfad(dienst.id))/restart")
+                            try? await Task.sleep(for: .seconds(8))
+                            await hub.ladeContainer()
+                        } label: { Label("Über den Server neu starten", systemImage: "arrow.clockwise") }
+                    }
+                } header: {
+                    Text("Steuern")
+                } footer: {
+                    Text(dienst.hostRestart == true
+                         ? "Geschützter Systemdienst: Stoppen geht nicht, Neustarten über den Server-Helfer."
+                         : "Geschützter Systemdienst – Steuerung nur am Server.")
                 }
                 .glasZeile()
             }

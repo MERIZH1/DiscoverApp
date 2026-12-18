@@ -50,6 +50,7 @@ struct DemoTransport: HubTransport {
         case "/api/network": return netzwerk()
         case "/api/topology": return landkarte()
         case "/api/audit": return protokoll()
+        case "/api/host": return serverHelfer()
         case "/api/seerr/accounts":
             return ["accounts": [["id": 1, "name": "Alex"], ["id": 2, "name": "Sam"], ["id": 3, "name": "Besuch"]]]
         default: break
@@ -258,6 +259,10 @@ struct DemoTransport: HubTransport {
             "request_id": id, "arr_id": id * 3, "tmdb_id": 9_000 + id, "title": titel, "year": jahr, "media_type": typ,
             "source": typ == "tv" ? "sonarr" : "radarr", "requested_by": id % 2 == 0 ? "Alex" : "Sam", "requested_at": jetzt - id * 40_000,
             "can_retry": retry, "can_search": stufe.3 < 5,
+            "fix": stufe.0 == "failed"
+                ? (["operation": "replace", "label": "Anderen Release laden",
+                    "detail": "Der hängende Download fliegt raus, Radarr sucht Ersatz."] as [String: Any]) as Any
+                : NSNull() as Any,
             "stage": ["key": stufe.0, "label": stufe.1, "detail": stufe.2, "tone": stufe.0 == "available" ? "success" : stufe.0 == "missing" ? "warning" : stufe.0 == "failed" ? "danger" : "active", "step": stufe.3],
             "targets": typ == "tv" ? [["id": "season:3", "label": "Staffel 3"], ["id": "series", "label": "Ganze Serie"]] : [["id": "movie", "label": "Film"]],
         ]
@@ -343,6 +348,26 @@ struct DemoTransport: HubTransport {
                 ["key": "verified", "ok": true, "label": "Integrität in den letzten 30 Tagen geprüft"],
             ]],
             "schedule": ["enabled": true, "interval_hours": 24, "retention": 7],
+        ]
+    }
+
+    private func serverHelfer() -> [String: Any] {
+        [
+            "ready": true,
+            "status": [
+                "ts": jetzt, "kernel": "6.8.0-51-generic", "uptime": 1_036_800, "reboot_required": false,
+                "updates": ["count": 7, "security": 2], "failed_units": [], "data_mounted": true,
+                "root_disk": ["total": Int64(240 * 1_073_741_824), "used": Int64(96 * 1_073_741_824), "free": Int64(144 * 1_073_741_824)],
+                "docker_space": ["types": ["Images": ["size": "18.4GB", "reclaimable": "6.2GB (33%)"]]],
+                "services": [["name": "docker", "state": "active"], ["name": "tailscaled", "state": "active"],
+                             ["name": "ssh", "state": "active"], ["name": "gallien-app-signal", "state": "active"]],
+            ],
+            "running": NSNull(),
+            "last": ["task": "docker-cleanup", "ok": true, "by": "Alex", "finished": jetzt - 7_200,
+                     "output": "Unbenutzte Images und Build-Reste entfernt.\nimage prune: Total reclaimed space: 4.1GB"],
+            "tasks": [["id": "reboot", "label": "Server neu starten"], ["id": "system-update", "label": "Systemupdates installieren"],
+                      ["id": "docker-cleanup", "label": "Docker aufräumen"], ["id": "journal-cleanup", "label": "Systemprotokolle kürzen"],
+                      ["id": "mount-data", "label": "Datenplatte einhängen"], ["id": "restart-unit", "label": "Systemdienst neu starten", "needs_arg": true]],
         ]
     }
 
