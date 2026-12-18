@@ -182,6 +182,8 @@ struct HauptAnsicht: View {
                 SuchAnsicht()
             }
         }
+        // iPad: Leiste oben, auf Wunsch als Seitenleiste. iPhone unverändert.
+        .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
         .alert("Server neu starten?", isPresented: $hub.neustartFragen) {
             Button("Neu starten", role: .destructive) {

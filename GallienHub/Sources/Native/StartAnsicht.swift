@@ -5,7 +5,13 @@ import UserNotifications
 struct StartAnsicht: View {
     @Environment(HubStore.self) private var hub
     @Environment(\.openURL) private var oeffnen
+    @Environment(\.horizontalSizeClass) private var breite
     @State private var profilOffen = false
+
+    /// iPhone zwei Kacheln je Reihe, iPad vier.
+    private var spalten: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: breite == .regular ? 4 : 2)
+    }
 
     private var begruessung: String {
         let stunde = Calendar.current.component(.hour, from: .now)
@@ -27,6 +33,9 @@ struct StartAnsicht: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
+                // Auf dem iPad lesbar breit statt über den ganzen Bildschirm.
+                .frame(maxWidth: 900)
+                .frame(maxWidth: .infinity)
             }
             .hubGrund()
             .navigationTitle(begruessung)
@@ -145,7 +154,7 @@ struct StartAnsicht: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("statuskarte")
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: spalten, spacing: 12) {
                 KennzahlKachel(titel: "Prozessor", wert: Format.prozent(werte?.cpuPercent),
                                unter: "Last \(werte?.load?.first.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "–")",
                                symbol: "cpu", anteil: (werte?.cpuPercent ?? 0) / 100) { hub.bereich = .server }
@@ -262,7 +271,7 @@ struct StartAnsicht: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: spalten, spacing: 12) {
                     ForEach(hub.favoritenListe) { dienst in
                         FavoritKachel(dienst: dienst)
                     }
