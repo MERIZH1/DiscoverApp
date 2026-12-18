@@ -21,23 +21,33 @@ struct StandQuelle: TimelineProvider {
             completion(placeholder(in: context))
             return
         }
-        Task { completion(await eintrag()) }
+        let fertig = Rueckruf(completion)
+        Task { fertig.aufrufen(await Self.eintrag()) }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<StandEintrag>) -> Void) {
+        let fertig = Rueckruf(completion)
         Task {
-            let eintrag = await eintrag()
-            completion(Timeline(entries: [eintrag], policy: .after(.now.addingTimeInterval(15 * 60))))
+            let eintrag = await Self.eintrag()
+            fertig.aufrufen(Timeline(entries: [eintrag], policy: .after(.now.addingTimeInterval(15 * 60))))
         }
     }
 
-    private func eintrag() async -> StandEintrag {
+    private static func eintrag() async -> StandEintrag {
         if let neu = await WidgetStand.holen() {
             neu.merken()
             return StandEintrag(date: .now, stand: neu, frisch: true)
         }
         return StandEintrag(date: .now, stand: WidgetStand.gemerkt(), frisch: false)
     }
+}
+
+/// WidgetKit reicht Rückrufe ohne Sendable-Kennzeichnung herein, erlaubt
+/// aber den Aufruf aus jedem Thread — das hier sagt es dem Compiler.
+private struct Rueckruf<Wert>: @unchecked Sendable {
+    private let funktion: (Wert) -> Void
+    init(_ funktion: @escaping (Wert) -> Void) { self.funktion = funktion }
+    func aufrufen(_ wert: Wert) { funktion(wert) }
 }
 
 private enum Farbe {
