@@ -68,7 +68,7 @@ struct SuchAnsicht: View {
                 if !wuensche.isEmpty {
                     Section("Deine Wünsche") {
                         ForEach(wuensche.prefix(6)) { wunsch in
-                            NavigationLink { WunschDetail(wunsch: wunsch) } label: { WunschZeile(wunsch: wunsch) }
+                            NavigationLink { WunschZiel(wunsch: wunsch) } label: { WunschZeile(wunsch: wunsch) }
                         }
                     }
                     .glasZeile()
@@ -77,7 +77,9 @@ struct SuchAnsicht: View {
                 if !funde.isEmpty {
                     Section("Neu anfragen") {
                         ForEach(funde.prefix(8)) { fund in
-                            if fund.istSerie {
+                            if fund.known == true {
+                                NavigationLink { TitelNachTmdb(fund: fund) } label: { FundZeile(fund: fund, angefragt: false) }
+                            } else if fund.istSerie {
                                 NavigationLink {
                                     StaffelAuswahl(fund: fund) { angefragt.insert(fund.id) }
                                 } label: {

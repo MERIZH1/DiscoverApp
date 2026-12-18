@@ -61,6 +61,8 @@ struct DemoTransport: HubTransport {
                                                                      "status": n <= 2 ? "available" : "missing"] }]
         }
         if weg.hasSuffix("/releases") { return releases() }
+        if weg == "/api/media/title/lookup" { return ["source": "sonarr", "arr_id": 7] }
+        if weg.hasPrefix("/api/media/title/") { return titel(weg.contains("radarr")) }
         if weg.hasSuffix("/stats") {
             return ["cpu_percent": 3.4, "memory_percent": 6.2, "memory_usage": 512 * 1_048_576, "memory_limit": 8_192 * 1_048_576]
         }
@@ -350,6 +352,38 @@ struct DemoTransport: HubTransport {
             ]],
             "schedule": ["enabled": true, "interval_hours": 24, "retention": 7],
         ]
+    }
+
+    private func titel(_ film: Bool) -> [String: Any] {
+        var daten: [String: Any] = [
+            "source": film ? "radarr" : "sonarr", "arr_id": 7, "media_type": film ? "movie" : "tv", "tmdb_id": 4242,
+            "title": film ? "Nordlicht" : "Leuchtfeuer", "year": 2024, "runtime": film ? 118 : 52,
+            "overview": "Eine Leuchtturmwärterin entdeckt, dass das Licht, das sie jede Nacht entzündet, mehr lenkt als nur Schiffe.",
+            "genres": ["Drama", "Mystery"], "network": "Demo TV", "status": "continuing", "monitored": true,
+            "quality_profile_id": 4, "quality_profiles": [["id": 4, "name": "HD-1080p"], ["id": 6, "name": "Ultra-HD"]],
+            "size_bytes": 48_000_000_000, "next_airing": "2027-03-02T20:15:00Z",
+            "jellyfin": ["id": "0123456789abcdef0123456789abcdef", "played": false, "started": true, "percent": 35.0],
+        ]
+        if film {
+            daten["has_file"] = true
+            daten["file"] = ["id": 1, "quality": "WEBDL-1080p", "resolution": 1080, "size": 6_400_000_000, "languages": ["Deutsch", "Englisch"]]
+            return daten
+        }
+        daten["seasons"] = (1...3).map { n -> [String: Any] in
+            let folgen = (1...8).map { e -> [String: Any] in
+                let gesendet = n < 3
+                let da = gesendet && !(n == 2 && e > 6)
+                return ["id": n * 100 + e, "season": n, "episode": e, "title": "Kapitel \(e)",
+                        "air_date": gesendet ? "202\(3 + n)-0\(min(e, 9))-1\(e % 9)T20:15:00Z" : "2027-03-0\(min(e, 9))T20:15:00Z",
+                        "aired": gesendet, "has_file": da, "monitored": true,
+                        "file": da ? ["quality": "WEBDL-1080p", "size": 2_100_000_000] as [String: Any] : NSNull()]
+            }
+            return ["season": n, "label": "Staffel \(n)", "monitored": true, "aired": n < 3 ? 8 : 0, "total": 8,
+                    "present": n == 1 ? 8 : n == 2 ? 6 : 0, "missing": n == 2 ? 2 : 0, "upcoming": n == 3 ? 8 : 0,
+                    "next_air_date": n == 3 ? "2027-03-02T20:15:00Z" as Any : NSNull(), "size_bytes": n == 3 ? 0 : 16_000_000_000,
+                    "episodes": folgen]
+        }
+        return daten
     }
 
     private func liveLeistung() -> [String: Any] {

@@ -403,6 +403,8 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
     let stage: MedienStufe?
     let targets: [Suchziel]?
     let poster: String?
+    /// Gesehen-Stand der angemeldeten Person in Jellyfin.
+    let jellyfin: JellyfinStand?
 
     var id: String { "\(source ?? "-")-\(arrId ?? 0)-\(requestId ?? 0)-\(title ?? "")" }
     var titel: String { title ?? "Unbekannt" }
@@ -413,6 +415,12 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
     var problem: Bool { ton == "danger" }
     var inArbeit: Bool { ton == "active" || ton == "info" }
     var fertig: Bool { ton == "success" }
+    /// Da, aber noch nicht angefangen — und nicht uralt.
+    var neu: Bool {
+        guard fertig, jellyfin?.started != true else { return false }
+        guard let angefragt = requestedAt else { return true }
+        return Date(timeIntervalSince1970: TimeInterval(angefragt)) > .now.addingTimeInterval(-45 * 24 * 3600)
+    }
 }
 
 /// ntfy-Kanal des Servers, damit das Handy ihn abonnieren kann.
@@ -674,6 +682,8 @@ struct Releases: Decodable {
         let allowedOnly: Bool?
     }
     let results: [Release]
+    /// Treffer anderer Serien/Filme, die der Hub weggelassen hat.
+    let hiddenForeign: Int?
     let settings: Filter?
     /// Staffeln, die schon aus Einzelfolgen zusammengestellt werden („serie:staffel“).
     let assembled: [String]?

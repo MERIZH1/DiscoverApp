@@ -65,7 +65,8 @@ struct StartAnsicht: View {
                 }
             }
             .navigationDestination(for: StartZiel.self) { _ in ZentraleAnsicht() }
-            .navigationDestination(for: MedienWunsch.self) { WunschDetail(wunsch: $0) }
+            .navigationDestination(for: MedienWunsch.self) { WunschZiel(wunsch: $0) }
+            .navigationDestination(for: TitelZiel.self) { TitelDetail(ziel: $0) }
             .sheet(isPresented: $profilOffen) { ProfilAnsicht() }
             .task {
                 while !Task.isCancelled {
@@ -194,7 +195,8 @@ struct StartAnsicht: View {
     /// Was gerade lädt und was neu in Jellyfin ist — mit Plakaten.
     private var regalEintraege: [MedienWunsch] {
         let laufend = hub.wuensche.filter(\.inArbeit)
-        let neu = hub.wuensche.filter(\.fertig)
+        // Was schon angeschaut wird, ist nicht mehr neu und fällt raus.
+        let neu = hub.wuensche.filter(\.neu)
         return Array((laufend + neu).prefix(12))
     }
 
@@ -215,7 +217,7 @@ struct StartAnsicht: View {
                                 Text(wunsch.titel)
                                     .font(.footnote.weight(.semibold))
                                     .lineLimit(1)
-                                Text(wunsch.fertig ? "Neu" : (wunsch.stage?.label ?? ""))
+                                Text(wunsch.neu ? "Neu" : (wunsch.stage?.label ?? ""))
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(HubFarbe.ton(wunsch.ton))
                                     .lineLimit(1)

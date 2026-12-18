@@ -608,6 +608,26 @@ final class HubStore {
 
     // MARK: - Dienste öffnen
 
+    /// Öffnet einen Titel direkt auf seiner Jellyfin-Seite, angemeldet.
+    /// Die Jellyfin-Apps fürs iPhone bieten keinen Link auf einen einzelnen
+    /// Titel — deshalb im Browser der App, wo „Abspielen“ sofort geht.
+    func oeffneInJellyfin(_ stand: JellyfinStand, titel: String) async {
+        guard let item = stand.id else { return }
+        if container.isEmpty { await ladeContainer() }
+        let kandidaten = container.filter { ($0.name ?? "").lowercased().contains("jellyfin") }
+        guard let dienst = kandidaten.first(where: { $0.name?.lowercased() == "jellyfin" }) ?? kandidaten.first else {
+            zeige("Jellyfin wurde unter den Diensten nicht gefunden.", fehler: true)
+            return
+        }
+        do {
+            let zugang: DienstZugang = try await senden("/api/open/\(HubAdresse.pfad(dienst.id))/session", body: ["item": item])
+            guard let ziel = zugang.ziel(basis: NetzTransport.aktuelleBasis) else { return }
+            offenerDienst = OffenerDienst(titel: titel, url: ziel, zugang: zugang)
+        } catch {
+            zeige(error.localizedDescription, fehler: true)
+        }
+    }
+
     private struct OeffnenTicket: Decodable { let path: String? }
 
     /// Der Dienst, der gerade im Browser der App offen ist.

@@ -34,7 +34,8 @@ struct MedienAnsicht: View {
                 }
             }
             .sheet(isPresented: $anfrageOffen) { AnfrageAnsicht() }
-            .navigationDestination(for: MedienWunsch.self) { WunschDetail(wunsch: $0) }
+            .navigationDestination(for: MedienWunsch.self) { WunschZiel(wunsch: $0) }
+            .navigationDestination(for: TitelZiel.self) { TitelDetail(ziel: $0) }
         }
     }
 }
@@ -293,6 +294,7 @@ struct ReleaseAuswahl: View {
     @State private var zusammengestellt: Set<String> = []
     @State private var zusammenstellenFragen = false
     @State private var auswahl: Release?
+    @State private var fremd = 0
 
     private var sichtbar: [Release] {
         (treffer ?? []).filter { release in
@@ -392,8 +394,13 @@ struct ReleaseAuswahl: View {
                             Text("Indexer werden durchsucht …").foregroundStyle(.secondary)
                         }
                     } else if sichtbar.isEmpty {
-                        Text(treffer?.isEmpty == true ? "Keine Treffer bei den Indexern." : "Alle Treffer sind ausgeblendet.")
+                        Text(treffer?.isEmpty == true ? "Keine passenden Treffer bei den Indexern." : "Alle Treffer sind ausgeblendet.")
                             .foregroundStyle(.secondary)
+                    }
+                    if fremd > 0 {
+                        Text(fremd == 1 ? "1 Treffer einer anderen Serie ausgeblendet." : "\(fremd) Treffer anderer Serien oder Filme ausgeblendet.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
                     }
                     ForEach(sichtbar) { release in
                         Button { auswahl = release } label: { ReleaseZeile(release: release) }
@@ -457,6 +464,7 @@ struct ReleaseAuswahl: View {
             }
             filterGeladen = true
             zusammengestellt = Set(antwort.assembled ?? [])
+            fremd = antwort.hiddenForeign ?? 0
             treffer = antwort.results
         } catch {
             treffer = []
@@ -550,7 +558,9 @@ struct AnfrageAnsicht: View {
         NavigationStack {
             List {
                 ForEach(treffer) { fund in
-                    if fund.istSerie {
+                    if fund.known == true {
+                        NavigationLink { TitelNachTmdb(fund: fund) } label: { FundZeile(fund: fund, angefragt: false) }
+                    } else if fund.istSerie {
                         NavigationLink {
                             StaffelAuswahl(fund: fund) { angefragt.insert(fund.id) }
                         } label: {
@@ -880,7 +890,6 @@ struct QualitaetsListe: View {
     @State private var mindestens = 1080
     @State private var deutsch = true
     @State private var bereit = false
-    @State private var auswahl: QualitaetsUebersicht.Fund?
 
     var body: some View {
         List {
@@ -900,7 +909,7 @@ struct QualitaetsListe: View {
 
             Section {
                 ForEach(hub.qualitaet?.items ?? []) { fund in
-                    Button { if !(fund.targets ?? []).isEmpty { auswahl = fund } } label: {
+                    NavigationLink(value: TitelZiel(quelle: fund.source ?? "radarr", arrId: fund.arrId ?? 0, titel: fund.title ?? "Titel")) {
                         HStack(spacing: 12) {
                             Image(systemName: fund.missing == true ? "questionmark.folder.fill" : fund.partial == true ? "circle.lefthalf.filled" : "arrow.up.circle.fill")
                                 .font(.title3)
@@ -912,14 +921,9 @@ struct QualitaetsListe: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
                             }
-                            Spacer()
-                            if !(fund.targets ?? []).isEmpty {
-                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                            }
                         }
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
                 }
                 if let qualitaet = hub.qualitaet, qualitaet.items.isEmpty {
                     Label("Alles erfüllt deine Vorgaben.", systemImage: "checkmark.seal.fill").foregroundStyle(HubFarbe.gruen)
@@ -939,9 +943,6 @@ struct QualitaetsListe: View {
         }
         .onChange(of: mindestens) { _, _ in speichern() }
         .onChange(of: deutsch) { _, _ in speichern() }
-        .sheet(item: $auswahl) { fund in
-            ReleaseAuswahl(titel: fund.title ?? "Release", quelle: fund.source ?? "radarr", arrId: fund.arrId ?? 0, ziele: fund.targets ?? [])
-        }
     }
 
     private func speichern() {
