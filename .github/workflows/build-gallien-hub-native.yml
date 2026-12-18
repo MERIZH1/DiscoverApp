@@ -97,6 +97,9 @@ jobs:
             xcrun simctl bootstatus "$IPAD" -b
             xcrun simctl ui "$IPAD" appearance dark
             xcrun simctl install "$IPAD" build/Build/Products/Debug-iphonesimulator/GallienHub.app
+            # Erster Start nach frischem Hochfahren dauert länger — einmal vorwärmen.
+            xcrun simctl launch "$IPAD" com.gallien.hub -demo YES >/dev/null
+            sleep 12
             for ansicht in start dienste server; do
               xcrun simctl terminate "$IPAD" com.gallien.hub >/dev/null 2>&1 || true
               xcrun simctl launch "$IPAD" com.gallien.hub -screen "$ansicht" -AppleLanguages "(de)" -AppleLocale de_DE -demo YES
