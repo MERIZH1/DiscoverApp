@@ -6,6 +6,7 @@ final class GallienHubUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
     private func starte(_ bildschirm: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "YES", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
