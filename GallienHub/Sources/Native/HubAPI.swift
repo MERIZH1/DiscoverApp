@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Fehler, die die Oberfläche in Klartext zeigen kann.
 enum HubFehler: LocalizedError, Equatable {
@@ -38,12 +39,18 @@ protocol HubTransport: Sendable {
 /// Heimnetz. Der zuletzt erfolgreiche Weg wird zuerst versucht.
 struct NetzTransport: HubTransport {
     static let wege: [URL] = [HubAdresse.basis, HubAdresse.lanBasis]
-    static var bevorzugt = 0
+    /// Zuletzt erfolgreicher Weg — von mehreren Anfragen gleichzeitig gelesen.
+    private static let bevorzugterWeg = Mutex(0)
+    static var bevorzugt: Int {
+        get { bevorzugterWeg.withLock { $0 } }
+        set { bevorzugterWeg.withLock { $0 = newValue } }
+    }
     static var aktuelleBasis: URL { wege[bevorzugt] }
 
     /// Cookies nur im Arbeitsspeicher. Dauerhaft liegt die Anmeldung im
     /// Schlüsselbund (`Sitzung`) — nicht als Cookie-Datei im App-Ordner.
-    static let konfiguration: URLSessionConfiguration = {
+    // Wird nur beim Anlegen verändert, danach nur gelesen.
+    nonisolated(unsafe) static let konfiguration: URLSessionConfiguration = {
         let konfiguration = URLSessionConfiguration.ephemeral
         konfiguration.httpCookieAcceptPolicy = .always
         konfiguration.httpShouldSetCookies = true
@@ -57,8 +64,9 @@ struct NetzTransport: HubTransport {
     static let sitzung = URLSession(configuration: konfiguration)
 
     private static let sperre = NSLock()
-    private static var zuletztGemerkt: String?
-    private static var zuletztMerkzeit: Date?
+    // Beide nur unter `sperre` gelesen und geschrieben.
+    nonisolated(unsafe) private static var zuletztGemerkt: String?
+    nonisolated(unsafe) private static var zuletztMerkzeit: Date?
     private static let einmalHergestellt: Void = stelleSitzungHer()
 
     /// Holt die Anmeldung aus dem Schlüsselbund in den Cookie-Speicher —

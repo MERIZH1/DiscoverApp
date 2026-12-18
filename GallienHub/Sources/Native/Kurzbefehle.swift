@@ -22,8 +22,8 @@ enum HubDirekt {
 }
 
 struct DienstEintrag: AppEntity {
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Dienst"
-    static var defaultQuery = DienstAbfrage()
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Dienst"
+    static let defaultQuery = DienstAbfrage()
 
     let id: String
     let name: String
@@ -50,8 +50,8 @@ struct DienstAbfrage: EntityQuery {
 }
 
 struct ServerStatusAbfragen: AppIntent {
-    static var title: LocalizedStringResource = "Serverstatus"
-    static var description = IntentDescription("Sagt, wie es dem Gallienserver gerade geht.")
+    static let title: LocalizedStringResource = "Serverstatus"
+    static let description = IntentDescription("Sagt, wie es dem Gallienserver gerade geht.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
         let stand: WidgetStand = try await HubDirekt.laden("/api/mobile/widget")
@@ -61,8 +61,8 @@ struct ServerStatusAbfragen: AppIntent {
 }
 
 struct DienstNeuStarten: AppIntent {
-    static var title: LocalizedStringResource = "Dienst neu starten"
-    static var description = IntentDescription("Startet einen Dienst auf dem Gallienserver sicher neu.")
+    static let title: LocalizedStringResource = "Dienst neu starten"
+    static let description = IntentDescription("Startet einen Dienst auf dem Gallienserver sicher neu.")
 
     @Parameter(title: "Dienst")
     var dienst: DienstEintrag
@@ -78,8 +78,8 @@ struct DienstNeuStarten: AppIntent {
 }
 
 struct DownloadsPausieren: AppIntent {
-    static var title: LocalizedStringResource = "Downloads pausieren"
-    static var description = IntentDescription("Hält alle Downloads in SABnzbd an.")
+    static let title: LocalizedStringResource = "Downloads pausieren"
+    static let description = IntentDescription("Hält alle Downloads in SABnzbd an.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let text = try await HubDirekt.ausfuehren("/api/integrations/sabnzbd/pause")
@@ -88,8 +88,8 @@ struct DownloadsPausieren: AppIntent {
 }
 
 struct DownloadsFortsetzen: AppIntent {
-    static var title: LocalizedStringResource = "Downloads fortsetzen"
-    static var description = IntentDescription("Setzt die Downloads in SABnzbd fort.")
+    static let title: LocalizedStringResource = "Downloads fortsetzen"
+    static let description = IntentDescription("Setzt die Downloads in SABnzbd fort.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let text = try await HubDirekt.ausfuehren("/api/integrations/sabnzbd/resume")
@@ -98,8 +98,8 @@ struct DownloadsFortsetzen: AppIntent {
 }
 
 struct ZentraleOeffnen: AppIntent {
-    static var title: LocalizedStringResource = "Zentrale öffnen"
-    static var description = IntentDescription("Öffnet die offenen Hinweise in Gallien Hub.")
+    static let title: LocalizedStringResource = "Zentrale öffnen"
+    static let description = IntentDescription("Öffnet die offenen Hinweise in Gallien Hub.")
 
     func perform() async throws -> some IntentResult & OpensIntent {
         .result(opensIntent: OpenURLIntent(URL(string: "gallienhub://zentrale")!))

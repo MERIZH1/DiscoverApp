@@ -54,6 +54,49 @@
 	<array>
 		<string>fetch</string>
 	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>gallienhub://zentrale</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Zentrale</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Was braucht Aufmerksamkeit?</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>bell.badge</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>gallienhub://downloads</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Downloads</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Was gerade lädt</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.down.circle</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>gallienhub://dienste</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Dienste</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Alle Dienste im Blick</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>square.grid.2x2</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>gallienhub://suche</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Suchen</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Filme, Serien, Dienste</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>magnifyingglass</string>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

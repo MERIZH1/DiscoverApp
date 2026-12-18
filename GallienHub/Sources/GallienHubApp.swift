@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct GallienHubApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var hub: HubStore
     @State private var updater = HubAppUpdater()
     @Environment(\.scenePhase) private var phase
@@ -24,6 +25,7 @@ struct GallienHubApp: App {
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .task { await hub.starte() }
                 .onOpenURL { hub.oeffne(link: $0) }
+                .onAppear { Schnellaktion.verbinden { hub.oeffne(link: $0) } }
                 .onChange(of: phase) { _, neu in
                     guard !hub.demo else { return }
                     if neu == .background {
