@@ -1,4 +1,5 @@
 import AuthenticationServices
+import CoreSpotlight
 import SwiftUI
 
 @main
@@ -25,6 +26,9 @@ struct GallienHubApp: App {
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .task { await hub.starte() }
                 .onOpenURL { hub.oeffne(link: $0) }
+                .onContinueUserActivity(CSSearchableItemActionType) { aktivitaet in
+                    if let link = Spotlight.link(fuer: aktivitaet) { hub.oeffne(link: link) }
+                }
                 .onAppear { Schnellaktion.verbinden { hub.oeffne(link: $0) } }
                 .onChange(of: phase) { _, neu in
                     guard !hub.demo else { return }

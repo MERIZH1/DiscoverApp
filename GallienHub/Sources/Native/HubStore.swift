@@ -279,7 +279,7 @@ final class HubStore {
             _ = try? await anfrage("POST", "/auth/logout")
             NetzTransport.vergiss()
             Zwischenspeicher.leeren()
-            await DienstEintrag.vergessen()
+            await Spotlight.vergessen()
             WidgetCenter.shared.reloadAllTimelines()
         }
         bootstrap = nil
@@ -378,6 +378,9 @@ final class HubStore {
             let kennung = link.pathComponents.dropFirst().first ?? ""
             if let dienst = container.first(where: { $0.id == kennung || $0.name == kennung }) {
                 dienstePfad = NavigationPath([dienst])
+            } else {
+                // Kaltstart aus Spotlight: Liste ist noch nicht da.
+                wartenderDienst = kennung
             }
         } else {
             zentraleOffen = false
@@ -387,14 +390,20 @@ final class HubStore {
     }
 
     @ObservationIgnored private var spotlightAktuell = false
+    @ObservationIgnored private var wartenderDienst: String?
 
     func ladeContainer() async {
         if let liste: ContainerListe = await still({ try await laden("/api/containers") }) {
             container = liste.containers
+            if let kennung = wartenderDienst,
+               let dienst = liste.containers.first(where: { $0.id == kennung || $0.name == kennung }) {
+                wartenderDienst = nil
+                dienstePfad = NavigationPath([dienst])
+            }
             if !demo, !spotlightAktuell {
                 spotlightAktuell = true
                 let dienste = liste.containers
-                Task { await DienstEintrag.indizieren(dienste) }
+                Task { await Spotlight.indizieren(dienste) }
             }
         }
     }

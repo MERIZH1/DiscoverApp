@@ -1,6 +1,7 @@
 import AppIntents
 import CoreSpotlight
 import Foundation
+import UniformTypeIdentifiers
 
 /// Kurzbefehle, Siri und Spotlight. Laufen ohne die Oberfläche: Sie fragen
 /// den Hub direkt, mit der Anmeldung aus dem Schlüsselbund.
@@ -32,19 +33,60 @@ struct DienstEintrag: AppEntity {
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 }
 
-/// In Spotlight auffindbar: „Jellyfin“ suchen, Treffer antippen, Dienst offen.
-extension DienstEintrag: IndexedEntity {
+extension DienstEintrag {
     init(_ dienst: Container) {
         self.init(id: dienst.id, name: dienst.titel)
     }
+}
+
+/// Spotlight: „Jellyfin“ suchen, Treffer antippen, Dienstseite offen.
+/// Klassische Einträge mit eigenem Titel und Text — die erscheinen
+/// zuverlässig, auch bei selbst signierten Apps.
+enum Spotlight {
+    static let bereich = "com.gallien.hub.dienste"
+
+    struct Eintrag: Sendable {
+        let id: String
+        let titel: String
+        let text: String
+        let stichworte: [String]
+
+        init(_ dienst: Container) {
+            id = dienst.id
+            titel = dienst.titel
+            text = dienst.description ?? "Dienst auf dem Gallienserver"
+            stichworte = [dienst.name, dienst.titel, dienst.category, "Gallien", "Dienst"].compactMap { $0 }
+        }
+    }
 
     static func indizieren(_ dienste: [Container]) async {
-        let eintraege = dienste.filter { !$0.abgeschaltet }.map(DienstEintrag.init)
-        try? await CSSearchableIndex.default().indexAppEntities(eintraege)
+        let eintraege = dienste.filter { !$0.abgeschaltet && $0.internal != true }.map(Eintrag.init)
+        await schreiben(eintraege)
+    }
+
+    private static func schreiben(_ eintraege: [Eintrag]) async {
+        let objekte = eintraege.map { eintrag in
+            let werte = CSSearchableItemAttributeSet(contentType: .content)
+            werte.title = eintrag.titel
+            werte.displayName = eintrag.titel
+            werte.contentDescription = eintrag.text
+            werte.keywords = eintrag.stichworte
+            return CSSearchableItem(uniqueIdentifier: eintrag.id, domainIdentifier: bereich, attributeSet: werte)
+        }
+        let index = CSSearchableIndex.default()
+        try? await index.deleteSearchableItems(withDomainIdentifiers: [bereich])
+        try? await index.indexSearchableItems(objekte)
     }
 
     static func vergessen() async {
         try? await CSSearchableIndex.default().deleteAllSearchableItems()
+    }
+
+    /// Link für einen angetippten Spotlight-Treffer.
+    static func link(fuer aktivitaet: NSUserActivity) -> URL? {
+        guard let id = aktivitaet.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+              let teil = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        return URL(string: "gallienhub://dienst/\(teil)")
     }
 }
 
