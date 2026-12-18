@@ -223,6 +223,8 @@ struct Messwerte: Decodable {
     }
     let ts: Int?
     let cpuPercent: Double?
+    /// CPU-Paketleistung in Watt (RAPL).
+    let powerWatts: Double?
     let load: [Double]?
     let memory: Speicher?
     let disks: Platten?
@@ -303,6 +305,7 @@ struct Ereignis: Decodable, Identifiable, Hashable {
     let source: String?
     let state: String?
     let firstSeen: Int?
+    let openedAt: Int?
     let lastSeen: Int?
     let occurrences: Int?
     let action: Aktion?

@@ -103,21 +103,29 @@ struct StandAnsicht: View {
         }
     }
 
-    private func kopf(_ stand: WidgetStand) -> some View {
+    private func kopf(_ stand: WidgetStand, mitLeistung: Bool) -> some View {
         HStack(alignment: .top) {
             Image(systemName: Farbe.symbol(stand.lage))
                 .font(.title3)
                 .foregroundStyle(Farbe.lage(stand.lage))
             Spacer()
-            Text(eintrag.frisch ? stand.zeit.formatted(date: .omitted, time: .shortened) : "Stand " + stand.zeit.formatted(date: .omitted, time: .shortened))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(eintrag.frisch ? stand.zeit.formatted(date: .omitted, time: .shortened) : "Stand " + stand.zeit.formatted(date: .omitted, time: .shortened))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                if mitLeistung, let watt = stand.power {
+                    Label(WidgetStand.watt(watt), systemImage: "bolt.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Farbe.bernstein)
+                }
+            }
         }
     }
 
-    private func klein(_ stand: WidgetStand) -> some View {
+    private func klein(_ stand: WidgetStand, mitLeistung: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            kopf(stand)
+            kopf(stand, mitLeistung: mitLeistung)
             Spacer(minLength: 0)
             Text(stand.titel)
                 .font(.headline)
@@ -137,11 +145,16 @@ struct StandAnsicht: View {
 
     private func mittel(_ stand: WidgetStand) -> some View {
         HStack(spacing: 16) {
-            klein(stand)
-            VStack(alignment: .leading, spacing: 10) {
+            klein(stand, mitLeistung: false)
+            VStack(alignment: .leading, spacing: 6) {
                 wert("Prozessor", stand.cpu, symbol: "cpu")
                 wert("Speicher", stand.memory, symbol: "memorychip")
                 wert("Platte", stand.disk, symbol: "internaldrive")
+                zeile("Leistung", stand.power.map(WidgetStand.watt), symbol: "bolt.fill", farbe: Farbe.bernstein)
+                if let grad = stand.temperature {
+                    zeile("Temperatur", "\(Int(grad.rounded())) °C", symbol: "thermometer.medium",
+                          farbe: grad >= 80 ? Farbe.rot : grad >= 70 ? Farbe.bernstein : .white)
+                }
                 if stand.downloads.count > 0, let anteil = stand.downloads.progress {
                     ProgressView(value: min(max(anteil / 100, 0), 1))
                         .tint(Farbe.akzent)
@@ -167,6 +180,21 @@ struct StandAnsicht: View {
         }
     }
 
+    private func zeile(_ titel: String, _ text: String?, symbol: String, farbe: Color) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+            Text(titel)
+                .font(.caption)
+            Spacer(minLength: 4)
+            Text(text ?? "–")
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(farbe)
+        }
+    }
+
     private func schmal(_ stand: WidgetStand) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(stand.titel, systemImage: Farbe.symbol(stand.lage))
@@ -174,8 +202,13 @@ struct StandAnsicht: View {
                 .widgetAccentable()
             Text(stand.diensteText)
                 .font(.caption)
-            Text(stand.downloadText)
-                .font(.caption)
+            if let watt = stand.power {
+                Text("\(stand.downloadText) · \(WidgetStand.watt(watt))")
+                    .font(.caption)
+            } else {
+                Text(stand.downloadText)
+                    .font(.caption)
+            }
         }
     }
 
@@ -196,7 +229,7 @@ struct ServerStatusWidget: Widget {
             StandAnsicht(eintrag: eintrag)
         }
         .configurationDisplayName("Serverstatus")
-        .description("Ob alles läuft, Auslastung und Downloads.")
+        .description("Ob alles läuft, Auslastung, Stromverbrauch und Downloads.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }

@@ -159,7 +159,7 @@ struct DemoTransport: HubTransport {
         let t = Date().timeIntervalSince1970
         let cpu = 14 + 6 * sin(t / 9)
         return [
-            "ts": jetzt, "cpu_percent": cpu, "load": [0.82, 0.74, 0.69],
+            "ts": jetzt, "cpu_percent": cpu, "power_watts": 6.4 + 2 * sin(t / 7), "load": [0.82, 0.74, 0.69],
             "memory": ["percent": 41.6, "used": Int64(13.3 * 1_073_741_824), "total": Int64(32 * 1_073_741_824), "available": Int64(18.7 * 1_073_741_824)],
             "disks": [
                 "items": [

@@ -167,7 +167,7 @@ struct HauptAnsicht: View {
             Tab("Start", systemImage: "house.fill", value: Bereich.start) {
                 StartAnsicht()
             }
-            .badge(hub.warnungen.count)
+            .badge(hub.ungesehen.count)
 
             Tab("Medien", systemImage: "film.stack", value: Bereich.medien) {
                 MedienAnsicht()

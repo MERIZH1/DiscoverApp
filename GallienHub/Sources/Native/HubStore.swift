@@ -141,6 +141,20 @@ final class HubStore {
     var gestoerteDienste: [Container] { container.filter(\.gestoert) }
     /// Nur Warnungen und Kritisches — Infos zählen nicht als „braucht dich“.
     var warnungen: [Ereignis] { offeneEreignisse.filter { $0.severity != "info" } }
+
+    /// Bis zu welchem Öffnungszeitpunkt (Serveruhr) die Zentrale angesehen wurde.
+    /// Glocke und Start-Abzeichen leuchten nur für Neues danach.
+    var zentraleGesehenBis = UserDefaults.standard.integer(forKey: "gallienHub.zentraleGesehenBis")
+    var ungesehen: [Ereignis] {
+        warnungen.filter { ($0.openedAt ?? $0.firstSeen ?? 0) > zentraleGesehenBis }
+    }
+
+    func zentraleGesehen() {
+        let neuestes = warnungen.compactMap { $0.openedAt ?? $0.firstSeen }.max() ?? 0
+        guard neuestes > zentraleGesehenBis else { return }
+        zentraleGesehenBis = neuestes
+        UserDefaults.standard.set(neuestes, forKey: "gallienHub.zentraleGesehenBis")
+    }
     var wuensche: [MedienWunsch] { medien?.items ?? [] }
     var medienProbleme: Int { wuensche.filter(\.problem).count }
 

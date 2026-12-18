@@ -25,6 +25,9 @@ struct WidgetStand: Codable, Equatable {
     let cpu: Double?
     let memory: Double?
     let disk: Double?
+    /// CPU-Paketleistung in Watt (RAPL), wie im Taskleisten-Widget am PC.
+    let power: Double?
+    let temperature: Double?
     let downloads: Downloads
 
     var zeit: Date { Date(timeIntervalSince1970: TimeInterval(updatedAt)) }
@@ -52,6 +55,12 @@ struct WidgetStand: Codable, Equatable {
         services.running == services.active ? "Alle \(services.active) Dienste laufen" : "\(services.running) von \(services.active) laufen"
     }
 
+    /// „4,2 W“ unter 10 Watt, sonst ganze Watt.
+    static func watt(_ wert: Double) -> String {
+        let zahl = wert < 10 ? wert.formatted(.number.precision(.fractionLength(1))) : "\(Int(wert.rounded()))"
+        return "\(zahl) W"
+    }
+
     var downloadText: String {
         if downloads.count == 0 { return "Keine Downloads" }
         if downloads.paused { return "\(downloads.count) pausiert" }
@@ -64,6 +73,7 @@ struct WidgetStand: Codable, Equatable {
         teile.append(diensteText + ".")
         if let cpu { teile.append("Prozessor \(Int(cpu.rounded())) %.") }
         if let disk { teile.append("Platte \(Int(disk.rounded())) % belegt.") }
+        if let power { teile.append("Der Prozessor zieht \(Self.watt(power)).") }
         if downloads.count > 0 {
             teile.append(downloads.paused ? "Downloads pausiert." : "\(downloads.count) Download\(downloads.count == 1 ? "" : "s") mit \(downloads.speed)B/s.")
         }
@@ -116,7 +126,7 @@ struct WidgetStand: Codable, Equatable {
     static let beispiel = WidgetStand(
         updatedAt: Int(Date.now.timeIntervalSince1970),
         services: Dienste(running: 15, active: 15, disturbed: 0),
-        warnings: 0, topWarning: "", cpu: 12, memory: 42, disk: 71,
+        warnings: 0, topWarning: "", cpu: 12, memory: 42, disk: 71, power: 6.4, temperature: 47,
         downloads: Downloads(count: 2, paused: false, speed: "38.4 M", timeLeft: "0:04:12", current: "Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264", progress: 64)
     )
 }

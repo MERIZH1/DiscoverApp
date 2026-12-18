@@ -45,7 +45,7 @@ struct StartAnsicht: View {
                     Button {
                         hub.zentraleOffen = true
                     } label: {
-                        Image(systemName: hub.offeneEreignisse.isEmpty ? "bell" : "bell.badge")
+                        Image(systemName: hub.ungesehen.isEmpty ? "bell" : "bell.badge")
                             .symbolRenderingMode(.multicolor)
                     }
                     .accessibilityLabel("Zentrale")
@@ -574,6 +574,8 @@ struct ZentraleAnsicht: View {
         }
         .hubGrund()
         .navigationTitle("Zentrale")
+        .onAppear { hub.zentraleGesehen() }
+        .onChange(of: hub.warnungen.map(\.id)) { hub.zentraleGesehen() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ArbeitsKnopf(stil: .anstelle) {

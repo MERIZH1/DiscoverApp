@@ -25,6 +25,11 @@ struct ServerAnsicht: View {
                               wert: "\(Int(temperatur.rounded())) °C", unter: nil,
                               anteil: min(temperatur, 100), farbe: temperatur >= 80 ? HubFarbe.rot : temperatur >= 70 ? HubFarbe.bernstein : HubFarbe.tuerkis)
                     }
+                    if let watt = werte?.powerWatts {
+                        Zeile(symbol: "bolt.fill", titel: "Leistung",
+                              wert: WidgetStand.watt(watt), unter: "Prozessor, gemessen über RAPL",
+                              anteil: nil)
+                    }
                     Zeile(symbol: "arrow.up.arrow.down", titel: "Netzwerk",
                           wert: "↓ \(Format.rate(werte?.network?.rxRate))", unter: "↑ \(Format.rate(werte?.network?.txRate))", anteil: nil)
                 }
