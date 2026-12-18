@@ -1324,7 +1324,10 @@ final class PlayerController: ObservableObject {
     }
 
     private var lastAutoAdvance = Date.distantPast   // Doppel-Advance-Schutz (EOF + Stall-Fallback)
-    func next(auto: Bool = false) {
+    func next(auto: Bool = false, fehler: Bool = false) {
+        // Einfach hören: in den ersten 30 s weggedrückt → Rest gleich neu planen (18.12.2026, wie Web)
+        let fruehWeg: String? = (!auto && !fehler && laufSitzung != nil && laufModus == nil && !laufNeu
+                                 && currentTime < 30) ? current?.uri : nil
         flushPlayStats(completed: auto)   // auto = Song lief bis zum Ende
         if crossfading { completeCrossfade(); return }
         if auto {
@@ -1375,6 +1378,18 @@ final class PlayerController: ObservableObject {
         // 3) Normaler sequenzieller Advance
         index += 1
         loadCurrent(autoplay: true)
+        if let u = fruehWeg, !u.isEmpty { laufSprung(u) }
+    }
+    /// Server plant den Rest ohne den weggedrückten Song neu; nach 2 Sprüngen in Folge raus aus dieser Ecke.
+    private func laufSprung(_ uri: String) {
+        guard let s = laufSitzung else { return }
+        let gen = autoplayGen
+        Task {
+            let r = await api.lauf("next", ["sitzung": s, "ersetzen": true, "uebersprungen": uri,
+                                            "aktuell": current?.uri ?? ""], modus: laufModus)
+            guard gen == autoplayGen, let a = r.antwort, a.ok, !(a.tracks ?? []).isEmpty else { return }
+            laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: true)
+        }
     }
     func prev() {
         flushPlayStats(completed: false)
@@ -1702,7 +1717,7 @@ final class PlayerController: ObservableObject {
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard let self, self.wantPlay, !self.isRadio,
                   self.index == failedIdx, !self.isPlaying, !self.loading else { return }
-            self.next()
+            self.next(fehler: true)
         }
     }
 

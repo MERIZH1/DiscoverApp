@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.56 — Einfach hören reagiert schneller
+- Drückst du bei „Einfach hören“ einen Song in den ersten 30 Sekunden weg, wird der Rest sofort neu geplant. Nach zwei weggedrückten Songs in Folge geht es in eine ganz andere Richtung.
+
 ## v1.1.55 — House & Dance, Weiterhören
 - Neue Karte „House & Dance“ auf der Startseite: neue Songs aus der House- und Dance-Ecke, ab und zu ein bekannter dazwischen.
 - „Einfach hören“, „Nur Neues“ und „House & Dance“ machen nach einer Unterbrechung beim selben Song weiter. Hast du länger als 5 Minuten etwas anderes gehört, beginnt der Song von vorn; war er fast zu Ende, kommt gleich der nächste.
