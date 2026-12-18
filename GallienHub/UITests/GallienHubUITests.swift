@@ -17,10 +17,12 @@ final class GallienHubUITests: XCTestCase {
     @MainActor
     func testNeustartKnopfFragtNach() {
         let app = starte("server")
+        XCTAssertTrue(app.navigationBars["Server"].waitForExistence(timeout: 15), "Server-Seite fehlt")
+        // Der Knopf liegt ganz unten; Listen bauen Zeilen erst beim Scrollen.
         let knopf = app.buttons["neustart"]
-        XCTAssertTrue(knopf.waitForExistence(timeout: 15), "Neustart-Knopf fehlt")
         var versuche = 0
-        while !knopf.isHittable, versuche < 8 { app.swipeUp(); versuche += 1 }
+        while !(knopf.exists && knopf.isHittable), versuche < 12 { app.swipeUp(); versuche += 1 }
+        XCTAssertTrue(knopf.exists, "Neustart-Knopf fehlt")
         knopf.tap()
         let frage = app.alerts["Server neu starten?"]
         XCTAssertTrue(frage.waitForExistence(timeout: 5), "Rückfrage erscheint nicht")
