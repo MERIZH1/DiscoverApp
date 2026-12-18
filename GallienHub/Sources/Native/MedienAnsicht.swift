@@ -90,6 +90,14 @@ struct WunschListe: View {
                         WunschZeile(wunsch: wunsch)
                     }
                     .swipeActions {
+                        if wunsch.canImport == true, let quelle = wunsch.source, let arr = wunsch.arrId {
+                            Button {
+                                Task {
+                                    if await hub.aktion("/api/media/\(quelle)/\(arr)/import") { await hub.ladeMedien(neu: true) }
+                                }
+                            } label: { Label("Importieren", systemImage: "square.and.arrow.down") }
+                            .tint(HubFarbe.gruen)
+                        }
                         if wunsch.canRetry == true, let id = wunsch.requestId {
                             Button {
                                 Task {
@@ -221,6 +229,11 @@ struct WunschDetail: View {
             .glasZeile()
 
             Section("Aktionen") {
+                if wunsch.canImport == true, let quelle = wunsch.source, let arr = wunsch.arrId {
+                    ArbeitsKnopf {
+                        if await hub.aktion("/api/media/\(quelle)/\(arr)/import") { await hub.ladeMedien(neu: true) }
+                    } label: { Label("Jetzt importieren", systemImage: "square.and.arrow.down") }
+                }
                 if wunsch.canSearch == true, !(wunsch.targets ?? []).isEmpty {
                     Button { releasesOffen = true } label: { Label("Release selbst auswählen", systemImage: "list.bullet.rectangle") }
                 }
@@ -229,7 +242,7 @@ struct WunschDetail: View {
                         if await hub.aktion("/api/media/requests/\(id)/retry") { await hub.ladeMedien(neu: true) }
                     } label: { Label("Erneut an Radarr/Sonarr senden", systemImage: "arrow.clockwise") }
                 }
-                if wunsch.canSearch != true && wunsch.canRetry != true {
+                if wunsch.canSearch != true && wunsch.canRetry != true && wunsch.canImport != true {
                     Text("Gerade ist nichts zu tun – der Wunsch läuft von selbst weiter.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -268,10 +281,47 @@ struct ReleaseAuswahl: View {
     @State private var ziel = ""
     @State private var treffer: [Release]?
     @State private var nurPassende = true
+    @State private var sprache = "all"
+    @State private var aufloesung = "all"
+    @State private var filterGeladen = false
+    @State private var zusammengestellt: Set<String> = []
+    @State private var zusammenstellenFragen = false
     @State private var auswahl: Release?
 
     private var sichtbar: [Release] {
-        (treffer ?? []).filter { !nurPassende || $0.allowed == true }
+        (treffer ?? []).filter { release in
+            (!nurPassende || release.allowed == true)
+                && (sprache == "all" || (release.languages ?? []).contains { $0.code == sprache })
+                && (aufloesung == "all" || release.quality?.resolution.map(String.init) == aufloesung)
+        }
+    }
+
+    struct Wahl: Hashable {
+        let wert: String
+        let label: String
+    }
+
+    /// Sprachen und Auflösungen, die in den Treffern wirklich vorkommen.
+    private var sprachen: [Wahl] {
+        var gesehen: [String: String] = [:]
+        for sprache in (treffer ?? []).flatMap({ $0.languages ?? [] }) {
+            if let code = sprache.code { gesehen[code] = sprache.label ?? code }
+        }
+        return gesehen.map { Wahl(wert: $0.key, label: $0.value) }.sorted { $0.label < $1.label }
+    }
+
+    private var aufloesungen: [Wahl] {
+        var gesehen: [Int: String] = [:]
+        for release in treffer ?? [] {
+            if let wert = release.quality?.resolution, wert > 0 { gesehen[wert] = release.quality?.resolutionLabel ?? "\(wert)p" }
+        }
+        return gesehen.sorted { $0.key > $1.key }.map { Wahl(wert: String($0.key), label: $0.value) }
+    }
+
+    /// Staffelnummer, wenn eine ganze Staffel einer Serie gesucht wird.
+    private var staffel: Int? {
+        guard quelle == "sonarr", ziel.hasPrefix("season:") else { return nil }
+        return Int(ziel.dropFirst("season:".count))
     }
 
     var body: some View {
@@ -287,8 +337,47 @@ struct ReleaseAuswahl: View {
                 }
                 Section {
                     Toggle("Nur Treffer, die zum Profil passen", isOn: $nurPassende).tint(HubFarbe.gruen)
+                    Picker("Sprache", selection: $sprache) {
+                        Text("Alle Sprachen").tag("all")
+                        ForEach(sprachen, id: \.wert) { Text($0.label).tag($0.wert) }
+                        if sprache != "all", !sprachen.contains(where: { $0.wert == sprache }) {
+                            Text(sprache.uppercased()).tag(sprache)
+                        }
+                    }
+                    Picker("Auflösung", selection: $aufloesung) {
+                        Text("Alle Auflösungen").tag("all")
+                        ForEach(aufloesungen, id: \.wert) { Text($0.label).tag($0.wert) }
+                        if aufloesung != "all", !aufloesungen.contains(where: { $0.wert == aufloesung }) {
+                            Text("\(aufloesung)p").tag(aufloesung)
+                        }
+                    }
+                } footer: {
+                    Text("Die Filter gelten auch beim nächsten Mal und im Web.")
                 }
                 .glasZeile()
+                .onChange(of: [nurPassende ? "1" : "0", sprache, aufloesung]) { speichereFilter() }
+
+                if let staffel {
+                    let marke = "\(arrId):\(staffel)"
+                    Section {
+                        Button { zusammenstellenFragen = true } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Staffel aus Einzelfolgen zusammenstellen").font(.body.weight(.medium))
+                                    Text(zusammengestellt.contains(marke)
+                                         ? "Bereits beauftragt — läuft im Hintergrund"
+                                         : "Wenn es kein Staffelpaket gibt: Sonarr sucht jede fehlende Folge einzeln.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: zusammengestellt.contains(marke) ? "checkmark.circle.fill" : "sparkles")
+                                    .foregroundStyle(zusammengestellt.contains(marke) ? HubFarbe.gruen : HubFarbe.akzent)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .glasZeile()
+                }
 
                 Section {
                     if treffer == nil {
@@ -316,6 +405,19 @@ struct ReleaseAuswahl: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Schließen") { schliessen() } }
             }
             .task(id: ziel) { await suchen() }
+            .confirmationDialog("Staffel \(staffel ?? 0) zusammenstellen?", isPresented: $zusammenstellenFragen, titleVisibility: .visible) {
+                Button("Zusammenstellen") {
+                    guard let staffel else { return }
+                    Task {
+                        if await hub.aktion("/api/media/sonarr/\(arrId)/season/\(staffel)/assemble") {
+                            zusammengestellt.insert("\(arrId):\(staffel)")
+                            await hub.ladeMedien(neu: true)
+                        }
+                    }
+                }
+            } message: {
+                Text("Sonarr sucht für jede fehlende Folge einzeln den besten Treffer. Das dauert einige Minuten und kann viele Downloads auf einmal auslösen.")
+            }
             .onAppear { if ziel.isEmpty { ziel = ziele.first?.id ?? "" } }
             .confirmationDialog(auswahl?.title ?? "Release wählen",
                                 isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
@@ -342,6 +444,13 @@ struct ReleaseAuswahl: View {
         let pfad = "/api/media/\(quelle)/\(arrId)/releases?target=\(ziel.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ziel)"
         do {
             let antwort: Releases = try await hub.laden(pfad)
+            if !filterGeladen, let filter = antwort.settings {
+                nurPassende = filter.allowedOnly ?? nurPassende
+                sprache = filter.language ?? "all"
+                aufloesung = filter.resolution ?? "all"
+            }
+            filterGeladen = true
+            zusammengestellt = Set(antwort.assembled ?? [])
             treffer = antwort.results
         } catch {
             treffer = []
@@ -349,6 +458,20 @@ struct ReleaseAuswahl: View {
         }
     }
 }
+
+extension ReleaseAuswahl {
+    /// Merkt sich die Filter auf dem Hub — kurz verzögert, damit nicht jeder
+    /// Zwischenschritt gespeichert wird.
+    fileprivate func speichereFilter() {
+        guard filterGeladen else { return }
+        let werte: [String: Any] = ["language": sprache, "resolution": aufloesung, "allowed_only": nurPassende]
+        Task {
+            _ = try? await hub.senden("/api/media/release-settings", methode: "PATCH", body: werte, als: Leer.self)
+        }
+    }
+}
+
+private struct Leer: Decodable {}
 
 struct ReleaseZeile: View {
     let release: Release

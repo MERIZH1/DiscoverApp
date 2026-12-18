@@ -394,6 +394,8 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
     let requestedAt: Int?
     let canRetry: Bool?
     let canSearch: Bool?
+    /// Fertig geladen, Radarr/Sonarr wollen den Import von Hand bestätigen.
+    let canImport: Bool?
     let stage: MedienStufe?
     let targets: [Suchziel]?
     let poster: String?
@@ -540,6 +542,7 @@ struct Staffeln: Decodable {
 
 struct Release: Decodable, Identifiable, Hashable {
     struct Qualitaet: Decodable, Hashable {
+        let resolution: Int?
         let resolutionLabel: String?
         let source: String?
     }
@@ -574,7 +577,16 @@ struct Release: Decodable, Identifiable, Hashable {
 }
 
 struct Releases: Decodable {
+    /// Zuletzt gewählte Filter — gelten auf allen Geräten und im Web.
+    struct Filter: Decodable {
+        let language: String?
+        let resolution: String?
+        let allowedOnly: Bool?
+    }
     let results: [Release]
+    let settings: Filter?
+    /// Staffeln, die schon aus Einzelfolgen zusammengestellt werden („serie:staffel“).
+    let assembled: [String]?
 }
 
 struct QualitaetsUebersicht: Decodable {
