@@ -590,12 +590,24 @@ final class HubStore {
 
     private struct OeffnenTicket: Decodable { let path: String? }
 
-    /// Öffnet einen Dienst in Safari — über den Hub, nicht direkt. Der Hub
-    /// meldet dabei stellvertretend an, wo er kann (Seerr), und merkt sich
-    /// den Aufruf für „Zuletzt geöffnet". Das Einmal-Ticket ersetzt die
-    /// Hub-Anmeldung, die Safari selbst nicht hat.
+    /// Der Dienst, der gerade im Browser der App offen ist.
+    var offenerDienst: OffenerDienst?
+
+    /// Öffnet einen Dienst im Browser der App. Der Hub gibt die Anmeldung
+    /// mit (Jellyfin, Seerr) oder ein Einmal-Ticket für alle anderen. Weil
+    /// die App einen eigenen, dauerhaften Speicher hat, bleibt man dort
+    /// angemeldet — auch wenn Safari privat surft.
     func oeffne(_ dienst: Container, mit oeffner: OpenURLAction, als konto: SeerrKonto? = nil) async {
         let wunsch: [String: Any] = konto.map { ["als": $0.id] } ?? [:]
+        if !demo,
+           let zugang: DienstZugang = try? await senden("/api/open/\(HubAdresse.pfad(dienst.id))/session", body: wunsch),
+           let ziel = zugang.ziel(basis: NetzTransport.aktuelleBasis) {
+            offenerDienst = OffenerDienst(titel: dienst.titel, url: ziel, zugang: zugang)
+            try? await Task.sleep(for: .seconds(2))
+            await ladeZuletzt()
+            return
+        }
+        // Älterer Hub ohne Sitzungs-Schnittstelle: wie bisher über Safari.
         if !demo,
            let ticket: OeffnenTicket = try? await senden("/api/open/\(HubAdresse.pfad(dienst.id))/ticket", body: wunsch),
            let pfad = ticket.path,

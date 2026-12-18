@@ -189,6 +189,7 @@ struct HauptAnsicht: View {
         // iPad: Leiste oben, auf Wunsch als Seitenleiste. iPhone unverändert.
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
+        .fullScreenCover(item: $hub.offenerDienst) { DienstBrowser(dienst: $0) }
         .alert("Server neu starten?", isPresented: $hub.neustartFragen) {
             Button("Neu starten", role: .destructive) {
                 Task { await hub.neustartAusloesen() }

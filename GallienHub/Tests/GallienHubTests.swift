@@ -73,6 +73,38 @@ struct DienstTests {
 
 // MARK: - Neustart
 
+@Suite("Dienste in der App öffnen")
+struct DienstBrowserTests {
+    @Test func jellyfinBekommtDieAnmeldungNurFuerSeinenUrsprung() throws {
+        let zugang = DienstZugang.Jellyfin(serverId: "server1", serverName: "Gallien", userId: "nutzer1", token: "abc\"'", deviceId: "geraet1")
+        let ziel = try #require(URL(string: "http://gallien.example.ts.net:8096/"))
+        let skript = OffenerDienst.jellyfinSkript(zugang, ursprung: ziel.ursprung)
+
+        #expect(ziel.ursprung == "http://gallien.example.ts.net:8096")
+        #expect(skript.contains("location.origin !== \"http:\\/\\/gallien.example.ts.net:8096\"") || skript.contains("location.origin !== \"http://gallien.example.ts.net:8096\""))
+        #expect(skript.contains("jellyfin_credentials"))
+        // Sonderzeichen im Schlüssel dürfen das Skript nicht aufbrechen.
+        #expect(skript.contains(#"abc\"'"#))
+    }
+
+    @Test func seerrBekommtSeinCookieFuerDenRichtigenHost() throws {
+        let ziel = try #require(URL(string: "http://gallien.example.ts.net:5055/"))
+        let zugang = DienstZugang(kind: "seerr", url: ziel.absoluteString, path: nil, jellyfin: nil,
+                                  cookie: .init(name: "connect.sid", value: "s%3Awert.sig"))
+        let dienst = OffenerDienst(titel: "Seerr", url: ziel, zugang: zugang)
+
+        #expect(dienst.keks?.domain == "gallien.example.ts.net")
+        #expect(dienst.keks?.value == "s%3Awert.sig")
+        #expect(dienst.skript == nil)
+    }
+
+    @Test func einmalAdresseWirdAnDenHubGehaengt() throws {
+        let basis = try #require(URL(string: "https://hub.example:8443/"))
+        let zugang = DienstZugang(kind: "web", url: nil, path: "/open/abc?ticket=x", jellyfin: nil, cookie: nil)
+        #expect(zugang.ziel(basis: basis)?.absoluteString == "https://hub.example:8443/open/abc?ticket=x")
+    }
+}
+
 @Suite("Neustart-Grund")
 struct NeustartTests {
     private func rechner(_ pakete: [String]) throws -> Messwerte.Rechner {
