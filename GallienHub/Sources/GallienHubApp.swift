@@ -9,6 +9,7 @@ struct GallienHubApp: App {
 
     init() {
         HubNotificationCoordinator.shared.configure()
+        Absturzberichte.shared.starten()
         let argumente = ProcessInfo.processInfo.arguments
         _hub = State(initialValue: HubStore(demo: argumente.contains("-demo")))
     }

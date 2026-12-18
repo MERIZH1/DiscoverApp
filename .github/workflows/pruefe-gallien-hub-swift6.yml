@@ -1,0 +1,58 @@
+name: Gallien Hub Swift 6 prüfen
+
+# Schneller Compilerlauf ohne Simulator: baut App, Widget und Tests im
+# strikten Swift-6-Modus und sammelt alle Fehler und Warnungen.
+on:
+  push:
+    branches: [ codex/gallien-hub-swift6 ]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: GallienHub
+
+jobs:
+  compiler:
+    runs-on: macos-26
+    steps:
+      - name: Quellcode laden
+        uses: actions/checkout@v4
+
+      - name: Xcode auswählen
+        run: |
+          LATEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$LATEST" ]; then sudo xcode-select -s "$LATEST/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: Build-Werkzeuge installieren
+        run: brew install xcodegen
+
+      - name: Projekt erzeugen
+        run: xcodegen generate
+
+      - name: Bauen (Swift 6, strikt)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project GallienHub.xcodeproj \
+            -scheme GallienHub \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            SWIFT_VERSION=6.0 \
+            SWIFT_STRICT_CONCURRENCY=complete \
+            build-for-testing 2>&1 | tee build.log | grep -E "BUILD|TEST BUILD" || true
+          grep -E "(error|warning): " build.log | grep -v "Run script build phase" | sed -E 's#^.*/GallienHub/##' | sort -u > meldungen.txt || true
+          wc -l meldungen.txt
+          grep -qE "(TEST )?BUILD SUCCEEDED" build.log
+
+      - name: Ergebnisse hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift6
+          path: |
+            GallienHub/meldungen.txt
+            GallienHub/build.log
+          if-no-files-found: ignore

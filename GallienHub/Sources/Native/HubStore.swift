@@ -72,7 +72,7 @@ final class HubStore {
                 let dauer = Int(Date.now.timeIntervalSince(seit))
                 messwerte = werte
                 neustartSeit = nil
-                await allesLaden()
+                await allesLaden(erzwingen: true)
                 zeige("Server ist wieder da – nach \(dauer / 60):\(String(format: "%02d", dauer % 60)) min.")
                 return
             }
@@ -285,7 +285,26 @@ final class HubStore {
 
     // MARK: - Laden
 
-    func allesLaden() async {
+    @ObservationIgnored private var ladeAuftrag: Task<Void, Never>?
+    @ObservationIgnored private var zuletztGeladen = Date.distantPast
+
+    /// Lädt alles Wichtige. Läuft schon ein Durchgang (App-Start und
+    /// Vordergrund kommen oft gleichzeitig), wartet der zweite Aufruf darauf,
+    /// statt jeden Datenpunkt doppelt abzufragen.
+    func allesLaden(erzwingen: Bool = false) async {
+        if let laufend = ladeAuftrag {
+            await laufend.value
+            return
+        }
+        guard erzwingen || Date.now.timeIntervalSince(zuletztGeladen) > 3 else { return }
+        let auftrag = Task { await allesLadenJetzt() }
+        ladeAuftrag = auftrag
+        await auftrag.value
+        ladeAuftrag = nil
+        zuletztGeladen = .now
+    }
+
+    private func allesLadenJetzt() async {
         async let a: Void = ladeContainer()
         async let b: Void = ladeMesswerte()
         async let c: Void = ladeDownloads()
@@ -298,6 +317,24 @@ final class HubStore {
         }
         _ = await (a, b, c, d, e, f)
         await aktualisiereWidget()
+        await sendeAbsturzberichte()
+    }
+
+    /// Schickt wartende MetricKit-Berichte an den Hub.
+    func sendeAbsturzberichte() async {
+        guard !demo, offlineStand == nil else { return }
+        for datei in Absturzberichte.offene().prefix(10) {
+            guard let daten = try? Data(contentsOf: datei) else { continue }
+            do {
+                _ = try await transport.senden("POST", "/api/mobile/diagnostics", body: daten, csrf: bootstrap?.csrfToken)
+                try? FileManager.default.removeItem(at: datei)
+            } catch HubFehler.offline {
+                return
+            } catch {
+                // Abgelehnt (etwa unlesbar): nicht ewig mitschleppen.
+                try? FileManager.default.removeItem(at: datei)
+            }
+        }
     }
 
     /// Gibt Widget und Sperrbildschirm den frischen Stand.

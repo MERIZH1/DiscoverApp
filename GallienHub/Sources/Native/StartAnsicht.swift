@@ -30,7 +30,7 @@ struct StartAnsicht: View {
             }
             .hubGrund()
             .navigationTitle(begruessung)
-            .refreshable { await hub.allesLaden() }
+            .refreshable { await hub.allesLaden(erzwingen: true) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -691,6 +691,7 @@ struct ProfilAnsicht: View {
     @State private var abmeldenFragen = false
     @AppStorage(HubNotificationCoordinator.ueberNtfyKey) private var ueberNtfy = false
     @State private var testLaeuft = false
+    @State private var stabilitaet: String?
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -761,15 +762,29 @@ struct ProfilAnsicht: View {
                 }
                 .glasZeile()
 
-                Section("Hub") {
+                Section {
                     Button {
                         oeffnen(NetzTransport.aktuelleBasis)
                     } label: {
                         Label("Im Browser öffnen", systemImage: "safari")
                     }
                     LabeledContent("App-Version", value: version)
+                    if hub.istAdmin {
+                        LabeledContent("Stabilität", value: stabilitaet ?? "–")
+                    }
+                } header: {
+                    Text("Hub")
+                } footer: {
+                    if hub.istAdmin {
+                        Text("Stürzt die App ab, meldet iOS das beim nächsten Start. Die Berichte gehen an den Hub, nicht an Apple.")
+                    }
                 }
                 .glasZeile()
+                .task {
+                    guard hub.istAdmin, !hub.demo else { stabilitaet = hub.demo ? "Keine Abstürze" : nil; return }
+                    let liste: DiagnoseListe? = try? await hub.laden("/api/mobile/diagnostics")
+                    stabilitaet = liste?.satz
+                }
 
                 Section {
                     Button("Abmelden", role: .destructive) { abmeldenFragen = true }
