@@ -933,6 +933,7 @@ final class APIClient: ObservableObject {
         // Karten auf der Startseite: Cover (vorderstes zuerst) und Kartenfarbe als „#rrggbb“
         let covers: [String]?; let entdecker_covers: [String]?; let farbe: String?; let entdecker_farbe: String?
         let house_covers: [String]?; let house_farbe: String?
+        let charts: Bool?; let charts_covers: [String]?; let charts_farbe: String?
     }
     struct LaufAntwort: Decodable {
         let ok: Bool; let sitzung: String?; let tracks: [Track]?; let error: String?
@@ -958,7 +959,7 @@ final class APIClient: ObservableObject {
     /// modus "entdecker" = Nur Neues (/api/entdecker/…), "house" = House & Dance (/api/house/…), sonst Einfach hören (/api/lauf/…).
     func lauf(_ was: String, _ body: [String: Any], modus: String? = nil) async -> (antwort: LaufAntwort?, gruende: [String: String], status: Int) {
         do {
-            let pfad = modus == "entdecker" || modus == "house" ? "/api/\(modus!)/" : "/api/lauf/"
+            let pfad = modus == "entdecker" || modus == "house" || modus == "charts" ? "/api/\(modus!)/" : "/api/lauf/"
             let d = try await data(pfad + was, method: "POST", json: body)
             let a = try? JSONDecoder().decode(LaufAntwort.self, from: d)
             var g: [String: String] = [:]

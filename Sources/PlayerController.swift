@@ -687,13 +687,15 @@ final class PlayerController: ObservableObject {
     static let laufName = "Einfach hören"
     static let entName = "Nur Neues"
     static let houseName = "House & Dance"
+    static let chartsName = "Charts"
     @Published private(set) var laufSitzung: String?
     /// nil = Einfach hören, "entdecker" = Nur Neues (eigene Endpunkte /api/entdecker/…, Kontext „entdecker“),
     /// "house" = House & Dance (/api/house/…, Kontext „house“, seit 13.12.2026)
     @Published private(set) var laufModus: String?
-    var laufAnzeigeName: String { laufModus == "entdecker" ? Self.entName : laufModus == "house" ? Self.houseName : Self.laufName }
+    var laufAnzeigeName: String { laufModus == "entdecker" ? Self.entName : laufModus == "house" ? Self.houseName
+                                  : laufModus == "charts" ? Self.chartsName : Self.laufName }
     /// eigener Vorrat (Nur Neues oder House & Dance): kein „Nie um diese Zeit“
-    var laufIstEntdecker: Bool { laufSitzung != nil && (laufModus == "entdecker" || laufModus == "house") }
+    var laufIstEntdecker: Bool { laufSitzung != nil && (laufModus == "entdecker" || laufModus == "house" || laufModus == "charts") }
     @Published private(set) var laufGruende: [String: String] = [:]
     /// Neuer Song im Lauf zu Ende gehört: „Behalten?“ anbieten
     @Published var laufBehalten: Track?
@@ -729,6 +731,7 @@ final class PlayerController: ObservableObject {
             if r.status == 409 {
                 return modus == "entdecker" ? "Ich suche gerade neue Songs für dich. In ein paar Minuten nochmal versuchen."
                      : modus == "house" ? "Ich suche gerade House und Dance für dich. In ein paar Minuten nochmal versuchen."
+                     : modus == "charts" ? "Die Charts werden gerade gesammelt. Versuch es später nochmal."
                                         : "Dein Geschmack wird gerade zum ersten Mal ausgewertet. Gleich nochmal versuchen."
             }
             return r.antwort?.error ?? (r.status == 0 ? "Server nicht erreichbar" : "Gerade nichts gefunden")

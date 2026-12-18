@@ -3,7 +3,8 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
-## v1.1.56 — Einfach hören reagiert schneller
+## v1.1.56 — Charts, Einfach hören reagiert schneller
+- Neue Karte „Charts“ auf der Startseite: was diese Woche auf 1LIVE, 1LIVE DIGGI, SWR3, DASDING und Radio Regenbogen lief.
 - Drückst du bei „Einfach hören“ einen Song in den ersten 30 Sekunden weg, wird der Rest sofort neu geplant. Nach zwei weggedrückten Songs in Folge geht es in eine ganz andere Richtung.
 
 ## v1.1.55 — House & Dance, Weiterhören
