@@ -49,8 +49,7 @@ struct NetzTransport: HubTransport {
 
     /// Cookies nur im Arbeitsspeicher. Dauerhaft liegt die Anmeldung im
     /// Schlüsselbund (`Sitzung`) — nicht als Cookie-Datei im App-Ordner.
-    // Wird nur beim Anlegen verändert, danach nur gelesen.
-    nonisolated(unsafe) static let konfiguration: URLSessionConfiguration = {
+    static let konfiguration: URLSessionConfiguration = {
         let konfiguration = URLSessionConfiguration.ephemeral
         konfiguration.httpCookieAcceptPolicy = .always
         konfiguration.httpShouldSetCookies = true

@@ -29,6 +29,7 @@ private struct HubNotificationEvent: Decodable {
     }
 }
 
+@MainActor
 final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = HubNotificationCoordinator()
     /// Warnungen kommen über ntfy aufs Handy — dann keine eigenen Mitteilungen.
@@ -65,15 +66,19 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
         )
         notificationCenter.setNotificationCategories([category])
 
+        // Auf der Hauptwarteschlange, damit der Koordinator (MainActor) die
+        // Aufgabe direkt übernehmen kann.
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: refreshIdentifier,
-            using: nil
+            using: .main
         ) { [weak self] task in
-            guard let self, let refreshTask = task as? BGAppRefreshTask else {
-                task.setTaskCompleted(success: false)
-                return
+            MainActor.assumeIsolated {
+                guard let self, let refreshTask = task as? BGAppRefreshTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                self.handle(refreshTask)
             }
-            self.handle(refreshTask)
         }
     }
 
@@ -106,13 +111,15 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
 
     private func handle(_ task: BGAppRefreshTask) {
         scheduleBackgroundRefresh()
+        // BGTask ist nicht Sendable, wird aber nur hier auf dem MainActor benutzt.
+        nonisolated(unsafe) let aufgabe = task
         let operation = Task { [weak self] in
             guard let self else {
-                task.setTaskCompleted(success: false)
+                aufgabe.setTaskCompleted(success: false)
                 return
             }
             let success = await self.refreshFromServer()
-            task.setTaskCompleted(success: success)
+            aufgabe.setTaskCompleted(success: success)
         }
         task.expirationHandler = {
             operation.cancel()
@@ -121,17 +128,13 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
 
     private func notificationsAreAllowed(requestIfNeeded: Bool) async -> Bool {
         var settings = await notificationCenter.notificationSettings()
-        await MainActor.run {
-            authorizationStatus = settings.authorizationStatus
-        }
+        authorizationStatus = settings.authorizationStatus
         if settings.authorizationStatus == .notDetermined,
            requestIfNeeded,
            UIApplication.shared.applicationState == .active {
             _ = try? await notificationCenter.requestAuthorization(options: [.alert, .badge, .sound])
             settings = await notificationCenter.notificationSettings()
-            await MainActor.run {
-                authorizationStatus = settings.authorizationStatus
-            }
+            authorizationStatus = settings.authorizationStatus
         }
         return settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
     }
@@ -187,7 +190,7 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
         try? await notificationCenter.setBadgeCount(min(openCount, 99))
     }
 
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
@@ -195,13 +198,13 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
         completionHandler([.banner, .list, .sound, .badge])
     }
 
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         if response.notification.request.content.userInfo["view"] as? String == "control" {
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.openControlHandler?()
             }
         }
