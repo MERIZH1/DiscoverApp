@@ -245,6 +245,132 @@ enum Format {
     }
 }
 
+// MARK: - Knöpfe für Serveraktionen
+
+/// Knopf für Serveraktionen: zeigt einen Ladekreis, solange die Aktion
+/// läuft, und lässt sich währenddessen nicht noch einmal auslösen.
+struct ArbeitsKnopf<Inhalt: View>: View {
+    enum Stil { case daneben, anstelle }
+
+    private let role: ButtonRole?
+    private let stil: Stil
+    private let aktion: () async -> Void
+    private let inhalt: Inhalt
+    @State private var laeuft = false
+
+    init(role: ButtonRole? = nil, stil: Stil = .daneben, aktion: @escaping () async -> Void, @ViewBuilder label: () -> Inhalt) {
+        self.role = role
+        self.stil = stil
+        self.aktion = aktion
+        self.inhalt = label()
+    }
+
+    var body: some View {
+        Button(role: role) {
+            guard !laeuft else { return }
+            laeuft = true
+            Task {
+                await aktion()
+                laeuft = false
+            }
+        } label: {
+            switch stil {
+            case .daneben:
+                HStack(spacing: 8) {
+                    inhalt.opacity(laeuft ? 0.45 : 1)
+                    if laeuft { ProgressView().controlSize(.small) }
+                }
+            case .anstelle:
+                inhalt
+                    .opacity(laeuft ? 0 : 1)
+                    .overlay { if laeuft { ProgressView().controlSize(.small) } }
+            }
+        }
+        .disabled(laeuft)
+        .animation(.snappy, value: laeuft)
+        .sensoryFeedback(.impact(weight: .light), trigger: laeuft) { _, neu in neu }
+    }
+}
+
+extension ArbeitsKnopf where Inhalt == Text {
+    init(_ titel: String, role: ButtonRole? = nil, stil: Stil = .daneben, aktion: @escaping () async -> Void) {
+        self.init(role: role, stil: stil, aktion: aktion) { Text(titel) }
+    }
+}
+
+/// Laufende Arbeit an einem Dienst oder Update: Ladekreis und kurzer Text.
+struct ArbeitsZeile: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .contentTransition(.opacity)
+        }
+    }
+}
+
+// MARK: - Startbild
+
+/// Beim App-Start: Das Sechseck zeichnet sich, der Gipfel steigt auf,
+/// dahinter atmet ein Lichtschein — bis die App darunter bereit ist.
+struct StartBild: View {
+    @Environment(\.accessibilityReduceMotion) private var wenigBewegung
+    @State private var sichtbar = false
+    @State private var gezeichnet: CGFloat = 0
+    @State private var gipfel = false
+    @State private var atmet = false
+
+    var body: some View {
+        ZStack {
+            HubHintergrund()
+            Circle()
+                .fill(RadialGradient(colors: [HubFarbe.akzent.opacity(0.5), HubFarbe.violett.opacity(0.18), .clear],
+                                     center: .center, startRadius: 0, endRadius: 170))
+                .frame(width: 340, height: 340)
+                .scaleEffect(atmet ? 1.15 : 0.85)
+                .opacity(sichtbar ? 1 : 0)
+                .blur(radius: 24)
+            VStack(spacing: 20) {
+                ZStack {
+                    GallienSechseck()
+                        .trim(from: 0, to: gezeichnet)
+                        .stroke(.white, style: StrokeStyle(lineWidth: 7.2, lineCap: .round, lineJoin: .round))
+                    GallienZeichen()
+                        .fill(.white)
+                        .scaleEffect(gipfel ? 1 : 0.3, anchor: .bottom)
+                        .opacity(gipfel ? 1 : 0)
+                }
+                .frame(width: 60, height: 60)
+                .frame(width: 96, height: 96)
+                .glassEffect(.regular, in: .rect(cornerRadius: 26))
+                .scaleEffect(sichtbar ? 1 : 0.7)
+                .opacity(sichtbar ? 1 : 0)
+                Text("Gallien Hub")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .opacity(gipfel ? 1 : 0)
+                    .offset(y: gipfel ? 0 : 10)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Gallien Hub startet")
+        .task {
+            guard !wenigBewegung else {
+                sichtbar = true; gezeichnet = 1; gipfel = true
+                return
+            }
+            withAnimation(.spring(duration: 0.5, bounce: 0.3)) { sichtbar = true }
+            withAnimation(.easeInOut(duration: 0.65).delay(0.1)) { gezeichnet = 1 }
+            withAnimation(.spring(duration: 0.45, bounce: 0.4).delay(0.5)) { gipfel = true }
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true).delay(0.4)) { atmet = true }
+        }
+    }
+}
+
 // MARK: - Neustart
 
 /// Solange der Server neu startet: kreisender Pfeil, Phase und Uhr.

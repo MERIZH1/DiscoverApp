@@ -402,6 +402,7 @@ struct EreignisKarte: View {
     let ereignis: Ereignis
     @State private var plan: BefehlsPlan?
     @State private var bestaetigen = false
+    @State private var fuehrtAus = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -424,9 +425,11 @@ struct EreignisKarte: View {
                 }
             }
             HStack(spacing: 10) {
-                if let label = ereignis.action?.label {
-                    Button(label) {
-                        Task {
+                if fuehrtAus {
+                    ArbeitsZeile(text: "Wird ausgeführt …")
+                } else {
+                    if let label = ereignis.action?.label {
+                        ArbeitsKnopf(label) {
                             guard let neu = await hub.vorbereiten(ereignis) else { return }
                             if neu.kind == "navigate" {
                                 hub.oeffne(ansicht: neu.view)
@@ -435,22 +438,27 @@ struct EreignisKarte: View {
                                 bestaetigen = true
                             }
                         }
+                        .buttonStyle(.glassProminent)
+                        .tint(ereignis.kritisch ? HubFarbe.rot : HubFarbe.akzent)
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(ereignis.kritisch ? HubFarbe.rot : HubFarbe.akzent)
+                    ArbeitsKnopf("Gesehen") { await hub.erledigt(ereignis) }
+                        .buttonStyle(.glass)
                 }
-                Button("Gesehen") {
-                    Task { await hub.erledigt(ereignis) }
-                }
-                .buttonStyle(.glass)
             }
+            .animation(.snappy, value: fuehrtAus)
             .font(.subheadline.weight(.semibold))
             .controlSize(.small)
         }
         .glasKarte(tint: ereignis.kritisch ? HubFarbe.rot : HubFarbe.bernstein)
         .confirmationDialog(plan?.title ?? "Ausführen?", isPresented: $bestaetigen, titleVisibility: .visible) {
             Button(plan?.confirmLabel ?? "Ausführen") {
-                if let plan { Task { await hub.ausfuehren(plan) } }
+                if let plan {
+                    Task {
+                        fuehrtAus = true
+                        await hub.ausfuehren(plan)
+                        fuehrtAus = false
+                    }
+                }
             }
         } message: {
             Text(plan?.detail ?? "")
@@ -559,11 +567,9 @@ struct ZentraleAnsicht: View {
         .navigationTitle("Zentrale")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task {
-                        await hub.aktion("/api/control/refresh", erfolg: "Prüfung gestartet.")
-                        await hub.ladeEreignisse()
-                    }
+                ArbeitsKnopf(stil: .anstelle) {
+                    await hub.aktion("/api/control/refresh", erfolg: "Prüfung gestartet.")
+                    await hub.ladeEreignisse()
                 } label: {
                     Label("Neu prüfen", systemImage: "arrow.clockwise")
                 }
@@ -579,7 +585,15 @@ struct ZentraleAnsicht: View {
         }
         .confirmationDialog(plan?.title ?? "Ausführen?", isPresented: $bestaetigen, titleVisibility: .visible) {
             Button(plan?.confirmLabel ?? "Ausführen") {
-                if let plan { Task { await hub.ausfuehren(plan); self.plan = nil; befehl = "" } }
+                if let plan {
+                    Task {
+                        prueft = true
+                        await hub.ausfuehren(plan)
+                        prueft = false
+                        self.plan = nil
+                        befehl = ""
+                    }
+                }
             }
         } message: {
             Text(plan?.detail ?? "")

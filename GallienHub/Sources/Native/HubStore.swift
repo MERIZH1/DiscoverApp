@@ -531,12 +531,77 @@ final class HubStore {
 
     // MARK: - Container-Aktionen
 
+    /// Laufende Arbeit an Diensten: Container-ID → „Startet neu …“.
+    var dienstArbeit: [String: String] = [:]
+
+    /// Startet, stoppt oder startet neu — und meldet sich erst, wenn Docker
+    /// den neuen Zustand bestätigt (inklusive Gesundheitscheck).
     func steuere(_ dienst: Container, _ aktion: String) async {
-        let ok = await self.aktion("/api/containers/\(HubAdresse.pfad(dienst.id))/\(aktion)")
-        if ok {
-            try? await Task.sleep(for: .seconds(1))
-            await ladeContainer()
+        guard dienstArbeit[dienst.id] == nil else { return }
+        dienstArbeit[dienst.id] = switch aktion {
+        case "restart": "Startet neu …"
+        case "stop": "Stoppt …"
+        default: "Startet …"
         }
+        defer { dienstArbeit[dienst.id] = nil }
+        do {
+            _ = try await anfrage("POST", "/api/containers/\(HubAdresse.pfad(dienst.id))/\(aktion)", [:])
+        } catch {
+            zeige(error.localizedDescription, fehler: true)
+            return
+        }
+        let stoppen = aktion == "stop"
+        for runde in 0..<40 {
+            if runde > 0 { try? await Task.sleep(for: .seconds(1.5)) }
+            await ladeContainer()
+            guard let jetzt = container.first(where: { $0.id == dienst.id }) else { continue }
+            if stoppen, !jetzt.laeuft {
+                zeige("\(dienst.titel) ist gestoppt.")
+                return
+            }
+            if !stoppen, jetzt.laeuft, jetzt.health != "starting" {
+                if jetzt.ungesund {
+                    zeige("\(dienst.titel) läuft, meldet aber Probleme.", fehler: true)
+                } else {
+                    zeige(aktion == "restart" ? "\(dienst.titel) läuft wieder." : "\(dienst.titel) läuft.")
+                }
+                return
+            }
+            if !stoppen, jetzt.health == "starting" { dienstArbeit[dienst.id] = "Wird gesund …" }
+        }
+        zeige("\(dienst.titel) braucht länger als gedacht.", fehler: true)
+    }
+
+    /// Laufende Updates: Slug → letzte Meldung des Servers.
+    var updateArbeit: [String: String] = [:]
+
+    /// Wendet ein Update an und verfolgt den Auftrag bis zum Ende.
+    func aktualisiere(slug: String, name: String) async {
+        guard updateArbeit[slug] == nil else { return }
+        updateArbeit[slug] = "Update startet …"
+        defer { updateArbeit[slug] = nil }
+        do {
+            let start: AuftragsHuelle = try await senden("/api/updates/\(HubAdresse.pfad(slug))/apply")
+            if let kennung = start.job?.kennung {
+                for _ in 0..<300 {
+                    try await Task.sleep(for: .seconds(2))
+                    let stand: AuftragsHuelle = try await laden("/api/updates/operations/\(kennung)")
+                    guard let job = stand.job else { continue }
+                    if let text = job.message, !text.isEmpty { updateArbeit[slug] = text }
+                    if job.fertig {
+                        zeige(job.fehlgeschlagen ? (job.error ?? "Update von \(name) fehlgeschlagen.") : "\(name) ist aktualisiert.",
+                              fehler: job.fehlgeschlagen)
+                        break
+                    }
+                }
+            } else {
+                zeige(start.job?.message ?? "Update gestartet.")
+            }
+        } catch {
+            zeige(error.localizedDescription, fehler: true)
+        }
+        await ladeAktualisierungen()
+        await ladeContainer()
     }
 
     func istFavorit(_ dienst: Container) -> Bool {

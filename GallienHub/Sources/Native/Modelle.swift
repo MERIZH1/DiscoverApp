@@ -698,6 +698,11 @@ struct Katalog: Decodable {
     let usedPorts: [Int]?
 }
 
+/// Antworten der Form {"job": {…}}.
+struct AuftragsHuelle: Decodable {
+    let job: Auftragsstand?
+}
+
 struct Auftragsstand: Decodable {
     let status: String?
     let state: String?

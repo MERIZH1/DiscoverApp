@@ -28,6 +28,19 @@ final class GallienHubUITests: XCTestCase {
     }
 
     @MainActor
+    func testDienstRueckfrageErscheint() {
+        let app = starte("dienste")
+        let zeile = app.staticTexts["Bazarr"].firstMatch
+        XCTAssertTrue(zeile.waitForExistence(timeout: 15), "Bazarr fehlt in der Liste")
+        zeile.tap()
+        let knopf = app.buttons["Neu starten"].firstMatch
+        var versuche = 0
+        while !knopf.exists || !knopf.isHittable, versuche < 8 { app.swipeUp(); versuche += 1 }
+        knopf.tap()
+        XCTAssertTrue(app.staticTexts["Bazarr neu starten?"].waitForExistence(timeout: 5), "Rückfrage beim Dienst erscheint nicht")
+    }
+
+    @MainActor
     func testStatuskarteReagiert() {
         let app = starte()
         let karte = app.buttons["statuskarte"]

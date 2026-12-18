@@ -186,11 +186,19 @@ struct DienstZeile: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
-                ZustandsPunkt(farbe: dienst.ungesund ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : Color.secondary)
-                Text(dienst.zustandText)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                if let arbeit = hub.dienstArbeit[dienst.id] {
+                    ProgressView().controlSize(.mini)
+                    Text(arbeit)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ZustandsPunkt(farbe: dienst.ungesund ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : Color.secondary)
+                    Text(dienst.zustandText)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
             }
+            .animation(.snappy, value: hub.dienstArbeit[dienst.id])
         }
         .padding(.vertical, 2)
     }
@@ -219,7 +227,7 @@ struct DienstMenue: View {
             Label(hub.istFavorit(dienst) ? "Von Favoriten lösen" : "Als Favorit anheften",
                   systemImage: hub.istFavorit(dienst) ? "star.slash" : "star")
         }
-        if dienst.steuerbar {
+        if dienst.steuerbar, hub.dienstArbeit[dienst.id] == nil {
             Divider()
             if dienst.laeuft {
                 Button { Task { await hub.steuere(dienst, "restart") } } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
@@ -312,7 +320,9 @@ struct DienstDetail: View {
 
             if dienst.steuerbar {
                 Section("Steuern") {
-                    if dienst.laeuft {
+                    if let arbeit = hub.dienstArbeit[dienst.id] {
+                        ArbeitsZeile(text: arbeit)
+                    } else if dienst.laeuft {
                         Button { frage = "restart" } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
                         Button(role: .destructive) { frage = "stop" } label: { Label("Stoppen", systemImage: "stop.fill") }
                     } else {
@@ -397,7 +407,7 @@ struct ProtokollAnsicht: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await laden() } } label: { Image(systemName: "arrow.clockwise") }
+                ArbeitsKnopf(stil: .anstelle) { await laden() } label: { Image(systemName: "arrow.clockwise") }
                     .accessibilityLabel("Neu prüfen")
             }
             if let text {
@@ -613,7 +623,10 @@ struct UpdateListe: View {
                             Text(eintrag.error ?? eintrag.image ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
-                        if eintrag.available == true, eintrag.slug != nil, eintrag.`protected` != true {
+                        if let slug = eintrag.slug, let arbeit = hub.updateArbeit[slug] {
+                            ArbeitsZeile(text: arbeit)
+                                .frame(maxWidth: 150, alignment: .trailing)
+                        } else if eintrag.available == true, eintrag.slug != nil, eintrag.`protected` != true {
                             Button("Update") { bestaetigen = eintrag }
                                 .buttonStyle(.glassProminent)
                                 .tint(HubFarbe.akzent)
@@ -647,10 +660,7 @@ struct UpdateListe: View {
                             titleVisibility: .visible, presenting: bestaetigen) { eintrag in
             Button("Aktualisieren") {
                 if let slug = eintrag.slug {
-                    Task {
-                        await hub.aktion("/api/updates/\(slug)/apply", erfolg: "Update gestartet.")
-                        await hub.ladeAktualisierungen()
-                    }
+                    Task { await hub.aktualisiere(slug: slug, name: eintrag.name ?? slug) }
                 }
             }
         } message: { _ in

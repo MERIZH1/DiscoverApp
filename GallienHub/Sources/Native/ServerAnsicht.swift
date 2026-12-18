@@ -406,8 +406,8 @@ struct SicherungsAnsicht: View {
 
             if hub.istAdmin {
                 Section {
-                    Button {
-                        Task { if await hub.aktion("/api/resilience/backups/hub") { await hub.ladeSicherungen() } }
+                    ArbeitsKnopf {
+                        if await hub.aktion("/api/resilience/backups/hub") { await hub.ladeSicherungen() }
                     } label: {
                         Label("Hub jetzt sichern", systemImage: "externaldrive.badge.plus")
                     }

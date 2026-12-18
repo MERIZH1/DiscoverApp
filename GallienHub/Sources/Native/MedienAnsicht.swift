@@ -93,6 +93,7 @@ struct WunschListe: View {
                         if wunsch.canRetry == true, let id = wunsch.requestId {
                             Button {
                                 Task {
+                                    hub.zeige("Wird erneut gesendet …")
                                     if await hub.aktion("/api/media/requests/\(id)/retry") { await hub.ladeMedien(neu: true) }
                                 }
                             } label: { Label("Erneut", systemImage: "arrow.clockwise") }
@@ -224,8 +225,8 @@ struct WunschDetail: View {
                     Button { releasesOffen = true } label: { Label("Release selbst auswählen", systemImage: "list.bullet.rectangle") }
                 }
                 if wunsch.canRetry == true, let id = wunsch.requestId {
-                    Button {
-                        Task { if await hub.aktion("/api/media/requests/\(id)/retry") { await hub.ladeMedien(neu: true) } }
+                    ArbeitsKnopf {
+                        if await hub.aktion("/api/media/requests/\(id)/retry") { await hub.ladeMedien(neu: true) }
                     } label: { Label("Erneut an Radarr/Sonarr senden", systemImage: "arrow.clockwise") }
                 }
                 if wunsch.canSearch != true && wunsch.canRetry != true {
@@ -612,10 +613,8 @@ struct DownloadListe: View {
                             .font(.largeTitle.weight(.bold).monospacedDigit())
                             .contentTransition(.numericText())
                         Spacer()
-                        Button {
-                            Task {
-                                if await hub.aktion("/api/integrations/sabnzbd/\(pausiert ? "resume" : "pause")") { await hub.ladeDownloads() }
-                            }
+                        ArbeitsKnopf(stil: .anstelle) {
+                            if await hub.aktion("/api/integrations/sabnzbd/\(pausiert ? "resume" : "pause")") { await hub.ladeDownloads() }
                         } label: {
                             Image(systemName: pausiert ? "play.fill" : "pause.fill")
                                 .font(.title3)

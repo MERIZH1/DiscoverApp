@@ -47,22 +47,28 @@ struct GallienHubApp: App {
 /// Entscheidet zwischen Anmeldung und App.
 struct Wurzel: View {
     @Environment(HubStore.self) private var hub
+    /// Das Startbild darf einmal ausspielen, auch wenn der Server schneller ist.
+    @State private var startbildDurch = false
+
+    private var zeigeStartbild: Bool { hub.anmeldung == .pruefe || !startbildDurch }
 
     var body: some View {
         ZStack {
             switch hub.anmeldung {
             case .pruefe:
-                ZStack {
-                    HubHintergrund()
-                    GallienLogo(groesse: 96)
-                }
-                .transition(.opacity)
+                HubHintergrund()
             case .abgemeldet:
                 AnmeldeAnsicht()
                     .transition(.opacity)
             case .bereit:
                 HauptAnsicht()
                     .transition(.opacity)
+            }
+            if zeigeStartbild {
+                StartBild()
+                    .transition(.asymmetric(insertion: .identity,
+                                            removal: .opacity.combined(with: .scale(scale: 1.25))))
+                    .zIndex(1)
             }
             if let seit = hub.neustartSeit, !hub.neustartVerdeckt {
                 NeustartAnzeige(seit: seit)
@@ -72,6 +78,11 @@ struct Wurzel: View {
         }
         .animation(.smooth(duration: 0.35), value: hub.anmeldung)
         .animation(.smooth(duration: 0.3), value: hub.neustartSeit)
+        .animation(.smooth(duration: 0.5), value: zeigeStartbild)
+        .task {
+            try? await Task.sleep(for: .seconds(1.1))
+            startbildDurch = true
+        }
     }
 }
 
