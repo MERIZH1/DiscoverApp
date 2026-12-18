@@ -35,6 +35,10 @@ jobs:
             --height 1024 \
             Artwork/icon.svg \
             --output Sources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          rsvg-convert --width 1024 --height 1024 Artwork/icon-dark.svg \
+            --output Sources/Assets.xcassets/AppIcon.appiconset/icon-dark-1024.png
+          rsvg-convert --width 1024 --height 1024 Artwork/icon-tinted.svg \
+            --output Sources/Assets.xcassets/AppIcon.appiconset/icon-tinted-1024.png
 
       - name: Projekt erzeugen
         run: xcodegen generate

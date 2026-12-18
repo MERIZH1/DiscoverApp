@@ -29,6 +29,10 @@ jobs:
         run: |
           rsvg-convert --width 1024 --height 1024 Artwork/icon.svg \
             --output Sources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          rsvg-convert --width 1024 --height 1024 Artwork/icon-dark.svg \
+            --output Sources/Assets.xcassets/AppIcon.appiconset/icon-dark-1024.png
+          rsvg-convert --width 1024 --height 1024 Artwork/icon-tinted.svg \
+            --output Sources/Assets.xcassets/AppIcon.appiconset/icon-tinted-1024.png
 
       - name: Projekt erzeugen
         run: xcodegen generate
@@ -82,6 +86,26 @@ jobs:
             xcrun simctl io "$UDID" screenshot "shots/gross-$ansicht.png"
           done
           xcrun simctl ui "$UDID" content_size large
+          # iPad: Passt die Aufteilung auf dem großen Bildschirm?
+          IPAD=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          geraete = json.load(sys.stdin)['devices']
+          passend = [g for laufzeit, liste in geraete.items() if 'iOS' in laufzeit for g in liste if g['name'].startswith('iPad Pro')]
+          print(passend[-1]['udid'] if passend else '')")
+          if [ -n "$IPAD" ]; then
+            xcrun simctl boot "$IPAD"
+            xcrun simctl bootstatus "$IPAD" -b
+            xcrun simctl ui "$IPAD" appearance dark
+            xcrun simctl install "$IPAD" build/Build/Products/Debug-iphonesimulator/GallienHub.app
+            for ansicht in start dienste server; do
+              xcrun simctl terminate "$IPAD" com.gallien.hub >/dev/null 2>&1 || true
+              xcrun simctl launch "$IPAD" com.gallien.hub -screen "$ansicht" -AppleLanguages "(de)" -AppleLocale de_DE -demo YES
+              sleep 7
+              xcrun simctl io "$IPAD" screenshot "shots/ipad-$ansicht.png"
+            done
+            xcrun simctl shutdown "$IPAD"
+          fi
+          cp Sources/Assets.xcassets/AppIcon.appiconset/*.png shots/ || true
           ls -l shots
 
       - name: Tests

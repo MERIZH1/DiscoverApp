@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Dunkle Variante (iOS 18+): ohne Grund, iOS legt den dunklen Hintergrund
+       selbst darunter. Die Glasplatte leuchtet in den Farben der App. -->
+  <defs>
+    <linearGradient id="platte" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5276ff"/>
+      <stop offset=".6" stop-color="#7a5cff"/>
+      <stop offset="1" stop-color="#a868ff"/>
+    </linearGradient>
+    <linearGradient id="kante" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".7"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".35"/>
+    </linearGradient>
+  </defs>
+  <rect x="172" y="172" width="680" height="680" rx="184" fill="url(#platte)" opacity=".55" stroke="url(#kante)" stroke-width="7"/>
+  <!-- Zeichen: Sechseck mit Gipfel, wie in der Seitenleiste -->
+  <g transform="translate(512 512) scale(.76) translate(-512 -504)">
+    <path d="M512 246 736 374v260L512 762 288 634V374z" fill="none" stroke="#fff" stroke-width="40" stroke-linejoin="round"/>
+    <path d="m374 618 138-240 138 240h-96l-42-74-42 74h-96Z" fill="#fff"/>
+  </g>
+</svg>
