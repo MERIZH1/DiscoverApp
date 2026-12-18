@@ -51,6 +51,7 @@ struct DemoTransport: HubTransport {
         case "/api/topology": return landkarte()
         case "/api/audit": return protokoll()
         case "/api/host": return serverHelfer()
+        case "/api/metrics/live": return liveLeistung()
         case "/api/seerr/accounts":
             return ["accounts": [["id": 1, "name": "Alex"], ["id": 2, "name": "Sam"], ["id": 3, "name": "Besuch"]]]
         default: break
@@ -348,6 +349,21 @@ struct DemoTransport: HubTransport {
                 ["key": "verified", "ok": true, "label": "Integrität in den letzten 30 Tagen geprüft"],
             ]],
             "schedule": ["enabled": true, "interval_hours": 24, "retention": 7],
+        ]
+    }
+
+    private func liveLeistung() -> [String: Any] {
+        let jetzt = Date().timeIntervalSince1970.rounded(.down)
+        let verlauf: [[String: Any]] = (0..<120).map { schritt -> [String: Any] in
+            let t = jetzt - Double(119 - schritt)
+            return ["t": t, "w": 6.2 + 2.4 * sin(t / 9) + 1.1 * sin(t / 2.3), "c": 14 + 9 * sin(t / 11)]
+        }
+        return [
+            "available": true, "ts": jetzt, "power_watts": 6.4 + 2 * sin(jetzt / 7), "cpu_percent": 18.5,
+            "history": verlauf,
+            "top": [["name": "Jellyfin", "container": "jellyfin", "process": "ffmpeg", "cpu": 11.8 + 3 * sin(jetzt / 5)],
+                    ["name": "Sonarr", "container": "sonarr", "process": "Sonarr", "cpu": 3.4],
+                    ["name": "Gallien Hub", "container": "gallien-hub", "process": "gunicorn", "cpu": 1.2]] as [[String: Any]],
         ]
     }
 

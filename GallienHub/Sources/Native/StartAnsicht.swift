@@ -21,7 +21,7 @@ struct StartAnsicht: View {
 
     var body: some View {
         @Bindable var hub = hub
-        NavigationStack {
+        NavigationStack(path: $hub.startPfad) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     kopf
@@ -64,7 +64,7 @@ struct StartAnsicht: View {
                     .accessibilityLabel("Profil")
                 }
             }
-            .navigationDestination(isPresented: $hub.zentraleOffen) { ZentraleAnsicht() }
+            .navigationDestination(for: StartZiel.self) { _ in ZentraleAnsicht() }
             .navigationDestination(for: MedienWunsch.self) { WunschDetail(wunsch: $0) }
             .sheet(isPresented: $profilOffen) { ProfilAnsicht() }
             .task {

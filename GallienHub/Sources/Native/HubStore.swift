@@ -32,7 +32,14 @@ final class HubStore {
     var anmeldung: Anmeldestand = .pruefe
     var anmeldeFehler: String?
     var bereich: Bereich = .start
-    var zentraleOffen = false
+    /// Navigationsweg auf der Startseite. Die Zentrale hängt als fester Wert
+    /// darin — `navigationDestination(isPresented:)` blieb nach einer
+    /// Bestätigung auf der Startseite manchmal hängen, ein Tipp tat nichts.
+    var startPfad = NavigationPath()
+    var zentraleOffen: Bool {
+        get { !startPfad.isEmpty }
+        set { startPfad = newValue ? NavigationPath([StartZiel.zentrale]) : NavigationPath() }
+    }
     /// Navigationsweg im Dienste-Bereich — damit Links direkt einen Dienst öffnen.
     var dienstePfad = NavigationPath()
     /// Rückfrage „Server neu starten?“ — hängt an der Wurzel, damit sie von
@@ -544,6 +551,19 @@ final class HubStore {
         if await aktion("/api/control/command/execute", body: ["token": token]) {
             await ladeEreignisse()
             await ladeContainer()
+            nachpruefen()
+        }
+    }
+
+    /// Nach einer Reparatur prüft der Hub selbst nach ein paar Sekunden neu —
+    /// so lange bleibt eine erledigte Meldung sonst stehen.
+    func nachpruefen() {
+        Task { [weak self] in
+            for pause in [5, 12, 30] {
+                try? await Task.sleep(for: .seconds(pause))
+                await self?.ladeEreignisse()
+                await self?.ladeMedien(neu: true)
+            }
         }
     }
 

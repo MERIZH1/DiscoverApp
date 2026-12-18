@@ -266,6 +266,7 @@ struct ServerVerwaltung: View {
     private func starte(_ aufgabe: String, _ argument: String) async {
         if await hub.aktion("/api/host/tasks", body: ["task": aufgabe, "arg": argument]) {
             ausgabeOffen = true
+            hub.nachpruefen()
             try? await Task.sleep(for: .seconds(1))
             await laden()
         }

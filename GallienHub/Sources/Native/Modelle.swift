@@ -580,6 +580,11 @@ struct Release: Decodable, Identifiable, Hashable {
     var id: String { token }
 }
 
+/// Feste Ziele im Navigationsweg der Startseite.
+enum StartZiel: Hashable {
+    case zentrale
+}
+
 struct Reparatur: Decodable, Hashable {
     let operation: String
     let label: String

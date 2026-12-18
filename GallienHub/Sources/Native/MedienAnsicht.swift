@@ -93,7 +93,7 @@ struct WunschListe: View {
                         if let fix = wunsch.fix, let id = wunsch.requestId {
                             Button {
                                 Task {
-                                    if await hub.aktion("/api/media/requests/\(id)/fix") { await hub.ladeMedien(neu: true) }
+                                    if await hub.aktion("/api/media/requests/\(id)/fix") { await hub.ladeMedien(neu: true); hub.nachpruefen() }
                                 }
                             } label: { Label(fix.label, systemImage: fix.symbol) }
                             .tint(HubFarbe.gruen)
@@ -230,7 +230,7 @@ struct WunschDetail: View {
             Section("Aktionen") {
                 if let fix = wunsch.fix, let id = wunsch.requestId {
                     ArbeitsKnopf {
-                        if await hub.aktion("/api/media/requests/\(id)/fix") { await hub.ladeMedien(neu: true) }
+                        if await hub.aktion("/api/media/requests/\(id)/fix") { await hub.ladeMedien(neu: true); hub.nachpruefen() }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Label(fix.label, systemImage: fix.symbol)
