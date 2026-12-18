@@ -1,4 +1,5 @@
 import AppIntents
+import CoreSpotlight
 import Foundation
 
 /// Kurzbefehle, Siri und Spotlight. Laufen ohne die Oberfläche: Sie fragen
@@ -31,6 +32,34 @@ struct DienstEintrag: AppEntity {
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 }
 
+/// In Spotlight auffindbar: „Jellyfin“ suchen, Treffer antippen, Dienst offen.
+extension DienstEintrag: IndexedEntity {
+    init(_ dienst: Container) {
+        self.init(id: dienst.id, name: dienst.titel)
+    }
+
+    static func indizieren(_ dienste: [Container]) async {
+        let eintraege = dienste.filter { !$0.abgeschaltet }.map(DienstEintrag.init)
+        try? await CSSearchableIndex.default().indexAppEntities(eintraege)
+    }
+
+    static func vergessen() async {
+        try? await CSSearchableIndex.default().deleteAllSearchableItems()
+    }
+}
+
+struct DienstOeffnen: OpenIntent {
+    static let title: LocalizedStringResource = "Dienst öffnen"
+    static let description = IntentDescription("Öffnet einen Dienst in Gallien Hub.")
+
+    @Parameter(title: "Dienst")
+    var target: DienstEintrag
+
+    func perform() async throws -> some IntentResult & OpensIntent {
+        .result(opensIntent: OpenURLIntent(URL(string: "gallienhub://dienst/\(target.id)")!))
+    }
+}
+
 struct DienstAbfrage: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [DienstEintrag] {
         try await alle().filter { identifiers.contains($0.id) }
@@ -44,7 +73,7 @@ struct DienstAbfrage: EntityQuery {
         let liste: ContainerListe = try await HubDirekt.laden("/api/containers")
         return liste.containers
             .filter { $0.steuerbar && !$0.abgeschaltet }
-            .map { DienstEintrag(id: $0.id, name: $0.titel) }
+            .map(DienstEintrag.init)
             .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
     }
 }

@@ -8,7 +8,7 @@ struct DiensteAnsicht: View {
 
     var body: some View {
         @Bindable var hub = hub
-        NavigationStack {
+        NavigationStack(path: $hub.dienstePfad) {
             Group {
                 switch hub.diensteAbschnitt {
                 case 1: KatalogListe()

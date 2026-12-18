@@ -165,6 +165,14 @@ struct DirektsprungTests {
         #expect(hub.diensteAbschnitt == 2)
     }
 
+    @Test func dienstLinkOeffnetDieDetailseite() async {
+        let hub = HubStore(demo: true)
+        await hub.starte()
+        hub.oeffne(link: URL(string: "gallienhub://dienst/bazarr")!)
+        #expect(hub.bereich == .dienste)
+        #expect(hub.dienstePfad.count == 1)
+    }
+
     @Test func anmeldeRueckrufWirdIgnoriert() async {
         let hub = HubStore(demo: true)
         await hub.starte()

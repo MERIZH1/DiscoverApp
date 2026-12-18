@@ -33,6 +33,8 @@ final class HubStore {
     var anmeldeFehler: String?
     var bereich: Bereich = .start
     var zentraleOffen = false
+    /// Navigationsweg im Dienste-Bereich — damit Links direkt einen Dienst öffnen.
+    var dienstePfad = NavigationPath()
     /// Rückfrage „Server neu starten?“ — hängt an der Wurzel, damit sie von
     /// überall zuverlässig erscheint (Startkarte wie Server-Seite).
     var neustartFragen = false
@@ -277,6 +279,7 @@ final class HubStore {
             _ = try? await anfrage("POST", "/auth/logout")
             NetzTransport.vergiss()
             Zwischenspeicher.leeren()
+            await DienstEintrag.vergessen()
             WidgetCenter.shared.reloadAllTimelines()
         }
         bootstrap = nil
@@ -367,6 +370,15 @@ final class HubStore {
         if ziel == "zentrale" {
             bereich = .start
             zentraleOffen = true
+        } else if ziel == "dienst" {
+            // gallienhub://dienst/<id oder name> — aus Spotlight und Siri.
+            zentraleOffen = false
+            bereich = .dienste
+            diensteAbschnitt = 0
+            let kennung = link.pathComponents.dropFirst().first ?? ""
+            if let dienst = container.first(where: { $0.id == kennung || $0.name == kennung }) {
+                dienstePfad = NavigationPath([dienst])
+            }
         } else {
             zentraleOffen = false
             vorfuehren(ziel == "start" ? "" : ziel)
@@ -374,9 +386,16 @@ final class HubStore {
         }
     }
 
+    @ObservationIgnored private var spotlightAktuell = false
+
     func ladeContainer() async {
         if let liste: ContainerListe = await still({ try await laden("/api/containers") }) {
             container = liste.containers
+            if !demo, !spotlightAktuell {
+                spotlightAktuell = true
+                let dienste = liste.containers
+                Task { await DienstEintrag.indizieren(dienste) }
+            }
         }
     }
 
