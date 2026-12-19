@@ -215,8 +215,10 @@ final class DiscoverSmokeTests: XCTestCase {
 
     func testSonderdesign() {
         defer { setSpecial(false) }
-        setSpecial(true)
+        // Erst beenden, dann einschalten: sonst holt die noch startende App aus setUp den Stand schon ab und
+        // merkt sich Vorspann/Nachricht als gesehen (Wettlauf, ließ den Test zufällig scheitern)
         app.terminate()
+        setSpecial(true)
         app.launch()
         tab("Home")
         sleep(1)
@@ -268,8 +270,10 @@ final class DiscoverSmokeTests: XCTestCase {
     /// Jedes Tippen sprüht (Fenster über allem).
     func testVorspann() {
         defer { setSpecial(false) }
-        setSpecial(true, intro: true)
+        // Erst beenden, dann einschalten: sonst holt die noch startende App aus setUp den Stand schon ab und
+        // merkt sich Vorspann/Nachricht als gesehen (Wettlauf, ließ den Test zufällig scheitern)
         app.terminate()
+        setSpecial(true, intro: true)
         app.launch()
         let v = app.descendants(matching: .any).matching(identifier: "special.intro").firstMatch
         XCTAssertTrue(v.waitForExistence(timeout: 15), "Vorspann fehlt")
@@ -330,8 +334,10 @@ final class DiscoverSmokeTests: XCTestCase {
     /// Anhang (Nachricht, Video) über den Songs.
     func testSonderkarteSpielt() {
         defer { setSpecial(false) }
-        setSpecial(true, autoplay: true, anhang: true)
+        // Erst beenden, dann einschalten: sonst holt die noch startende App aus setUp den Stand schon ab und
+        // merkt sich Vorspann/Nachricht als gesehen (Wettlauf, ließ den Test zufällig scheitern)
         app.terminate()
+        setSpecial(true, autoplay: true, anhang: true)
         app.launch()
         tab("Home")
         let karte = app.descendants(matching: .any).matching(identifier: "home.specialCard").firstMatch
@@ -365,8 +371,10 @@ final class DiscoverSmokeTests: XCTestCase {
     /// Sonderdesign mit Nachricht beim Öffnen und Einblendung mit Video.
     func testSonderNachricht() {
         defer { setSpecial(false) }
-        setSpecial(true, extras: true)
+        // Erst beenden, dann einschalten: sonst holt die noch startende App aus setUp den Stand schon ab und
+        // merkt sich Vorspann/Nachricht als gesehen (Wettlauf, ließ den Test zufällig scheitern)
         app.terminate()
+        setSpecial(true, extras: true)
         app.launch()
         let nachricht = app.descendants(matching: .any).matching(identifier: "special.message").firstMatch
         XCTAssertTrue(nachricht.waitForExistence(timeout: 20), "Nachricht fehlt")
