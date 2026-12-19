@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.61 — Große Bibliothek ruhiger
+- Beim Öffnen der Bibliothek bleibt die ganze Liste stehen, während sie sich im Hintergrund auffrischt. Vorher schrumpfte sie kurz auf 50 Playlists und wuchs dann wieder.
+
 ## v1.1.60 — Probleme melden sich selbst
 - Die App meldet dem Server, wie lange ein Song bis zum ersten Ton braucht und welche Songs nicht losgingen (mit Grund). Admins sehen das am PC unter „Probleme“.
 

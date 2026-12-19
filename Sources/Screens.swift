@@ -3212,20 +3212,29 @@ struct LibraryView: View {
         // Rest fuellt sich inkrementell — sonst brach die Liste nach ~50 ab.
         // Song-Radios liegen an einem eigenen Endpoint -> sonst fehlen sie in der Bibliothek
         let radios = await app.api.radioPlaylists()
+        // Bis alle Seiten da sind, bleibt der Rest aus dem Zwischenspeicher stehen: bei 557 Playlists
+        // schrumpfte die Liste sonst beim Nachladen auf 50 und wuchs Seite für Seite wieder (AUFTRAG 7.8).
+        let vorher = playlists.filter { !isRadioItem($0.uri) }
         var all: [Playlist] = []
+        var seen = Set<String>()
         var offset = 0
         var gotAny = false
+        var komplett = false
         for _ in 0..<40 {
             guard let page = try? await app.api.playlistsPage(offset: offset) else { break }
             gotAny = true
             all.append(contentsOf: page.items)
-            playlists = radios + all   // Radios immer mit anzeigen, inkrementelles UI-Update
-            if !(page.has_more ?? false) || page.items.isEmpty { break }
+            page.items.forEach { seen.insert($0.uri) }
+            if !(page.has_more ?? false) || page.items.isEmpty { komplett = true; break }
+            playlists = radios + all + vorher.filter { !seen.contains($0.uri) }   // Radios immer mit anzeigen
             offset = page.next_offset ?? (offset + page.items.count)
         }
-        if gotAny {
+        if komplett {
+            playlists = radios + all
             app.cacheSet("playlists", all)   // Cache nur die echten Playlists (Radios laufen ab)
             indexPlaylistsInSpotlight(all)   // iOS-Suche
+        } else if gotAny {
+            playlists = radios + all + vorher.filter { !seen.contains($0.uri) }   // abgebrochen: Rest aus dem Zwischenspeicher
         } else if !radios.isEmpty {
             playlists = radios + playlists.filter { !isRadioItem($0.uri) }   // Fetch fehlgeschlagen -> wenigstens Radios
         }
