@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.62 — Genauere Hörspur
+- Die App merkt sich bei jedem Song, wie du reagierst: weiter- oder zurückgedrückt, gespult, pausiert, Lautstärke, Herz, Playlist, Künstlerseite, Songtext, Warteschlange, Zufall und Wiederholen. Daraus lernt „Für dich“, was wirklich passt.
+
 ## v1.1.61 — Große Bibliothek ruhiger
 - Beim Öffnen der Bibliothek bleibt die ganze Liste stehen, während sie sich im Hintergrund auffrischt. Vorher schrumpfte sie kurz auf 50 Playlists und wuchs dann wieder.
 

@@ -84,6 +84,10 @@ final class APIClient: ObservableObject {
         return (e as NSError).domain == NSURLErrorDomain
     }
 
+    /// Spur des laufenden Songs (seit 19.12.2026 abends): der Player sieht jede Anfrage und schreibt mit, was den
+    /// laufenden Song betrifft (Herz, Playlist, Künstlerseite …). Pfad, Methode, Körper als Text.
+    var spurHook: ((String, String, String) -> Void)?
+
     private func dataOnce(_ path: String, method: String = "GET", json: [String: Any]? = nil) async throws -> Data {
         guard let url = URL(string: base + path) else { throw APIError.badURL }
         var req = URLRequest(url: url)
@@ -92,6 +96,9 @@ final class APIClient: ObservableObject {
         if let json = json {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        if let h = spurHook, !path.hasPrefix("/api/yt/stats/") {
+            h(path, method, req.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? "")
         }
         let (data, resp) = try await session.data(for: req)
         guard let http = resp as? HTTPURLResponse else { throw APIError.badResponse }
@@ -890,7 +897,7 @@ final class APIClient: ObservableObject {
     /// entschied nur anhand des Web-Players.
     func postPlayStats(videoId: String, track: Track, listened: Int, duration: Int,
                        completed: Bool, contextName: String = "", contextURI: String = "",
-                       source: String = "", partial: Bool = false, spur: [String: Any]? = nil) async {
+                       source: String = "", partial: Bool = false, spur: [String: Any]? = nil, plan: String = "") async {
         guard !videoId.isEmpty, listened > 2 else { return }
         // Kennung: videoId, "navi-<id>" (Navidrome) oder "-" (unbekannt, der Server schlaegt nach)
         var body: [String: Any] = [
@@ -904,7 +911,8 @@ final class APIClient: ObservableObject {
             "client": "ios",
             "device_id": UserDefaults.standard.string(forKey: "syncDeviceID") ?? "",
         ]
-        if let spur { body["spur"] = spur }   // genaue Spur neuer Songs (Start, Spulen, Pausen, Ende)
+        if let spur { body["spur"] = spur }   // genaue Spur (Start, Spulen, Pausen, Lautstärke, Aktionen, Ende)
+        if !plan.isEmpty { body["plan"] = plan }   // Auswahl von „Für dich“, verbindet Rohdaten und Ergebnis
         _ = try? await data("/api/yt/stats/\(videoId)", method: "POST", json: body)
     }
 
@@ -953,7 +961,7 @@ final class APIClient: ObservableObject {
     }
     /// Grund je Song („weil du Adele oft hörst“), steht neben dem Track im Feld „lauf“.
     private struct LaufGruende: Decodable {
-        struct Item: Decodable { let uri: String; let lauf: Meta?; struct Meta: Decodable { let grund: String? } }
+        struct Item: Decodable { let uri: String; let lauf: Meta?; struct Meta: Decodable { let grund: String?; let plan: String? } }
         let tracks: [Item]?
     }
     /// Jahresrückblick (nil bei Fehler). Ob er gezeigt wird, sagt `aktiv` (Server: Dezember/Januar).
@@ -967,20 +975,21 @@ final class APIClient: ObservableObject {
     }
     /// start / next / feedback. 409 bei start = Geschmacksprofil (bzw. Vorrat von „Nur Neues“) wird gerade gebaut.
     /// modus "entdecker" = Nur Neues (/api/entdecker/…), "house" = House & Dance (/api/house/…), sonst Einfach hören (/api/lauf/…).
-    func lauf(_ was: String, _ body: [String: Any], modus: String? = nil) async -> (antwort: LaufAntwort?, gruende: [String: String], status: Int) {
+    func lauf(_ was: String, _ body: [String: Any], modus: String? = nil) async -> (antwort: LaufAntwort?, gruende: [String: String], status: Int, plaene: [String: String]) {
         do {
             let pfad = ["entdecker", "house", "charts", "fuerdich"].contains(modus ?? "") ? "/api/\(modus!)/" : "/api/lauf/"
             let d = try await data(pfad + was, method: "POST", json: body)
             let a = try? JSONDecoder().decode(LaufAntwort.self, from: d)
-            var g: [String: String] = [:]
+            var g: [String: String] = [:], pl: [String: String] = [:]
             for i in (try? JSONDecoder().decode(LaufGruende.self, from: d))?.tracks ?? [] {
                 if let x = i.lauf?.grund, !x.isEmpty { g[i.uri] = x }
+                if let x = i.lauf?.plan, !x.isEmpty { pl[i.uri] = x }
             }
-            return (a, g, 200)
+            return (a, g, 200, pl)
         } catch APIError.http(let code) {
-            return (nil, [:], code)
+            return (nil, [:], code, [:])
         } catch {
-            return (nil, [:], 0)
+            return (nil, [:], 0, [:])
         }
     }
 

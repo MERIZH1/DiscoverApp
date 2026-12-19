@@ -315,6 +315,20 @@ final class PlayerController: ObservableObject {
             }
         }
         observeAudioSession()
+        spurLautObs = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { [weak self] s, _ in
+            let v = Double(s.outputVolume)
+            Task { @MainActor in self?.spurLautstaerke(v) }
+        }
+        let nc = NotificationCenter.default
+        for (name, sichtbar) in [(UIApplication.didEnterBackgroundNotification, 0), (UIApplication.willEnterForegroundNotification, 1)] {
+            sessionObs.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.statSpur != nil else { return }
+                    self.spurEv(["b", self.spurRel, Self.r1(self.currentTime), sichtbar])
+                }
+            })
+        }
+        api.spurHook = { [weak self] pfad, methode, koerper in self?.spurNetz(pfad, methode, koerper) }
     }
 
     /// Jeder Song darf „Stereo räumlich“ aus dem Kontrollzentrum nutzen (AirPods).
@@ -445,14 +459,77 @@ final class PlayerController: ObservableObject {
     private var statTrack: Track?
     private var statSent = false
     private var statCtxName = "", statCtxURI = "", statSource = ""   // Stand beim Start des Songs
-    /// Genaue Spur bei neuen Songs aus Einfach hören (04.12.2026, wie im Web): Start, Spulen (von, bis),
-    /// Pause, weiter, Ende; dazu die echte Hörzeit ohne Gespultes. Ausgewertet wird später auf dem Server.
+    /// Genaue Spur (04.12.2026 neue Songs, seit 19.12.2026 abends JEDER Song, wie im Web; Max: „alle Rohdaten der
+    /// Reaktionen aufnehmen“): Start mit Anlass, Spulen (von, bis), Pause, weiter, Lautstärke (l), App im
+    /// Vordergrund/Hintergrund (b), Aktionen am laufenden Song (a: Herz, Playlist, Künstlerseite …), Ende mit Grund;
+    /// dazu die echte Hörzeit ohne Gespultes. Ausgewertet wird auf dem Server (Wiki `statistik`).
     private struct SpurRec { var start = Date(); var ev: [[Any]] = [["s", 0.0, 0.0]]; var gehoert = 0.0; var pos = 0.0 }
     private var statSpur: SpurRec?
+    private var statPlan = ""                         // Kennung der Auswahl („Für dich“), verbindet Plan und Ergebnis
+    private var laufPlaene: [String: String] = [:]    // uri → plan aus den Antworten des Servers
+    private var spurWechsel: (g: String, t: Date)?    // warum der Song wechselt: weiter / zurueck / auto / zu
+    private var spurLautObs: NSKeyValueObservation?
+    private var spurLautTask: Task<Void, Never>?
     private static func r1(_ x: Double) -> Double { x.isFinite ? (max(0, x) * 10).rounded() / 10 : 0 }
     private func spurEv(_ ev: [Any]) {
-        guard var sp = statSpur, !statSent, sp.ev.count < 99 else { return }
+        guard var sp = statSpur, !statSent, sp.ev.count < 150 else { return }
         sp.ev.append(ev); statSpur = sp
+    }
+    private func spurMerk(_ g: String) { spurWechsel = (g, Date()) }
+    /// Bis der nächste Song wirklich startet, kann die Adresse ein paar Sekunden brauchen: Merker gilt 15 s.
+    private var spurGrund: String {
+        guard let w = spurWechsel, Date().timeIntervalSince(w.t) < 15 else { return "" }
+        return w.g
+    }
+    /// Aktion am laufenden Song (uri leer = gilt immer). Dieselbe Aktion binnen 2 s zählt einmal.
+    func spurAktion(_ name: String, uri: String = "") {
+        guard let sp = statSpur, !statSent else { return }
+        if !uri.isEmpty, let t = statTrack, t.uri != uri { return }
+        if let l = sp.ev.last, (l.first as? String) == "a", l.count > 3, (l[3] as? String) == name,
+           spurRel - ((l[1] as? Double) ?? 0) < 2 { return }
+        spurEv(["a", spurRel, Self.r1(currentTime), name])
+    }
+    /// Anfragen an den Server, die den laufenden Song betreffen, als Aktion mitschreiben (wie `_spurNetz` im Web).
+    private func spurNetz(_ pfad: String, _ methode: String, _ koerper: String) {
+        guard statSpur != nil, !statSent, let t = statTrack else { return }
+        let p = pfad.removingPercentEncoding ?? pfad
+        if methode == "GET" {
+            if p.hasPrefix("/api/artist/"), (t.artists ?? []).contains(where: { !($0.uri ?? "").isEmpty && p.contains($0.uri ?? "") }) {
+                spurAktion("kuenstler")
+            } else if p.hasPrefix("/api/album/"), let a = t.album_uri, !a.isEmpty, p.contains(a) {
+                spurAktion("album")
+            } else if p.hasPrefix("/api/lyrics?"), p.contains("title=" + t.name) {
+                spurAktion("songtext")
+            }
+            return
+        }
+        guard methode == "POST", !t.uri.isEmpty, koerper.contains(t.uri) else { return }
+        let b = (try? JSONSerialization.jsonObject(with: Data(koerper.utf8))) as? [String: Any] ?? [:]
+        let pp = p.split(separator: "?").first.map(String.init) ?? p
+        let name: String
+        switch pp {
+        case "/api/liked": name = (b["liked"] as? Bool) == false ? "herz_weg" : "herz"
+        case "/api/add-track", "/api/add-tracks": name = "playlist"
+        case "/api/remove-track": name = "aus_playlist"
+        case "/api/yt/falsche-fassung": name = "falsche_fassung"
+        case "/api/yt/fix-kandidaten": name = "zuordnen"
+        case "/api/yt/override", "/api/yt/pin-track": name = "zuordnung"
+        case "/api/radio": name = "radio"
+        default:
+            if pp.hasSuffix("/feedback"), let a = b["aktion"] as? String, ["mehr", "weniger", "neutral", "nie_zeit"].contains(a) {
+                name = a
+            } else { return }
+        }
+        spurAktion(name)
+    }
+    /// Lautstärke (Hardware-Tasten): 1 s nach der letzten Änderung ein Eintrag
+    private func spurLautstaerke(_ v: Double) {
+        spurLautTask?.cancel()
+        spurLautTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let self, !Task.isCancelled, self.statSpur != nil else { return }
+            self.spurEv(["l", self.spurRel, Self.r1(self.currentTime), (v * 100).rounded() / 100, 0])
+        }
     }
     private var spurRel: Double { Self.r1(Date().timeIntervalSince(statSpur?.start ?? Date())) }
     private var spurLetzte: String { (statSpur?.ev.last?.first as? String) ?? "" }
@@ -474,8 +551,11 @@ final class PlayerController: ObservableObject {
         statTrack = track
         statSent = false
         statCtxName = ctxName; statCtxURI = ctxURI; statSource = source
-        // Spur bei neuen Songs und bei allen Songs aus „Für dich“ (19.12.2026: Zurückspulen zählt dort als Zeichen)
-        statSpur = laufSitzung != nil && ((laufGruende[track.uri]?.hasPrefix("neu") ?? false) || laufModus == "fuerdich") ? SpurRec() : nil
+        // Spur bei jedem Song (seit 19.12.2026 abends), Anlass: weiter / zurueck / auto (voriger lief zu Ende) / wahl
+        let anlass = spurGrund
+        statSpur = SpurRec(ev: [["s", 0.0, 0.0, ["weiter", "zurueck", "auto"].contains(anlass) ? anlass : "wahl"]])
+        spurWechsel = nil
+        statPlan = laufSitzung != nil ? (laufPlaene[track.uri] ?? "") : ""
     }
     private static func statKey(videoId: String?, navidromeId: String?) -> String {
         if let v = videoId, !v.isEmpty { return v }
@@ -705,6 +785,7 @@ final class PlayerController: ObservableObject {
     private func stopAutoplay() {
         laufSitzung = nil
         laufGruende = [:]
+        laufPlaene = [:]
         laufModus = nil
         autoplaySeed = nil
         autoplayFallback = []
@@ -813,6 +894,7 @@ final class PlayerController: ObservableObject {
         index = 0
         laufSitzung = s
         laufGruende = r.gruende
+        laufPlaene = r.plaene
         if a.fortsetzen == true, let p = a.pos, p > 2 { handoffPosition = p }   // Seek, sobald der Player bereit ist
         loadCurrent(autoplay: true)
         return nil
@@ -830,10 +912,11 @@ final class PlayerController: ObservableObject {
         }
         // Leere Antwort: nicht sofort neu fragen (03.12.2026 fragte das Programm ~20-mal je Sekunde)
         if (a.tracks ?? []).isEmpty { autoplayRetryAt = Date().addingTimeInterval(120) }
-        laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: a.ersetzen == true && !(a.tracks ?? []).isEmpty)
+        laufAnhaengen(a.tracks ?? [], gruende: r.gruende, plaene: r.plaene, ersetzen: a.ersetzen == true && !(a.tracks ?? []).isEmpty)
     }
-    private func laufAnhaengen(_ tr: [Track], gruende: [String: String], ersetzen: Bool) {
+    private func laufAnhaengen(_ tr: [Track], gruende: [String: String], plaene: [String: String] = [:], ersetzen: Bool) {
         laufGruende.merge(gruende) { _, neu in neu }
+        laufPlaene.merge(plaene) { _, neu in neu }
         if ersetzen, queue.indices.contains(index) { queue = Array(queue[...index]) }
         let seen = Set(queue.map { $0.uri })
         let fresh = tr.filter { !$0.uri.isEmpty && !seen.contains($0.uri) }
@@ -855,7 +938,7 @@ final class PlayerController: ObservableObject {
         let gen = autoplayGen
         let r = await api.lauf("feedback", ["sitzung": s, "uri": c.uri, "aktion": aktion, "aktuell": c.uri], modus: laufModus)
         guard gen == autoplayGen, let a = r.antwort, a.ok else { return }
-        if a.ersetzen == true { laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: true) }
+        if a.ersetzen == true { laufAnhaengen(a.tracks ?? [], gruende: r.gruende, plaene: r.plaene, ersetzen: true) }
         if aktion != "mehr", current?.uri == c.uri { next() }
     }
 
@@ -931,6 +1014,7 @@ final class PlayerController: ObservableObject {
     private static let snapshotQueue = DispatchQueue(label: "discover.snapshot", qos: .utility)
     /// Vor dem Beenden fuer ein App-Update: Song melden, anhalten, Warteschlange sofort sichern.
     func prepareForExit() {
+        spurMerk("zu")
         flushPlayStats(completed: false)
         pause()
         guard !isRadio, !queue.isEmpty else { return }
@@ -1378,16 +1462,19 @@ final class PlayerController: ObservableObject {
         let done = completed || (dur > 0 && listened >= dur - 3)
         var spur: [String: Any]?
         if !partial, var sp = statSpur {
-            sp.ev.append(["e", spurRel, Self.r1(currentTime), done ? "ende" : "abbruch"])
+            // Grund fürs Ende: lief durch (ende), weiter/zurück gedrückt, App beendet (zu), anderer Song gewählt (wahl)
+            let g = spurGrund
+            let grund = (g == "auto" || (g.isEmpty && done)) ? "ende" : (g.isEmpty ? "wahl" : g)
+            sp.ev.append(["e", spurRel, Self.r1(currentTime), done ? "ende" : "abbruch", grund])
             spur = ["start": Int(sp.start.timeIntervalSince1970 * 1000), "ev": sp.ev, "gehoert": Self.r1(sp.gehoert)]
             statSpur = nil
         }
         if !partial { statSent = true }
-        let vid = statVid, cn = statCtxName, cu = statCtxURI, src = statSource
+        let vid = statVid, cn = statCtxName, cu = statCtxURI, src = statSource, plan = statPlan
         Task { await api.postPlayStats(videoId: vid, track: t, listened: listened,
                                        duration: dur, completed: done,
                                        contextName: cn, contextURI: cu, source: src,
-                                       partial: partial, spur: spur) }
+                                       partial: partial, spur: spur, plan: plan) }
     }
 
     private var lastAutoAdvance = Date.distantPast   // Doppel-Advance-Schutz (EOF + Stall-Fallback)
@@ -1398,6 +1485,7 @@ final class PlayerController: ObservableObject {
         let fruehWeg: String? = (!auto && !fehler && laufSitzung != nil
                                  && ((laufModus == nil && !laufNeu) || laufModus == "fuerdich")
                                  && currentTime < 30) ? current?.uri : nil
+        spurMerk(auto || fehler ? "auto" : "weiter")
         flushPlayStats(completed: auto)   // auto = Song lief bis zum Ende
         if crossfading { completeCrossfade(); return }
         if auto {
@@ -1458,10 +1546,11 @@ final class PlayerController: ObservableObject {
             let r = await api.lauf("next", ["sitzung": s, "ersetzen": true, "uebersprungen": uri,
                                             "aktuell": current?.uri ?? ""], modus: laufModus)
             guard gen == autoplayGen, let a = r.antwort, a.ok, !(a.tracks ?? []).isEmpty else { return }
-            laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: true)
+            laufAnhaengen(a.tracks ?? [], gruende: r.gruende, plaene: r.plaene, ersetzen: true)
         }
     }
     func prev() {
+        spurMerk("zurueck")
         flushPlayStats(completed: false)
         if isRadio { return }
         let songStart = liveConcert ? liveStart : 0
@@ -1554,6 +1643,7 @@ final class PlayerController: ObservableObject {
         let wasOff = !shuffle
         shuffle.toggle()
         saveMode()
+        spurAktion(shuffle ? "shuffle_on" : "shuffle_off")
         // Spotify graut Shuffle in diesem Modus aus: die Folge bleibt, wie sie ist.
         guard queue.count > 1, autoplaySeed == nil, laufSitzung == nil else { return }
         let cur = current
@@ -1574,7 +1664,10 @@ final class PlayerController: ObservableObject {
         }
     }
     func cycleRepeat() { setRepeat(repeatMode == .off ? .all : (repeatMode == .all ? .one : .off)) }
-    func setRepeat(_ m: RepeatMode) { repeatMode = m; saveMode() }
+    func setRepeat(_ m: RepeatMode) {
+        repeatMode = m; saveMode()
+        spurAktion(m == .off ? "wiederholen_off" : (m == .all ? "wiederholen_all" : "wiederholen_one"))
+    }
 
     /// Relativ vor/zurueck springen (Podcast ±10s).
     func skip(_ delta: Double) {
@@ -1587,6 +1680,7 @@ final class PlayerController: ObservableObject {
     /// "Als Nächstes spielen" -> vorne in die manuelle Queue (wird zuerst gespielt).
     func playNext(_ t: Track) {
         if !hasContent || isRadio { play(tracks: [t]); return }
+        spurAktion("als_naechstes")
         manualQueue.insert(t, at: 0)
         warmupServer([t], current: current)
         prefetchUpcoming()
@@ -1594,6 +1688,7 @@ final class PlayerController: ObservableObject {
     /// "Zur Warteschlange" -> ans Ende der manuellen Queue.
     func addToQueue(_ t: Track) {
         if !hasContent || isRadio { play(tracks: [t]); return }
+        spurAktion("warteschlange")
         manualQueue.append(t)
         warmupServer(Array(upNext.prefix(max(1, prebufferCount))), current: current)
     }
