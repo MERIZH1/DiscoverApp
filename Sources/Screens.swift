@@ -1187,6 +1187,10 @@ struct HomeView: View {
     @State private var chartsBusy = false
     @State private var chartsCover: [String] = []
     @State private var chartsFarbe: Color?
+    @State private var fdFrei = false
+    @State private var fdBusy = false
+    @State private var fdCover: [String] = []
+    @State private var fdFarbe: Color?
     @State private var laufLaeuft: String?          // "lauf" | "entdecker" | "house" | "charts" | nil: welche Karte gerade spielt
     @State private var musikSpielt = false          // irgendeine Musik läuft: dann pulsiert kein Dreieck
     @State private var laufFehler: String?
@@ -1285,6 +1289,20 @@ struct HomeView: View {
                                     laufFehlerTitel = PlayerController.chartsName
                                     laufFehler = f
                                     chartsBusy = false
+                                }
+                            }.padding(.horizontal)
+                        }
+                        // Für dich: Song für Song neu geplant, türkis getönt (19.12.2026)
+                        if fdFrei {
+                            LaufKarte(titel: PlayerController.fdName, ent: false, tuerkis: true, covers: fdCover, farbe: fdFarbe,
+                                      busy: fdBusy, laeuft: laufLaeuft == "fuerdich", ruhig: musikSpielt) {
+                                guard !fdBusy else { return }
+                                fdBusy = true
+                                Task {
+                                    let f = await app.player.startLauf(modus: "fuerdich")
+                                    laufFehlerTitel = PlayerController.fdName
+                                    laufFehler = f
+                                    fdBusy = false
                                 }
                             }.padding(.horizontal)
                         }
@@ -1393,7 +1411,7 @@ struct HomeView: View {
         .onReceive(app.player.$isPlaying.combineLatest(app.player.$laufSitzung, app.player.$laufModus)
             .map { spielt, sitzung, modus -> String? in
                 guard spielt, sitzung != nil else { return nil }
-                return modus == "entdecker" || modus == "house" || modus == "charts" ? modus : "lauf"
+                return ["entdecker", "house", "charts", "fuerdich"].contains(modus ?? "") ? modus : "lauf"
             }.removeDuplicates()) { laufLaeuft = $0 }
         .onReceive(app.player.$isPlaying.removeDuplicates()) { musikSpielt = $0 }
     }
@@ -1408,6 +1426,9 @@ struct HomeView: View {
             chartsFrei = laufFrei && (st?.charts ?? false)
             chartsCover = st?.charts_covers ?? []
             chartsFarbe = st?.charts_farbe.flatMap { Color(hexString: $0) }
+            fdFrei = laufFrei && (st?.fuerdich ?? false)
+            fdCover = st?.fuerdich_covers ?? []
+            fdFarbe = st?.fuerdich_farbe.flatMap { Color(hexString: $0) }
             laufCover = st?.covers ?? []
             entCover = st?.entdecker_covers ?? []
             laufFarbe = st?.farbe.flatMap { Color(hexString: $0) }
@@ -1467,6 +1488,7 @@ struct LaufKarte: View {
     let ent: Bool
     var lila: Bool = false         // House & Dance: violett statt grün
     var rot: Bool = false          // Charts: rot
+    var tuerkis: Bool = false      // Für dich: türkis
     let covers: [String]
     let farbe: Color?
     let busy: Bool
@@ -1474,9 +1496,9 @@ struct LaufKarte: View {
     var ruhig: Bool = false        // läuft gerade irgendeine Musik, pulsiert das Dreieck nicht
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var wenigBewegung
-    private var gruen: Color { rot ? Color(hex6: 0xFF8A73) : lila ? Color(hex6: 0xC69CFF) : Color(hex6: 0x1ED760) }   // Akzent des Griffs
-    private var akzent: Bool { ent || lila || rot }
-    private var c: Color { farbe ?? Color(hex6: ent ? 0x1F5A4D : lila ? 0x4A2D6B : rot ? 0x6B2A24 : 0x3B3B3B) }
+    private var gruen: Color { tuerkis ? Color(hex6: 0x7FE6F2) : rot ? Color(hex6: 0xFF8A73) : lila ? Color(hex6: 0xC69CFF) : Color(hex6: 0x1ED760) }   // Akzent des Griffs
+    private var akzent: Bool { ent || lila || rot || tuerkis }
+    private var c: Color { farbe ?? Color(hex6: ent ? 0x1F5A4D : lila ? 0x4A2D6B : rot ? 0x6B2A24 : tuerkis ? 0x1D4F5E : 0x3B3B3B) }
     var body: some View {
         Button(action: action) {
             HStack(spacing: 0) {
@@ -1502,7 +1524,7 @@ struct LaufKarte: View {
         }
         .buttonStyle(.pressable)
         .accessibilityLabel(titel)
-        .accessibilityIdentifier(ent ? "home.nurneues" : lila ? "home.house" : rot ? "home.charts" : "home.lauf")
+        .accessibilityIdentifier(ent ? "home.nurneues" : lila ? "home.house" : rot ? "home.charts" : tuerkis ? "home.fuerdich" : "home.lauf")
     }
 
     private var hintergrund: some View {

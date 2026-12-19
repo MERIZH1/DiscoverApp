@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.57 — Für dich
+- Neue Karte „Für dich“ auf der Startseite: plant Song für Song neu. Was du zu Ende hörst, davon kommt mehr; was du früh wegdrückst, davon weniger. Ab und zu probiert sie etwas Neues aus.
+
 ## v1.1.56 — Charts, Einfach hören reagiert schneller
 - Neue Karte „Charts“ auf der Startseite: was diese Woche auf 1LIVE, 1LIVE DIGGI, SWR3, DASDING und Radio Regenbogen lief.
 - Drückst du bei „Einfach hören“ einen Song in den ersten 30 Sekunden weg, wird der Rest sofort neu geplant. Nach zwei weggedrückten Songs in Folge geht es in eine ganz andere Richtung.

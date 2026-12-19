@@ -688,14 +688,16 @@ final class PlayerController: ObservableObject {
     static let entName = "Nur Neues"
     static let houseName = "House & Dance"
     static let chartsName = "Charts"
+    /// „Für dich“ (19.12.2026): Song für Song neu geplant, jede Reaktion zählt sofort (Server-Wiki `einfach-hoeren` 13)
+    static let fdName = "Für dich"
     @Published private(set) var laufSitzung: String?
     /// nil = Einfach hören, "entdecker" = Nur Neues (eigene Endpunkte /api/entdecker/…, Kontext „entdecker“),
     /// "house" = House & Dance (/api/house/…, Kontext „house“, seit 13.12.2026)
     @Published private(set) var laufModus: String?
     var laufAnzeigeName: String { laufModus == "entdecker" ? Self.entName : laufModus == "house" ? Self.houseName
-                                  : laufModus == "charts" ? Self.chartsName : Self.laufName }
+                                  : laufModus == "charts" ? Self.chartsName : laufModus == "fuerdich" ? Self.fdName : Self.laufName }
     /// eigener Vorrat (Nur Neues oder House & Dance): kein „Nie um diese Zeit“
-    var laufIstEntdecker: Bool { laufSitzung != nil && (laufModus == "entdecker" || laufModus == "house" || laufModus == "charts") }
+    var laufIstEntdecker: Bool { laufSitzung != nil && ["entdecker", "house", "charts", "fuerdich"].contains(laufModus ?? "") }
     @Published private(set) var laufGruende: [String: String] = [:]
     /// Neuer Song im Lauf zu Ende gehört: „Behalten?“ anbieten
     @Published var laufBehalten: Track?
@@ -753,7 +755,8 @@ final class PlayerController: ObservableObject {
     private func fillLauf() async {
         guard let s = laufSitzung else { return }
         let gen = autoplayGen
-        let r = await api.lauf("next", ["sitzung": s], modus: laufModus)
+        // „Für dich“ plant bei jeder Anfrage alles nach dem nächsten Song neu (Antwort mit „ersetzen“)
+        let r = await api.lauf("next", ["sitzung": s, "aktuell": current?.uri ?? ""], modus: laufModus)
         guard gen == autoplayGen else { return }
         autoplayTask = nil
         guard let a = r.antwort, a.ok else {
@@ -762,7 +765,7 @@ final class PlayerController: ObservableObject {
         }
         // Leere Antwort: nicht sofort neu fragen (03.12.2026 fragte das Programm ~20-mal je Sekunde)
         if (a.tracks ?? []).isEmpty { autoplayRetryAt = Date().addingTimeInterval(120) }
-        laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: false)
+        laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: a.ersetzen == true && !(a.tracks ?? []).isEmpty)
         if let b = a.behalten, let t = queue.first(where: { b.contains($0.uri) }) {
             laufBehaltenAnbieten(t)
         }
@@ -1328,8 +1331,10 @@ final class PlayerController: ObservableObject {
 
     private var lastAutoAdvance = Date.distantPast   // Doppel-Advance-Schutz (EOF + Stall-Fallback)
     func next(auto: Bool = false, fehler: Bool = false) {
-        // Einfach hören: in den ersten 30 s weggedrückt → Rest gleich neu planen (18.12.2026, wie Web)
-        let fruehWeg: String? = (!auto && !fehler && laufSitzung != nil && laufModus == nil && !laufNeu
+        // Einfach hören: in den ersten 30 s weggedrückt → Rest gleich neu planen (18.12.2026, wie Web);
+        // „Für dich“ auch bei neuen Songs
+        let fruehWeg: String? = (!auto && !fehler && laufSitzung != nil
+                                 && ((laufModus == nil && !laufNeu) || laufModus == "fuerdich")
                                  && currentTime < 30) ? current?.uri : nil
         flushPlayStats(completed: auto)   // auto = Song lief bis zum Ende
         if crossfading { completeCrossfade(); return }
