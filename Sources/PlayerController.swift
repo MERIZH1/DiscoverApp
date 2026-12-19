@@ -473,7 +473,8 @@ final class PlayerController: ObservableObject {
         statTrack = track
         statSent = false
         statCtxName = ctxName; statCtxURI = ctxURI; statSource = source
-        statSpur = laufSitzung != nil && (laufGruende[track.uri]?.hasPrefix("neu") ?? false) ? SpurRec() : nil
+        // Spur bei neuen Songs und bei allen Songs aus „Für dich“ (19.12.2026: Zurückspulen zählt dort als Zeichen)
+        statSpur = laufSitzung != nil && ((laufGruende[track.uri]?.hasPrefix("neu") ?? false) || laufModus == "fuerdich") ? SpurRec() : nil
     }
     private static func statKey(videoId: String?, navidromeId: String?) -> String {
         if let v = videoId, !v.isEmpty { return v }

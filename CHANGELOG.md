@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.58 — Für dich lernt genauer
+- „Für dich“ merkt sich jetzt auch, wenn du zurückspulst, vorspulst oder einen Song wiederholst.
+
 ## v1.1.57 — Für dich
 - Neue Karte „Für dich“ auf der Startseite: plant Song für Song neu. Was du zu Ende hörst, davon kommt mehr; was du früh wegdrückst, davon weniger. Ab und zu probiert sie etwas Neues aus.
 
