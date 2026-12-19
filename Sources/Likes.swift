@@ -27,6 +27,12 @@ final class LikeStore: ObservableObject {
         t.uri.hasPrefix("spotify:track:") ? t.uri : resolved[pid + "|" + t.id]
     }
 
+    /// Stand für diesen Song schon vom Server bekannt (sonst zeigt isLiked vorläufig „nein“)
+    func isKnown(_ t: Track?) -> Bool {
+        guard let t, let u = spotifyURI(t) else { return false }
+        return known[pid + "|" + u] != nil
+    }
+
     func isLiked(_ t: Track?) -> Bool {
         guard let t, let u = spotifyURI(t) else { return false }
         return known[pid + "|" + u] ?? false
@@ -64,14 +70,56 @@ final class LikeStore: ObservableObject {
     }
 }
 
+/// Herz im Mini-Player: erscheint nur, wenn ein neuer Song zu 60 % gehört und noch nicht geliked ist, und pulsiert.
+/// Nach dem Tippen bleibt es gefüllt stehen, bis der Song wechselt.
+struct HerzAngebotKnopf: View {
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var clock: PlaybackClock
+    @ObservedObject private var likes = LikeStore.shared
+    @State private var gelikt: String?
+    @State private var center: CGPoint?
+
+    var body: some View {
+        let t = player.current
+        let jetzt = t.map { gelikt == $0.id && likes.isLiked($0) } ?? false
+        Group {
+            if let t, jetzt || player.herzAngebot(zeit: clock.time, dauer: clock.duration) {
+                Button {
+                    Haptics.tap()
+                    if !jetzt { SpecialTheme.shared.celebrate(at: center); gelikt = t.id }
+                    Task { await likes.toggle(t) }
+                } label: {
+                    Image(systemName: jetzt ? "heart.fill" : "heart")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .contentTransition(.symbolEffect(.replace))
+                        .symbolEffect(.breathe, isActive: !jetzt)
+                        .frame(width: 38, height: 38)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel(jetzt ? "Aus Liked Songs entfernen" : "Neuer Song: zu Liked Songs hinzufügen")
+                .accessibilityIdentifier("mini.herz")
+                .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { center = $0 }
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: player.herzAngebot(zeit: clock.time, dauer: clock.duration))
+        .task(id: t?.id) { if player.laufNeu, let t { await likes.refresh(t) } }
+    }
+}
+
 /// Das Herz neben dem Songtitel im großen Player.
 struct LikeButton: View {
     let track: Track
     @ObservedObject private var likes = LikeStore.shared
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var clock: PlaybackClock
     @State private var center: CGPoint?
 
     var body: some View {
         let liked = likes.isLiked(track)
+        let puls = !liked && player.current?.id == track.id && player.herzAngebot(zeit: clock.time, dauer: clock.duration)
         Button {
             Haptics.tap()
             if !liked { SpecialTheme.shared.celebrate(at: center) }
@@ -79,9 +127,10 @@ struct LikeButton: View {
         } label: {
             Image(systemName: liked ? "heart.fill" : "heart")
                 .font(.system(size: 24))
-                .foregroundStyle(liked ? Theme.accent : Theme.text)
+                .foregroundStyle(liked || puls ? Theme.accent : Theme.text)
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: liked)
+                .symbolEffect(.breathe, isActive: puls)
         }
         .accessibilityLabel(liked ? "Aus Liked Songs entfernen" : "Zu Liked Songs hinzufügen")
         .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { center = $0 }

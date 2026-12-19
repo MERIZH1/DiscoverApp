@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.59 — Herz statt Rückfrage
+- Statt der Frage „Behalten?“ am Songende: Ist ein neuer Song zu gut der Hälfte gehört, erscheint im Mini-Player ein pulsierendes Herz. Antippen legt ihn in die Lieblingssongs. Im großen Player pulsiert das Herz neben dem Titel.
+
 ## v1.1.58 — Für dich lernt genauer
 - „Für dich“ merkt sich jetzt auch, wenn du zurückspulst, vorspulst oder einen Song wiederholst.
 

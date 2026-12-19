@@ -700,15 +700,12 @@ final class PlayerController: ObservableObject {
     /// eigener Vorrat (Nur Neues oder House & Dance): kein „Nie um diese Zeit“
     var laufIstEntdecker: Bool { laufSitzung != nil && ["entdecker", "house", "charts", "fuerdich"].contains(laufModus ?? "") }
     @Published private(set) var laufGruende: [String: String] = [:]
-    /// Neuer Song im Lauf zu Ende gehört: „Behalten?“ anbieten
-    @Published var laufBehalten: Track?
-    private var laufAngeboten = Set<String>()
-    /// Direkt am Songende fragen, nicht erst mit dem nächsten Block vom Server (kam sonst 8–10 Songs später)
-    private func laufBehaltenAnbieten(_ t: Track) {
-        guard laufSitzung != nil, laufGruende[t.uri]?.hasPrefix("neu") ?? false,
-              !laufAngeboten.contains(t.uri), !LikeStore.shared.isLiked(t) else { return }
-        laufAngeboten.insert(t.uri)
-        laufBehalten = t
+    /// Neuer Song (Einfach hören & Co.) zu 60 % gehört und noch nicht geliked: Herz anbieten. Der Mini-Player
+    /// zeigt dann ein pulsierendes Herz, im großen Player pulsiert das vorhandene. Ersetzt seit 19.12.2026 die
+    /// Rückfrage „Behalten?“ am Songende (Max: ungeeignet).
+    func herzAngebot(zeit: Double, dauer: Double) -> Bool {
+        guard laufNeu, let c = current, LikeStore.canLike(c), dauer > 0, zeit >= 0.6 * dauer else { return false }
+        return LikeStore.shared.isKnown(c) && !LikeStore.shared.isLiked(c)
     }
     var laufGrund: String? {
         guard laufSitzung != nil, let c = current else { return nil }
@@ -767,9 +764,6 @@ final class PlayerController: ObservableObject {
         // Leere Antwort: nicht sofort neu fragen (03.12.2026 fragte das Programm ~20-mal je Sekunde)
         if (a.tracks ?? []).isEmpty { autoplayRetryAt = Date().addingTimeInterval(120) }
         laufAnhaengen(a.tracks ?? [], gruende: r.gruende, ersetzen: a.ersetzen == true && !(a.tracks ?? []).isEmpty)
-        if let b = a.behalten, let t = queue.first(where: { b.contains($0.uri) }) {
-            laufBehaltenAnbieten(t)
-        }
     }
     private func laufAnhaengen(_ tr: [Track], gruende: [String: String], ersetzen: Bool) {
         laufGruende.merge(gruende) { _, neu in neu }
@@ -1322,7 +1316,6 @@ final class PlayerController: ObservableObject {
             statSpur = nil
         }
         if !partial { statSent = true }
-        if !partial && done { laufBehaltenAnbieten(t) }
         let vid = statVid, cn = statCtxName, cu = statCtxURI, src = statSource
         Task { await api.postPlayStats(videoId: vid, track: t, listened: listened,
                                        duration: dur, completed: done,

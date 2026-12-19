@@ -1654,23 +1654,6 @@ private struct Korn: View {
     }
 }
 
-/// Fragt nach, ob ein neuer Song aus „Einfach hören“, der zu Ende gehört wurde, ins Herz soll.
-struct LaufBehaltenHost: View {
-    @EnvironmentObject var player: PlayerController
-    var body: some View {
-        Color.clear.frame(width: 0, height: 0)
-            .alert("Neu für dich", isPresented: Binding(get: { player.laufBehalten != nil }, set: { if !$0 { player.laufBehalten = nil } })) {
-                Button("♥ Behalten") {
-                    if let t = player.laufBehalten { Task { await LikeStore.shared.toggle(t) } }
-                    player.laufBehalten = nil
-                }
-                Button("Nein", role: .cancel) { player.laufBehalten = nil }
-            } message: {
-                Text("„\(player.laufBehalten?.name ?? "")“ von \(player.laufBehalten?.artist ?? "") hast du bis zum Ende gehört. In deine Lieblingssongs?")
-            }
-    }
-}
-
 /// Horizontale Reihe grosser Cover-Karten (Home-Sektion).
 struct HomeRow: View {
     let title: String
@@ -4578,6 +4561,7 @@ struct NowPlayingBar: View {
                 Spacer()
                 GlassCluster(on: glass, spacing: 7) {
                     HStack(spacing: 7) {
+                        if !showRemote { HerzAngebotKnopf() }
                         GlassSymbolButton(systemName: "hifispeaker.2.fill", active: showRemote, size: 38, symbolSize: 15) {
                             showDevices = true
                         }
