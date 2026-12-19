@@ -310,6 +310,7 @@ final class PlayerController: ObservableObject {
                 Task { @MainActor in
                     self?.updateBuffering()
                     self?.checkExternalPause(p)
+                    self?.qualTon(p)
                 }
             }
         }
@@ -484,6 +485,72 @@ final class PlayerController: ObservableObject {
 
     private func diag(_ ev: String, _ info: String) {
         Task { await api.bgLog(ev, info) }
+    }
+
+    // MARK: - Qualität messen
+    // Je Song: Zeit vom Antippen (oder automatischen Weiterschalten) bis zum ersten Ton, Songs ohne Ton mit Grund
+    // (Fehler, oder nach 5 s noch still, als der nächste kam; spätestens nach 30 s) und Wiedergabefehler.
+    // Gesammelt alle 15 s an /api/qualitaet, höchstens 400 Meldungen je App-Start. Auswertung: Seite „Probleme“.
+    private struct QualMessung {
+        let uri: String, name: String, artist: String, t0: Date, auto: Bool
+        var fehler = "", done = false
+    }
+    private var qual: QualMessung?
+    private var qualQueue: [[String: Any]] = []
+    private var qualGesamt = 0
+    private var qualNaechsterAuto = false
+    private var qualSendet = false
+
+    private func qualPush(_ e: [String: Any]) {
+        guard qualGesamt < 400 else { return }
+        qualGesamt += 1
+        var e = e
+        e["ts"] = Int(Date().timeIntervalSince1970)
+        qualQueue.append(e)
+        guard !qualSendet else { return }
+        qualSendet = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard let self else { return }
+            let evs = Array(self.qualQueue.prefix(50))
+            self.qualQueue.removeFirst(evs.count)
+            self.qualSendet = false
+            await self.api.postQualitaet(evs)
+        }
+    }
+    private func qualStart(_ t: Track) {
+        let auto = qualNaechsterAuto
+        qualNaechsterAuto = false
+        if let q = qual, !q.done, q.uri == t.uri { return }     // neuer Versuch desselben Songs: gleiche Messung
+        qualEnde()
+        qual = QualMessung(uri: t.uri, name: t.name, artist: t.artist, t0: Date(), auto: auto)
+        let uri = t.uri
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard let self, let q = self.qual, q.uri == uri, !q.done else { return }
+            self.qualEnde()
+        }
+    }
+    private func qualEnde() {
+        guard var q = qual, !q.done else { return }
+        q.done = true
+        qual = q
+        let ms = Int(Date().timeIntervalSince(q.t0) * 1000)
+        guard !q.fehler.isEmpty || (ms >= 5000 && wantPlay) else { return }
+        qualPush(["art": "fehlstart", "uri": q.uri, "name": q.name, "artist": q.artist, "ms": ms, "auto": q.auto,
+                  "grund": q.fehler.isEmpty ? "kein Ton nach \(ms / 1000) s" : q.fehler])
+    }
+    private func qualFehler(_ grund: String) {
+        guard var q = qual, !q.done else { return }
+        q.fehler = grund
+        qual = q
+    }
+    private func qualTon(_ p: AVPlayer) {
+        guard p === player, p.timeControlStatus == .playing, !isRadio, var q = qual, !q.done else { return }
+        q.done = true
+        qual = q
+        qualPush(["art": "start", "uri": q.uri, "ms": Int(Date().timeIntervalSince(q.t0) * 1000),
+                  "auto": q.auto, "quelle": source])
     }
     private func trackDiag(_ t: Track?) -> String {
         guard let t else { return "track=nil" }
@@ -1325,6 +1392,7 @@ final class PlayerController: ObservableObject {
 
     private var lastAutoAdvance = Date.distantPast   // Doppel-Advance-Schutz (EOF + Stall-Fallback)
     func next(auto: Bool = false, fehler: Bool = false) {
+        qualNaechsterAuto = auto || fehler
         // Einfach hören: in den ersten 30 s weggedrückt → Rest gleich neu planen (18.12.2026, wie Web);
         // „Für dich“ auch bei neuen Songs
         let fruehWeg: String? = (!auto && !fehler && laufSitzung != nil
@@ -1562,6 +1630,7 @@ final class PlayerController: ObservableObject {
             return
         }
         clearLive()
+        if autoplay { qualStart(track) } else { qualEnde() }
         primedNotLoaded = false
         endStallTicks = 0; lastStallTime = -1.0      // Stall-Erkennung fuer neuen Track zuruecksetzen
         durationDiagLogged.remove(track.uri)
@@ -1624,6 +1693,7 @@ final class PlayerController: ObservableObject {
                 guard r.ok, let rel = r.url, let url = api.absoluteURL(rel) else {
                     loading = false
                     diag("play_stream_fail", "\(trackDiag(track)) ok=\(r.ok) err=\(r.error ?? "")")
+                    qualFehler("keine Quelle" + ((r.error ?? "").isEmpty ? "" : ": " + String((r.error ?? "").prefix(100))))
                     skipAfterStreamFailure()
                     return
                 }
@@ -1662,6 +1732,7 @@ final class PlayerController: ObservableObject {
                 guard myIndex == index, !isRadio else { return }
                 loading = false
                 diag("play_stream_error", "\(trackDiag(track)) err=\(error.localizedDescription)")
+                qualFehler("Netzfehler: " + String(error.localizedDescription.prefix(100)))
                 skipAfterStreamFailure()
             }
         }
@@ -1807,6 +1878,12 @@ final class PlayerController: ObservableObject {
                         self.isPlaying = true; self.updateRate()
                     }
                 } else if it.status == .failed {
+                    if !self.isRadio {
+                        let grund = "Audiofehler (\(self.source)): " + String((it.error?.localizedDescription ?? "?").prefix(100))
+                        self.qualFehler(grund)
+                        self.qualPush(["art": "fehler", "uri": self.current?.uri ?? "", "name": self.current?.name ?? "",
+                                       "artist": self.current?.artist ?? "", "grund": grund, "quelle": self.source])
+                    }
                     if self.isRadio {
                         self.reconnectRadio()
                     } else if self.fallBackFromHLS() {

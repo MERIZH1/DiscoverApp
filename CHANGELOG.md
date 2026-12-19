@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.60 — Probleme melden sich selbst
+- Die App meldet dem Server, wie lange ein Song bis zum ersten Ton braucht und welche Songs nicht losgingen (mit Grund). Admins sehen das am PC unter „Probleme“.
+
 ## v1.1.59 — Herz statt Rückfrage
 - Statt der Frage „Behalten?“ am Songende: Ist ein neuer Song zu gut der Hälfte gehört, erscheint im Mini-Player ein pulsierendes Herz. Antippen legt ihn in die Lieblingssongs. Im großen Player pulsiert das Herz neben dem Titel.
 

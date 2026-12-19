@@ -109,6 +109,15 @@ final class APIClient: ObservableObject {
         _ = try? await data("/api/bglog", method: "POST", json: ["ev": ev, "info": info])
     }
 
+    /// Qualität messen: Zeit bis zum ersten Ton, Songs ohne Ton, Wiedergabefehler (Seite „Probleme“ für Admins).
+    func postQualitaet(_ events: [[String: Any]]) async {
+        guard !events.isEmpty else { return }
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        _ = try? await data("/api/qualitaet", method: "POST", json: [
+            "client": "app", "version": v, "events": events,
+            "device_id": UserDefaults.standard.string(forKey: "syncDeviceID") ?? ""])
+    }
+
     // MARK: - Admin-Konsole
     func systemStatus() async -> SystemStatus? {
         try? await get("/api/status")
