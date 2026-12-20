@@ -249,6 +249,12 @@ final class PlayerController: ObservableObject {
     private var eqPreset: EQPreset {
         EQPreset.all.indices.contains(eqPresetIndex) ? EQPreset.all[eqPresetIndex] : EQPreset.all[0]
     }
+    // Klangraum (Klangraum.swift): voller Klang bei leiser Lautstärke, je Ausgabegerät gemerkt.
+    // Standard an nur für Kopfhörer, aus im Auto (CarPlay, Freisprech), am Lautsprecher und AirPlay.
+    @Published private(set) var klangraumAn = false
+    @Published private(set) var klangraumAusgabe = ""
+    private var klangraumRouteId = ""
+    private var klangraumRouten: [String: Bool] = (UserDefaults.standard.dictionary(forKey: "klangraumRouten") as? [String: Bool]) ?? [:]
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var hasContent: Bool { current != nil || isRadio }
@@ -317,8 +323,9 @@ final class PlayerController: ObservableObject {
         observeAudioSession()
         spurLautObs = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { [weak self] s, _ in
             let v = Double(s.outputVolume)
-            Task { @MainActor in self?.spurLautstaerke(v) }
+            Task { @MainActor in self?.spurLautstaerke(v); self?.klangraumNachregeln() }
         }
+        klangraumRouteLesen()
         let nc = NotificationCenter.default
         for (name, sichtbar) in [(UIApplication.didEnterBackgroundNotification, 0), (UIApplication.willEnterForegroundNotification, 1)] {
             sessionObs.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -408,9 +415,12 @@ final class PlayerController: ObservableObject {
     private func handleRouteChange(_ raw: UInt, prev: String) {
         lastSessionEvent = Date()
         let reason = AVAudioSession.RouteChangeReason(rawValue: raw)
+        let warAn = klangraumAn
+        klangraumRouteLesen()
+        if klangraumAn != warAn { applyEQToCurrent() }
         if reason != .categoryChange {
             let now = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: "+")
-            diag("audio_route", "reason=\(raw) from=\(prev) to=\(now) playing=\(isPlaying)")
+            diag("audio_route", "reason=\(raw) from=\(prev) to=\(now) playing=\(isPlaying) klangraum=\(klangraumAn)")
         }
         // Kopfhörer raus oder AirPods weg: AVPlayer hält selbst an, die App zeigt Pause.
         if reason == .oldDeviceUnavailable, wantPlay || isPlaying {
@@ -1326,7 +1336,8 @@ final class PlayerController: ObservableObject {
     // MARK: - Equalizer
     private func applyEQ(to item: AVPlayerItem, thenResume: Bool = false) {
         let preset = eqPreset
-        if preset.isFlat {
+        let kr = klangraumAn
+        if preset.isFlat && !kr {
             item.audioMix = nil
             if thenResume { resume() }
             return
@@ -1335,7 +1346,7 @@ final class PlayerController: ObservableObject {
         // EQ-Tap kickt erst mitten rein -> Ruckler/komischer Klang beim
         // Songwechsel (am deutlichsten bei Bass-Boost).
         Task {
-            let mix = await makeEQAudioMix(for: item, preset: preset)
+            let mix = await makeEQAudioMix(for: item, preset: preset, klangraum: kr)
             await MainActor.run {
                 item.audioMix = mix
                 if thenResume { resume() }
@@ -1345,8 +1356,56 @@ final class PlayerController: ObservableObject {
     private func applyEQToCurrent() {
         guard let item = player.currentItem else { return }
         let preset = eqPreset
-        if preset.isFlat { item.audioMix = nil }
-        else { Task { item.audioMix = await makeEQAudioMix(for: item, preset: preset) } }
+        let kr = klangraumAn
+        if preset.isFlat && !kr { item.audioMix = nil }
+        else { Task { item.audioMix = await makeEQAudioMix(for: item, preset: preset, klangraum: kr) } }
+    }
+
+    // MARK: - Klangraum
+    /// Stärke aus der iPhone-Lautstärke: geschätzte Lautheit = −9 LUFS (typischer Song) + 40·log10(Lautstärke),
+    /// ab −16 setzt er ein, bei −28 ist er voll (wie am PC). Laut gehört = 0 = unverändert.
+    func klangraumStaerke() -> Double {
+        guard klangraumAn else { return 0 }
+        let v = max(0.01, Double(AVAudioSession.sharedInstance().outputVolume))
+        let pegel = -9 + 40 * log10(v)
+        return min(1, max(0, (-16 - pegel) / 12))
+    }
+
+    func klangraumNachregeln() {
+        let st = klangraumStaerke()
+        KlangraumZiel.shared.s = Float(st)
+        // Lief der Song ohne Tap (Datei ohne Klangraum), jetzt nachrüsten. HLS kann keinen Tap, dort ab dem nächsten Song.
+        if st > 0, let item = player.currentItem, item.audioMix == nil,
+           !((item.asset as? AVURLAsset)?.url.path.hasSuffix(".m3u8") ?? false) { applyEQToCurrent() }
+    }
+
+    private func klangraumRouteLesen() {
+        guard let o = AVAudioSession.sharedInstance().currentRoute.outputs.first else {
+            klangraumRouteId = ""; klangraumAusgabe = ""; klangraumAn = false; klangraumNachregeln(); return
+        }
+        let name = o.portName.lowercased()
+        let standard: Bool
+        switch o.portType {
+        case .headphones: standard = true
+        case .bluetoothA2DP, .bluetoothLE:
+            standard = ["airpods", "beats", "kopfhörer", "headphone", "headset", "buds", "bose", "sony wh", "sony wf", "sennheiser", "jabra"]
+                .contains { name.contains($0) }
+        default: standard = false
+        }
+        klangraumRouteId = o.portType.rawValue + ":" + o.uid
+        klangraumAusgabe = o.portName
+        klangraumAn = klangraumRouten[klangraumRouteId] ?? standard
+        klangraumNachregeln()
+    }
+
+    /// Schalter in den Einstellungen: gilt für das gerade verbundene Ausgabegerät.
+    func klangraumSetzen(_ an: Bool) {
+        guard !klangraumRouteId.isEmpty else { return }
+        klangraumRouten[klangraumRouteId] = an
+        UserDefaults.standard.set(klangraumRouten, forKey: "klangraumRouten")
+        klangraumAn = an
+        KlangraumZiel.shared.s = Float(klangraumStaerke())
+        applyEQToCurrent()
     }
     /// Wird vom Time-Observer (~alle 0.5s waehrend der Wiedergabe) aufgerufen —
     /// laeuft so auch im Hintergrund, solange Audio spielt.
@@ -1809,7 +1868,8 @@ final class PlayerController: ObservableObject {
                 // Der EQ-Tap laeuft nur auf der Datei.
                 var first = url
                 hlsFallback = nil
-                if let h = r.hls, eqPreset.isFlat, let hu = api.absoluteURL(h) {
+                // Klangraum braucht den Tap, also die Datei: HLS nur, wenn er gerade nichts täte (laut gehört)
+                if let h = r.hls, eqPreset.isFlat, klangraumStaerke() < 0.05, let hu = api.absoluteURL(h) {
                     first = hu
                     hlsFallback = (track.uri, url)
                 }

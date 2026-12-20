@@ -2116,6 +2116,14 @@ struct SettingsView: View {
                                 }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                         }
+                        Toggle(isOn: Binding(get: { player.klangraumAn }, set: { player.klangraumSetzen($0) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Voller Klang bei leiser Lautstärke").font(.system(size: 15)).foregroundStyle(Theme.text)
+                                if !player.klangraumAusgabe.isEmpty {
+                                    Text("Für \(player.klangraumAusgabe)").font(.caption2).foregroundStyle(Theme.mute)
+                                }
+                            }
+                        }.tint(Theme.accent).accessibilityIdentifier("settings.klangraum")
                         Toggle(isOn: $normalize) {
                             Text("Lautstärke normalisieren").font(.system(size: 15)).foregroundStyle(Theme.text)
                         }.tint(Theme.accent).onChange(of: normalize) { _ in if loaded { saveSettings() } }
