@@ -26,11 +26,11 @@ struct DemoTransport: HubTransport {
 
     private var jetzt: Int { Int(Date().timeIntervalSince1970) }
 
-    private static let kontoGruppen: [[String: Any]] = [
+    private static var kontoGruppen: [[String: Any]] { [
         ["pk": "g1", "name": "authentik Admins", "superuser": true, "members": 1],
         ["pk": "g2", "name": "Gallien Hub Admins", "superuser": false, "members": 1],
         ["pk": "g3", "name": "Medien", "superuser": false, "members": 3],
-    ]
+    ] }
 
     private static func konto(_ pk: Int, _ benutzer: String, _ name: String, verwalter: Bool = false, aktiv: Bool = true) -> [String: Any] {
         let gruppen: [[String: Any]] = verwalter ? [["pk": "g1", "name": "authentik Admins"], ["pk": "g2", "name": "Gallien Hub Admins"]]
