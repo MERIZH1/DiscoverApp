@@ -1816,31 +1816,32 @@ struct AccountSheet: View {
 
                     Divider().background(Theme.input).padding(.vertical, 8)
                     AccountAction(icon: "gearshape.fill", label: "Einstellungen") { showSettings = true }
-                    if isAdmin {
-                        AccountAction(icon: "wrench.and.screwdriver.fill", label: "Konsole (Status & Befehle)") { showConsole = true }
-                        AccountAction(icon: "moon.stars.fill", label: "Schlafen-Playlists") { showSleep = true }
-                    }
                     AccountAction(icon: "person.2.fill", label: "Profil abmelden") { app.clearProfile(); dismiss() }
 
                     AccountHeader("APP-VERSION")
                     AppUpdateCard()
 
-                    AccountHeader("SERVER")
-                    ForEach(app.savedServers, id: \.self) { s in
-                        Button { Task { await app.switchServer(s); dismiss() } } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "server.rack").frame(width: 24).foregroundStyle(Theme.sub)
-                                Text(s).font(.system(size: 14)).foregroundStyle(Theme.text).lineLimit(1)
-                                Spacer()
-                                if s == app.serverURL { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
-                            }.padding(.vertical, 8).padding(.horizontal).contentShape(Rectangle())
-                        }.buttonStyle(.pressable)
-                    }
-                    AccountAction(icon: "plus.circle", label: "Server hinzufügen / ändern") { app.changeServer(); dismiss() }
-
+                    // Werkzeuge, Server und Profile nur für Admins (20.12.2026, Max), wie am PC
                     if isAdmin {
                         Divider().background(Theme.input).padding(.vertical, 8)
-                        AccountHeader("ADMIN — PROFILE")
+                        AccountHeader("ADMIN")
+                        AccountAction(icon: "wrench.and.screwdriver.fill", label: "Konsole (Status & Befehle)") { showConsole = true }
+                        AccountAction(icon: "moon.stars.fill", label: "Schlafen-Playlists") { showSleep = true }
+
+                        AccountHeader("SERVER")
+                        ForEach(app.savedServers, id: \.self) { s in
+                            Button { Task { await app.switchServer(s); dismiss() } } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "server.rack").frame(width: 24).foregroundStyle(Theme.sub)
+                                    Text(s).font(.system(size: 14)).foregroundStyle(Theme.text).lineLimit(1)
+                                    Spacer()
+                                    if s == app.serverURL { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                }.padding(.vertical, 8).padding(.horizontal).contentShape(Rectangle())
+                            }.buttonStyle(.pressable)
+                        }
+                        AccountAction(icon: "plus.circle", label: "Server hinzufügen / ändern") { app.changeServer(); dismiss() }
+
+                        AccountHeader("PROFILE")
                         ForEach(profiles) { p in
                             let canPromote = p.is_admin != true
                             let canDemote = p.is_admin == true && p.id != app.profile?.id
@@ -1949,18 +1950,35 @@ struct SettingsView: View {
     ]
     private func rateLabel(_ r: Double) -> String { rateOptions.first { $0.0 == r }?.1 ?? "\(r)x" }
 
+    // Gleiche Gruppen wie am PC (static/js/einstellungen.js): Profil, Klang, Wiedergabe, Darstellung,
+    // Dieses Gerät, Admin. „Admin“ nur bei Admin-Profilen (20.12.2026, Max).
+    private var isAdmin: Bool { app.profile?.is_admin == true }
+    private let laender: [(String, String)] = [
+        ("DE", "Deutschland"), ("NL", "Niederlande"), ("AT", "Österreich"), ("CH", "Schweiz"),
+        ("US", "USA"), ("GB", "Großbritannien"),
+    ]
+    private func landLabel(_ c: String) -> String { laender.first { $0.0 == c.uppercased() }?.1 ?? c }
+
+    @ViewBuilder private func zeile(_ titel: String, _ unter: String = "") -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(titel).font(.system(size: 15)).foregroundStyle(Theme.text)
+            if !unter.isEmpty { Text(unter).font(.caption2).foregroundStyle(Theme.mute) }
+        }
+    }
+    @ViewBuilder private func auswahlLabel(_ text: String) -> some View {
+        HStack {
+            Text(text).foregroundStyle(Theme.text)
+            Spacer()
+            Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
+        }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    // Profil
                     SettingsGroup("PROFIL") {
                         SettingsField(label: "Name", text: $name) { saveProfile() }
-                        SettingsField(label: "Land", text: $country, autoCaps: true) { saveProfile() }
-                        Toggle(isOn: $hideForeign) {
-                            Text("Fremdsprachige Playlists ausblenden").font(.system(size: 15)).foregroundStyle(Theme.text)
-                        }.tint(Theme.accent).onChange(of: hideForeign) { _ in if loaded { saveProfile() } }
-                        // Profil-Farbe (wie in der PWA) — faerbt das Account-Avatar
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Farbe").font(.system(size: 15)).foregroundStyle(Theme.text)
                             HStack(spacing: 14) {
@@ -1986,72 +2004,40 @@ struct SettingsView: View {
                                 Spacer()
                             }
                         }
-                    }
-                    // Darstellung
-                    SettingsGroup("DARSTELLUNG") {
-                        Toggle(isOn: $app.liquidGlass) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("iOS 26.5 Design").font(.system(size: 15)).foregroundStyle(Theme.text)
-                                Text("Liquid Glass, schwebende Controls und native Aktionsflächen. Ausschalten = klassischer Discover-Look.").font(.caption2).foregroundStyle(Theme.mute)
-                            }
-                        }.tint(Theme.accent)
-                        .onChange(of: app.liquidGlass) { _ in configureAppearance(glass: app.liquidGlass) }
-                        // App-Logo: je Profil, dieselbe Auswahl wie in der PWA und im Programm
-                        AppLogoPicker(selected: $appLogo) { id in
-                            appLogo = id
-                            AppLogo.apply(id, erzwingen: true)
-                            Task { await app.api.saveSettings(["app_logo": id]) }
-                        }
-                    }
-                    // Sync / Geraete-Name
-                    SettingsGroup("GERÄT (SYNC)") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Geräte-Name").font(.system(size: 15)).foregroundStyle(Theme.text)
-                            Text("So erscheint dieses Gerät bei anderen (Fernsteuerung/Senden).")
-                                .font(.caption2).foregroundStyle(Theme.mute)
-                            TextField(UIDevice.current.name, text: $syncDeviceName)
-                                .foregroundStyle(Theme.text).padding(10)
-                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Nach Pause erreichbar").font(.system(size: 15)).foregroundStyle(Theme.text)
-                            Text("So lange lässt sich die Wiedergabe vom PC aufs gesperrte iPhone holen. Kostet etwas Akku.")
-                                .font(.caption2).foregroundStyle(Theme.mute)
+                            zeile("Empfehlungs-Land")
                             Menu {
-                                ForEach([(0, "Aus"), (15, "15 Minuten"), (30, "30 Minuten"), (60, "1 Stunde"), (120, "2 Stunden")], id: \.0) { opt in
-                                    Button(opt.1) { keepAliveMin = opt.0 }
+                                ForEach(laender, id: \.0) { opt in
+                                    Button(opt.1) { country = opt.0; saveProfile() }
+                                }
+                            } label: { auswahlLabel(landLabel(country)) }
+                        }
+                        Toggle(isOn: $hideForeign) { zeile("Fremdsprachige Playlists ausblenden") }
+                            .tint(Theme.accent).onChange(of: hideForeign) { _ in if loaded { saveProfile() } }
+                    }
+
+                    SettingsGroup("KLANG") {
+                        Toggle(isOn: $normalize) { zeile("Lautstärke normalisieren", "Laute Songs leiser ziehen") }
+                            .tint(Theme.accent).onChange(of: normalize) { _ in if loaded { saveSettings() } }
+                        Toggle(isOn: Binding(get: { player.klangraumAn }, set: { player.klangraumSetzen($0) })) {
+                            zeile("Voller Klang bei leiser Lautstärke",
+                                  player.klangraumAusgabe.isEmpty ? "" : "Für \(player.klangraumAusgabe)")
+                        }.tint(Theme.accent).accessibilityIdentifier("settings.klangraum")
+                        VStack(alignment: .leading, spacing: 6) {
+                            zeile("Equalizer", "Klang-Preset (experimentell)")
+                            Menu {
+                                ForEach(Array(EQPreset.all.enumerated()), id: \.offset) { idx, p in
+                                    Button(p.name) { player.eqPresetIndex = idx }
                                 }
                             } label: {
-                                HStack {
-                                    Text(keepAliveMin == 0 ? "Aus" : (keepAliveMin >= 60 ? "\(keepAliveMin / 60) \(keepAliveMin == 60 ? "Stunde" : "Stunden")" : "\(keepAliveMin) Minuten"))
-                                        .foregroundStyle(Theme.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
-                                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                                auswahlLabel(EQPreset.all.indices.contains(player.eqPresetIndex) ? EQPreset.all[player.eqPresetIndex].name : "Aus")
                             }
                         }
                     }
-                    // Wiedergabe
+
                     SettingsGroup("WIEDERGABE") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Offline-Buffer").font(.system(size: 15)).foregroundStyle(Theme.text)
-                            Text("Songs vorladen für unterbrochene Verbindung").font(.caption2).foregroundStyle(Theme.mute)
-                            Menu {
-                                ForEach(bufferOptions, id: \.0) { opt in
-                                    Button(opt.1) { prebuffer = opt.0; player.prebufferCount = opt.0; UserDefaults.standard.set(opt.0, forKey: "prebufferCount"); if loaded { saveSettings() } }
-                                }
-                            } label: {
-                                HStack {
-                                    Text(bufferLabel(prebuffer)).foregroundStyle(Theme.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
-                                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Übergang zwischen Songs").font(.system(size: 15)).foregroundStyle(Theme.text)
-                            Text("Lückenlos lässt die Stille am Ende und Anfang weg, Automix blendet nach Ausklang und Tempo. Gilt auch am PC.")
-                                .font(.caption2).foregroundStyle(Theme.mute)
+                            zeile("Übergang zwischen Songs", "Gilt auch am PC")
                             Menu {
                                 ForEach(uebergangOptions, id: \.0) { opt in
                                     Button(opt.1) {
@@ -2059,13 +2045,7 @@ struct SettingsView: View {
                                         Task { await app.api.saveSettings(["uebergang": opt.0]) }
                                     }
                                 }
-                            } label: {
-                                HStack {
-                                    Text(uebergangLabel(player.uebergang)).foregroundStyle(Theme.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
-                                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
+                            } label: { auswahlLabel(uebergangLabel(player.uebergang)) }
                             .accessibilityIdentifier("settings.uebergang")
                             if player.uebergang == "blende" || player.uebergang == "automix" {
                                 Text(player.uebergang == "automix" ? "Überblenden, wenn ein Song nicht gemessen ist" : "Überblenden")
@@ -2077,95 +2057,94 @@ struct SettingsView: View {
                                             Task { await app.api.saveSettings(["blende_sek": opt.0]) }
                                         }
                                     }
-                                } label: {
-                                    HStack {
-                                        Text(crossfadeLabel(player.crossfadeSeconds)).foregroundStyle(Theme.text)
-                                        Spacer()
-                                        Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
-                                    }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
-                                }
+                                } label: { auswahlLabel(crossfadeLabel(player.crossfadeSeconds)) }
                             }
                         }
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Wiedergabe-Tempo").font(.system(size: 15)).foregroundStyle(Theme.text)
-                            Text("Geschwindigkeit (Podcasts/Songs) — Tonhöhe bleibt").font(.caption2).foregroundStyle(Theme.mute)
+                            zeile("Wiedergabe-Tempo", "Tonhöhe bleibt")
                             Menu {
                                 ForEach(rateOptions, id: \.0) { opt in
                                     Button(opt.1) { player.playbackRate = opt.0 }
                                 }
-                            } label: {
-                                HStack {
-                                    Text(rateLabel(player.playbackRate)).foregroundStyle(Theme.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
-                                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
+                            } label: { auswahlLabel(rateLabel(player.playbackRate)) }
                         }
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Equalizer").font(.system(size: 15)).foregroundStyle(Theme.text)
-                            Text("Klang-Preset (experimentell)").font(.caption2).foregroundStyle(Theme.mute)
+                            zeile("Offline-Puffer", "Songs vorladen, falls die Verbindung abreißt")
                             Menu {
-                                ForEach(Array(EQPreset.all.enumerated()), id: \.offset) { idx, p in
-                                    Button(p.name) { player.eqPresetIndex = idx }
+                                ForEach(bufferOptions, id: \.0) { opt in
+                                    Button(opt.1) { prebuffer = opt.0; player.prebufferCount = opt.0; UserDefaults.standard.set(opt.0, forKey: "prebufferCount"); if loaded { saveSettings() } }
+                                }
+                            } label: { auswahlLabel(bufferLabel(prebuffer)) }
+                        }
+                    }
+
+                    SettingsGroup("DARSTELLUNG") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            zeile("App-Logo")
+                            // je Profil, dieselbe Auswahl wie in der PWA und im Programm
+                            AppLogoPicker(selected: $appLogo) { id in
+                                appLogo = id
+                                AppLogo.apply(id, erzwingen: true)
+                                Task { await app.api.saveSettings(["app_logo": id]) }
+                            }
+                        }
+                        Toggle(isOn: $app.liquidGlass) {
+                            zeile("iOS 26.5 Design", "Liquid Glass. Aus = klassischer Discover-Look")
+                        }.tint(Theme.accent)
+                        .onChange(of: app.liquidGlass) { _ in configureAppearance(glass: app.liquidGlass) }
+                    }
+
+                    SettingsGroup("DIESES GERÄT") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            zeile("Geräte-Name", "So erscheint das iPhone bei anderen Geräten")
+                            TextField(UIDevice.current.name, text: $syncDeviceName)
+                                .foregroundStyle(Theme.text).padding(10)
+                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            zeile("Nach Pause erreichbar", "So lange lässt sich die Wiedergabe vom PC aufs gesperrte iPhone holen")
+                            Menu {
+                                ForEach([(0, "Aus"), (15, "15 Minuten"), (30, "30 Minuten"), (60, "1 Stunde"), (120, "2 Stunden")], id: \.0) { opt in
+                                    Button(opt.1) { keepAliveMin = opt.0 }
                                 }
                             } label: {
-                                HStack {
-                                    Text(EQPreset.all.indices.contains(player.eqPresetIndex) ? EQPreset.all[player.eqPresetIndex].name : "Aus").foregroundStyle(Theme.text)
-                                    Spacer()
-                                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
-                                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                                auswahlLabel(keepAliveMin == 0 ? "Aus" : (keepAliveMin >= 60 ? "\(keepAliveMin / 60) \(keepAliveMin == 60 ? "Stunde" : "Stunden")" : "\(keepAliveMin) Minuten"))
                             }
                         }
-                        Toggle(isOn: Binding(get: { player.klangraumAn }, set: { player.klangraumSetzen($0) })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Voller Klang bei leiser Lautstärke").font(.system(size: 15)).foregroundStyle(Theme.text)
-                                if !player.klangraumAusgabe.isEmpty {
-                                    Text("Für \(player.klangraumAusgabe)").font(.caption2).foregroundStyle(Theme.mute)
+                    }
+
+                    if isAdmin {
+                        SettingsGroup("ADMIN") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                zeile("Spotify-Cookie (sp_dc)", app.profile?.has_spotify_cookie == true ? "Gesetzt" : "Fehlt oder abgelaufen")
+                                HStack(spacing: 8) {
+                                    TextField("sp_dc-Wert einfügen", text: $cookie)
+                                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                                        .foregroundStyle(Theme.text).padding(10)
+                                        .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                                    Button {
+                                        guard let id = app.profile?.id, !cookie.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                                        Task {
+                                            let ok = await app.api.setSpotifyCookie(id, sp_dc: cookie.trimmingCharacters(in: .whitespaces))
+                                            cookieMsg = ok ? "Gespeichert, Spotify neu verbunden" : "Fehler beim Speichern"
+                                            if ok { cookie = ""; if let p = try? await app.api.profiles().first(where: { $0.id == id }) { app.profile = p } }
+                                        }
+                                    } label: {
+                                        Text("Speichern").font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                                            .padding(.horizontal, 12).padding(.vertical, 10)
+                                            .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 8))
+                                    }
                                 }
+                                if !cookieMsg.isEmpty { Text(cookieMsg).font(.caption).foregroundStyle(Theme.sub) }
                             }
-                        }.tint(Theme.accent).accessibilityIdentifier("settings.klangraum")
-                        Toggle(isOn: $normalize) {
-                            Text("Lautstärke normalisieren").font(.system(size: 15)).foregroundStyle(Theme.text)
-                        }.tint(Theme.accent).onChange(of: normalize) { _ in if loaded { saveSettings() } }
-                    }
-
-                    // Auto-Download (Smart-Cache)
-                    SettingsGroup("AUTO-DOWNLOAD (SMART-CACHE)") {
-                        Toggle(isOn: $scEnabled) {
-                            Text("Oft gehörte Songs automatisch auf den Server laden")
-                                .font(.system(size: 15)).foregroundStyle(Theme.text)
-                        }.tint(Theme.accent).onChange(of: scEnabled) { _ in if loaded { saveSmartCache() } }
-                        SCField(label: "...ab so vielen Sekunden gehört (0 = aus)", value: $scSec) { if loaded { saveSmartCache() } }
-                        SCField(label: "...ODER ab so viel % der Songlänge (0 = aus)", value: $scPct) { if loaded { saveSmartCache() } }
-                        SCField(label: "...ODER nach so vielen Wiedergaben (0 = aus)", value: $scPlays) { if loaded { saveSmartCache() } }
-                    }
-                    // Spotify-Cookie
-                    SettingsGroup("SPOTIFY-COOKIE (sp_dc)") {
-                        Text("Cookie-Status: \(app.profile?.has_spotify_cookie == true ? "✓ gesetzt" : "fehlt / abgelaufen")")
-                            .font(.system(size: 14)).foregroundStyle(app.profile?.has_spotify_cookie == true ? Theme.accent : Theme.sub)
-                        TextField("sp_dc-Wert einfügen", text: $cookie)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never)
-                            .foregroundStyle(Theme.text).padding(10)
-                            .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
-                        Button {
-                            guard let id = app.profile?.id, !cookie.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                            Task {
-                                let ok = await app.api.setSpotifyCookie(id, sp_dc: cookie.trimmingCharacters(in: .whitespaces))
-                                cookieMsg = ok ? "Gespeichert ✓ — Spotify neu verbunden" : "Fehler beim Speichern"
-                                if ok { cookie = ""; if let p = try? await app.api.profiles().first(where: { $0.id == id }) { app.profile = p } }
-                            }
-                        } label: {
-                            Text("Cookie speichern").font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
-                                .frame(maxWidth: .infinity).padding(.vertical, 10)
-                                .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 8))
+                            Toggle(isOn: $scEnabled) {
+                                zeile("Auto-Download", "Oft gehörte Songs automatisch auf den Server laden")
+                            }.tint(Theme.accent).onChange(of: scEnabled) { _ in if loaded { saveSmartCache() } }
+                            SCField(label: "ab so vielen Sekunden gehört (0 = aus)", value: $scSec) { if loaded { saveSmartCache() } }
+                            SCField(label: "oder ab so viel % der Songlänge (0 = aus)", value: $scPct) { if loaded { saveSmartCache() } }
+                            SCField(label: "oder nach so vielen Wiedergaben (0 = aus)", value: $scPlays) { if loaded { saveSmartCache() } }
                         }
-                        if !cookieMsg.isEmpty { Text(cookieMsg).font(.caption).foregroundStyle(Theme.sub) }
-                        Text("sp_dc holst du im Browser: open.spotify.com → eingeloggt → Entwicklertools → Application → Cookies → sp_dc.")
-                            .font(.caption2).foregroundStyle(Theme.mute)
                     }
-
-                    Text("Synchronisiert mit deinem Profil (gleiche Werte wie in der PWA).")
-                        .font(.caption2).foregroundStyle(Theme.mute).padding(.horizontal)
                 }.padding(.vertical, 16)
             }
             .scrollContentBackground(.hidden).background(Theme.bg)

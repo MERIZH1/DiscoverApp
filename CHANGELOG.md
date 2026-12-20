@@ -3,6 +3,10 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.68 — Einstellungen aufgeräumt
+- Die Einstellungen sind wie am PC in Gruppen sortiert: Profil, Klang, Wiedergabe, Darstellung, Dieses Gerät. Das Land wählst du jetzt aus einer Liste.
+- Technisches (Spotify-Cookie, Auto-Download, Konsole, Server, Profile) sehen nur noch Admins.
+
 ## v1.1.67 — Voller Klang bei leiser Lautstärke
 - Hörst du leise, hebt die App Bass, Höhen, Breite und Raum an, damit Songs nicht flach klingen. Je leiser, desto mehr, laut gehört bleibt alles unverändert. Standardmäßig an. Der Schalter in den Einstellungen gilt für das gerade verbundene Gerät (Kopfhörer, Auto, Lautsprecher) und wird je Gerät gemerkt.
 
