@@ -1096,9 +1096,9 @@ struct AenderungenAnsicht: View {
 
     static func text(_ eintrag: ComposeDateien.Aenderung) -> String {
         switch eintrag.kind {
-        case "add": "angelegt"
-        case "remove": "entfernt"
-        case "update": "aktualisiert"
+        case "add": return "angelegt"
+        case "remove": return "entfernt"
+        case "update": return "aktualisiert"
         default:
             let felder = (eintrag.fields ?? []).map { feld in
                 ["image": "Image", "restart": "Neustart", "environment": "Variablen", "ports": "Ports", "yaml": "YAML"][feld] ?? feld
