@@ -126,7 +126,7 @@ struct AnmeldeAnsicht: View {
                         case .success(let code):
                             Task { await hub.anmeldenMitCode(code) }
                         case .failure(let fehler):
-                            let abgebrochen = (fehler as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+                            let abgebrochen = (fehler as? HubAuthenticationError) == .cancelled
                             if !abgebrochen { hub.anmeldeFehler = fehler.localizedDescription }
                         }
                     }

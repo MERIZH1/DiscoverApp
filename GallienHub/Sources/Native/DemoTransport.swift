@@ -52,6 +52,10 @@ struct DemoTransport: HubTransport {
         case "/api/audit": return protokoll()
         case "/api/host": return serverHelfer()
         case "/api/metrics/live": return liveLeistung()
+        case "/api/media/now-playing": return laeuftGerade()
+        case "/api/media/calendar": return kalender()
+        case "/api/media/cleanup": return aufraeumen()
+        case "/api/media/notify": return ["enabled": true, "configured": true]
         case "/api/seerr/accounts":
             return ["accounts": [["id": 1, "name": "Alex"], ["id": 2, "name": "Sam"], ["id": 3, "name": "Besuch"]]]
         default: break
@@ -384,6 +388,43 @@ struct DemoTransport: HubTransport {
                     "episodes": folgen]
         }
         return daten
+    }
+
+    private func iso(_ sekunden: TimeInterval) -> String {
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime]
+        return format.string(from: Date().addingTimeInterval(sekunden))
+    }
+
+    private func laeuftGerade() -> [String: Any] {
+        ["available": true, "sessions": [
+            ["id": "demo1", "user": "Alex", "device": "Wohnzimmer-TV", "client": "Jellyfin Android TV", "kind": "episode",
+             "title": "Nordlicht", "subtitle": "S02E04 · Polarnacht", "progress": 37.5, "paused": false,
+             "ends_at": iso(31 * 60), "method": "Transcode",
+             "transcode": ["video": "h264", "audio": "direkt", "hardware": "vaapi", "reasons": ["Videoformat kann das Gerät nicht"]]],
+        ] as [[String: Any]]]
+    }
+
+    private func kalender() -> [String: Any] {
+        ["items": [
+            ["date": iso(3 * 3600), "kind": "episode", "title": "Nordlicht", "subtitle": "S02E05 · Eisgang", "premiere": false,
+             "has_file": false, "source": "sonarr", "arr_id": 1],
+            ["date": iso(26 * 3600), "kind": "episode", "title": "Hafenstadt", "subtitle": "S03E01 · Ankunft", "premiere": true,
+             "has_file": false, "source": "sonarr", "arr_id": 2],
+            ["date": iso(4 * 86400), "kind": "movie", "title": "Der lange Sommer", "subtitle": "Digital", "premiere": false,
+             "has_file": false, "source": "radarr", "arr_id": 3],
+        ] as [[String: Any]]]
+    }
+
+    private func aufraeumen() -> [String: Any] {
+        ["users": ["Alex", "Sam"],
+         "items": [
+            ["source": "radarr", "arr_id": 3, "tmdb_id": 3, "media_type": "movie", "title": "Der lange Sommer", "size_bytes": 41_000_000_000,
+             "watched_by": ["Alex", "Sam"], "started_by": [], "in_jellyfin": true, "suggestion": "watched"],
+            ["source": "sonarr", "arr_id": 2, "tmdb_id": 2, "media_type": "tv", "title": "Hafenstadt", "size_bytes": 96_000_000_000,
+             "watched_by": [], "started_by": ["Sam"], "in_jellyfin": true],
+         ] as [[String: Any]],
+         "summary": ["total_bytes": 137_000_000_000, "suggested_bytes": 41_000_000_000, "suggested": 1]]
     }
 
     private func liveLeistung() -> [String: Any] {

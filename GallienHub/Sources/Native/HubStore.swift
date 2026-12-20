@@ -108,6 +108,10 @@ final class HubStore {
     var verlauf: [Messverlauf.Punkt] = []
     var verlaufBereich = "24h"
     var downloads: Downloads?
+    /// Was in Jellyfin gerade läuft.
+    var wiedergaben: [Wiedergabe] = []
+    /// Angekündigte Folgen und Filme der nächsten Wochen.
+    var termine: [Termin] = []
     var ereignisse: Ereignisse?
     var autopilot: [AutopilotRegel] = []
     var medien: MedienUebersicht?
@@ -335,11 +339,13 @@ final class HubStore {
         async let d: Void = ladeEreignisse()
         async let e: Void = ladeMedien()
         async let f: Void = ladeZuletzt()
+        async let g: Void = ladeWiedergaben()
+        async let h: Void = ladeTermine()
         // Nach einer Offline-Phase auch die Sitzungsdaten (CSRF) erneuern.
         if offlineStand != nil, !demo, let frisch: Bootstrap = try? await laden("/api/bootstrap") {
             bootstrap = frisch
         }
-        _ = await (a, b, c, d, e, f)
+        _ = await (a, b, c, d, e, f, g, h)
         await aktualisiereWidget()
         await sendeAbsturzberichte()
     }
@@ -444,6 +450,20 @@ final class HubStore {
     func ladeDownloads() async {
         if let werte: Downloads = await still({ try await laden("/api/integrations/sabnzbd") }) {
             downloads = werte
+            if !demo { DownloadAnzeige.aktualisiere(werte) }
+        }
+    }
+
+    /// Ohne Zwischenspeicher: Eine alte „läuft gerade“-Liste wäre falsch.
+    func ladeWiedergaben() async {
+        guard let daten = try? await anfrage("GET", "/api/media/now-playing"),
+              let werte = try? HubJSON.decoder.decode(Wiedergaben.self, from: daten) else { return }
+        wiedergaben = werte.sessions ?? []
+    }
+
+    func ladeTermine() async {
+        if let werte: Kalender = await still({ try await laden("/api/media/calendar?days=30") }) {
+            termine = werte.items
         }
     }
 

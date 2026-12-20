@@ -55,6 +55,12 @@ struct ServerAnsicht: View {
                             }
                             .padding(.vertical, 4)
                         }
+                        if hub.istAdmin {
+                            NavigationLink { AufraeumenAnsicht() } label: {
+                                Label("Speicher aufräumen", systemImage: "sparkles")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                        }
                     }
                     .glasZeile()
                 }

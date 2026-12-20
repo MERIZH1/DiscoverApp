@@ -27,7 +27,9 @@ struct StartAnsicht: View {
                     kopf
                     kennzahlen
                     if !hub.offeneEreignisse.isEmpty { aufmerksamkeit }
+                    if !hub.wiedergaben.isEmpty { LaeuftGeradeAbschnitt() }
                     if !regalEintraege.isEmpty { medienRegal }
+                    if !DemnaechstRegal.eintraege(hub.termine).isEmpty { DemnaechstRegal() }
                     favoriten
                     if !hub.zuletzt.isEmpty { zuletzt }
                 }
@@ -67,11 +69,17 @@ struct StartAnsicht: View {
             .navigationDestination(for: StartZiel.self) { _ in ZentraleAnsicht() }
             .navigationDestination(for: MedienWunsch.self) { WunschZiel(wunsch: $0) }
             .navigationDestination(for: TitelZiel.self) { TitelDetail(ziel: $0) }
+            .navigationDestination(for: KalenderZiel.self) { _ in KalenderAnsicht() }
+            .navigationDestination(for: AufraeumenZiel.self) { _ in AufraeumenAnsicht() }
             .sheet(isPresented: $profilOffen) { ProfilAnsicht() }
             .task {
+                var takt = 0
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(5))
                     await hub.ladeMesswerte()
+                    takt += 1
+                    // Alle zehn Sekunden: wer schaut gerade was.
+                    if takt.isMultiple(of: 2) { await hub.ladeWiedergaben() }
                 }
             }
         }
@@ -703,6 +711,7 @@ struct ProfilAnsicht: View {
     @ObservedObject private var mitteilungen = HubNotificationCoordinator.shared
     @State private var abmeldenFragen = false
     @AppStorage(HubNotificationCoordinator.ueberNtfyKey) private var ueberNtfy = false
+    @AppStorage(DownloadAnzeige.schalterKey) private var downloadAnzeige = true
     @State private var testLaeuft = false
     @State private var stabilitaet: String?
 
@@ -753,15 +762,20 @@ struct ProfilAnsicht: View {
                         }
                         .disabled(testLaeuft)
                         Toggle("Warnungen nur über ntfy", isOn: $ueberNtfy)
+                        if hub.istAdmin { MedienMeldenSchalter() }
                     } header: {
                         Text("Aufs Handy (ntfy)")
                     } footer: {
-                        Text("In der ntfy-App diesen Server und dieses Thema abonnieren. Warnungen kommen dann sofort — auch wenn die App geschlossen ist. Ein Tipp darauf öffnet die Zentrale.")
+                        Text("In der ntfy-App diesen Server und dieses Thema abonnieren. Warnungen kommen dann sofort — auch wenn die App geschlossen ist. Ein Tipp darauf öffnet die Zentrale. Neue Folgen und Filme kommen über denselben Kanal.")
                     }
                     .glasZeile()
                 }
 
                 Section("Mitteilungen") {
+                    Toggle("Downloads auf dem Sperrbildschirm", isOn: $downloadAnzeige)
+                        .onChange(of: downloadAnzeige) { _, an in
+                            if an { DownloadAnzeige.aktualisiere(hub.downloads) } else { DownloadAnzeige.beendeAlle() }
+                        }
                     LabeledContent("Serverhinweise") {
                         Text(ueberNtfy ? "Über ntfy" : mitteilungsText).foregroundStyle(.secondary)
                     }

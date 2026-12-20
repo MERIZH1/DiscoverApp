@@ -4,6 +4,8 @@ import UIKit
 struct MedienAnsicht: View {
     @Environment(HubStore.self) private var hub
     @State private var anfrageOffen = false
+    @State private var kalenderOffen = false
+    @State private var aufraeumenOffen = false
 
     var body: some View {
         @Bindable var hub = hub
@@ -30,9 +32,22 @@ struct MedienAnsicht: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { kalenderOffen = true } label: { Label("Demnächst", systemImage: "calendar") }
+                        if hub.istAdmin {
+                            Button { aufraeumenOffen = true } label: { Label("Speicher aufräumen", systemImage: "sparkles") }
+                        }
+                    } label: {
+                        Label("Mehr", systemImage: "ellipsis")
+                    }
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { anfrageOffen = true } label: { Label("Neu anfragen", systemImage: "plus") }
                 }
             }
+            .navigationDestination(isPresented: $kalenderOffen) { KalenderAnsicht() }
+            .navigationDestination(isPresented: $aufraeumenOffen) { AufraeumenAnsicht() }
             .sheet(isPresented: $anfrageOffen) { AnfrageAnsicht() }
             .navigationDestination(for: MedienWunsch.self) { WunschZiel(wunsch: $0) }
             .navigationDestination(for: TitelZiel.self) { TitelDetail(ziel: $0) }

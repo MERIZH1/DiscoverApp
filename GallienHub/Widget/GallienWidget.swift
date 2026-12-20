@@ -238,5 +238,6 @@ struct ServerStatusWidget: Widget {
 struct GallienWidgets: WidgetBundle {
     var body: some Widget {
         ServerStatusWidget()
+        DownloadLiveActivity()
     }
 }
