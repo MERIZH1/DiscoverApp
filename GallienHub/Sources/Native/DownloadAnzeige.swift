@@ -29,10 +29,9 @@ enum DownloadAnzeige {
                 stand.beginn = nil
                 stand.ende = nil
                 stand.anzahl = 0
-                Task {
-                    await aktivitaet.end(ActivityContent(state: stand, staleDate: nil),
-                                         dismissalPolicy: .after(.now.addingTimeInterval(15 * 60)))
-                }
+                let kennung = aktivitaet.id
+                let schluss = stand
+                Task { await beende(kennung, stand: schluss, nach: 15 * 60) }
             }
             return
         }
@@ -58,23 +57,39 @@ enum DownloadAnzeige {
             ende: ende,
             abgeschlossen: false
         )
-        let inhalt = ActivityContent(state: stand, staleDate: (ende ?? .now).addingTimeInterval(30 * 60))
+        let veraltet = (ende ?? .now).addingTimeInterval(30 * 60)
 
         if let aktivitaet = laufende.first(where: { !$0.content.state.abgeschlossen }) {
             guard wesentlichAnders(aktivitaet.content.state, stand) else { return }
-            Task { await aktivitaet.update(inhalt) }
+            let kennung = aktivitaet.id
+            Task { await zeige(kennung, stand: stand, veraltet: veraltet) }
         } else if UIApplication.shared.applicationState == .active {
             // Neu anlegen geht nur im Vordergrund.
-            for alt in laufende {
-                Task { await alt.end(nil, dismissalPolicy: .immediate) }
+            for kennung in laufende.map(\.id) {
+                Task { await beende(kennung, stand: nil, nach: nil) }
             }
-            _ = try? Activity.request(attributes: DownloadAktivitaet(), content: inhalt, pushType: nil)
+            _ = try? Activity.request(attributes: DownloadAktivitaet(), content: ActivityContent(state: stand, staleDate: veraltet), pushType: nil)
         }
     }
 
     static func beendeAlle() {
-        for aktivitaet in Activity<DownloadAktivitaet>.activities {
-            Task { await aktivitaet.end(nil, dismissalPolicy: .immediate) }
+        for kennung in Activity<DownloadAktivitaet>.activities.map(\.id) {
+            Task { await beende(kennung, stand: nil, nach: nil) }
+        }
+    }
+
+    // `Activity` ist nicht Sendable — deshalb holen sich diese Helfer die
+    // Aktivität selbst, statt sie vom MainActor herübergereicht zu bekommen.
+    nonisolated private static func beende(_ kennung: String, stand: DownloadAktivitaet.ContentState?, nach sekunden: TimeInterval?) async {
+        for aktivitaet in Activity<DownloadAktivitaet>.activities where aktivitaet.id == kennung {
+            let regel: ActivityUIDismissalPolicy = sekunden.map { .after(.now.addingTimeInterval($0)) } ?? .immediate
+            await aktivitaet.end(stand.map { ActivityContent(state: $0, staleDate: nil) }, dismissalPolicy: regel)
+        }
+    }
+
+    nonisolated private static func zeige(_ kennung: String, stand: DownloadAktivitaet.ContentState, veraltet: Date) async {
+        for aktivitaet in Activity<DownloadAktivitaet>.activities where aktivitaet.id == kennung {
+            await aktivitaet.update(ActivityContent(state: stand, staleDate: veraltet))
         }
     }
 
