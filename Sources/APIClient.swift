@@ -682,6 +682,17 @@ final class APIClient: ObservableObject {
               let r = try? JSONDecoder().decode(YTCandidatesResponse.self, from: d) else { return [] }
         return r.candidates ?? []
     }
+    /// Stand der Zuordnung einer Playlist; offene Songs ordnet der Server im Hintergrund zu (AUFTRAG 4.7).
+    func zuordnung(_ tracks: [Track]) async -> ZuordnungStand? {
+        let liste: [[String: Any]] = tracks.filter { !$0.uri.isEmpty }.map { t in
+            ["uri": t.uri, "name": t.name, "artist": t.artist, "album": t.album ?? "",
+             "duration_ms": t.duration_ms ?? 0,
+             "lokal": t.downloaded == true || t.isLocal || t.uri.hasPrefix("upload:")]
+        }
+        guard !liste.isEmpty,
+              let d = try? await data("/api/yt/zuordnung", method: "POST", json: ["tracks": liste]) else { return nil }
+        return try? JSONDecoder().decode(ZuordnungStand.self, from: d)
+    }
     /// Alles fürs Fenster „Match von Hand fixen“: ohne q/link die Suche wie beim Abspielen,
     /// mit q eine eigene Suche, mit link genau dieses Video.
     func ytFixKandidaten(_ t: Track, q: String? = nil, link: String? = nil) async -> YTFixResponse? {

@@ -3473,6 +3473,9 @@ struct TrackListView: View {
     @State private var showYouTubeShare = false
     @State private var albumInfo: PlaylistTracksResponse?
     @State private var anhang: PlaylistAnhang?
+    @State private var zuo: ZuordnungStand?
+    @State private var showZuo = false
+    @State private var zuoRunde = 0          // nach „Match von Hand fixen“ neu zählen
     private var selectedTracks: [Track] { (tracks + recs).filter { selected.contains($0.uri) } }
     private func toggleSel(_ uri: String) {
         if selected.contains(uri) { selected.remove(uri) } else { selected.insert(uri) }
@@ -3683,6 +3686,26 @@ struct TrackListView: View {
                 }
                 .padding(.bottom, 16)
                 if let a = anhang { PlaylistAnhangView(anhang: a) }
+                if let z = zuo, let zeile = z.zeile {
+                    Button { if !z.nurOffen { showZuo = true } } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.circle")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(z.nurOffen ? Theme.sub : Color(red: 1, green: 0.78, blue: 0.34))
+                            Text(zeile).font(.system(size: 13)).foregroundStyle(Theme.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if !z.nurOffen {
+                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.sub)
+                            }
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .padding(.horizontal).padding(.bottom, 8)
+                    .accessibilityIdentifier("playlist.zuordnung")
+                }
                 // Tracks (nummeriert)
                 if loading && tracks.isEmpty { SkeletonRows().transition(.opacity) }
                 if loadFailed && tracks.isEmpty { LoadFailedView { reload += 1 } }
@@ -3852,6 +3875,22 @@ struct TrackListView: View {
         .sheet(isPresented: $showYouTubeShare) {
             YouTubePlaylistExportSheet(uri: uri, name: title).environmentObject(app)
         }
+        .sheet(isPresented: $showZuo, onDismiss: { zuoRunde += 1 }) {
+            ZuordnungKlaerenSheet(tracks: tracks, stand: zuo?.stand ?? [:])
+                .environmentObject(app).environmentObject(player)
+        }
+        .task(id: "\(uri)|\(tracks.count)|\(loadedReload ?? -1)|\(zuoRunde)") {
+            // Zeile „412 sicher · 6 unsicher · 2 ohne Quelle“ wie am PC. Solange etwas offen ist,
+            // alle 15 s nachfragen, höchstens 10 Minuten; endet von selbst, wenn die Seite zu ist.
+            guard !isAlbum, uri.hasPrefix("spotify:"), !tracks.isEmpty else { zuo = nil; return }
+            for runde in 0...40 {
+                guard let z = await app.api.zuordnung(tracks), !Task.isCancelled else { return }
+                zuo = z
+                if z.offen == 0 || runde == 40 { return }
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                if Task.isCancelled { return }
+            }
+        }
         .overlay(alignment: .bottom) {
             if !copyMsg.isEmpty {
                 Text(copyMsg).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
@@ -3915,6 +3954,60 @@ struct TrackListView: View {
         if let fresh = try? await app.api.recommendations(uri, nocache: true, unbekannt: recsUnbekannt), !fresh.isEmpty {
             await MainActor.run { recs = fresh; app.cacheSet("recs_\(uri)_\(recsUnbekannt ? 1 : 0)", fresh) }
         }
+    }
+}
+
+
+/// „Zuordnung klären“: erst die Songs ohne Quelle, dann die unsicheren. Tipp öffnet „Match von Hand fixen“.
+struct ZuordnungKlaerenSheet: View {
+    let tracks: [Track]
+    let stand: [String: String]
+    @EnvironmentObject var app: AppState
+    @EnvironmentObject var player: PlayerController
+    @Environment(\.dismiss) private var dismiss
+    @State private var fix: Track?
+
+    private var gruppen: [(String, [Track])] {
+        let ohne = tracks.filter { stand[$0.uri] == "o" }
+        let unsicher = tracks.filter { stand[$0.uri] == "u" }
+        return [("Ohne Quelle", ohne), ("Unsicher", unsicher)].filter { !$0.1.isEmpty }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if gruppen.isEmpty {
+                    Text("Alles geklärt.").foregroundStyle(Theme.sub).listRowBackground(Color.clear)
+                }
+                ForEach(gruppen, id: \.0) { name, liste in
+                    Section(name) {
+                        ForEach(liste, id: \.id) { t in
+                            Button { fix = t } label: {
+                                HStack(spacing: 12) {
+                                    Artwork(url: t.image, size: 40, corner: 4)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(t.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                        Text(t.artist).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.sub)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            .listRowBackground(Color.clear)
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle("Zuordnung klären").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() } }
+            }
+            .sheet(item: $fix) { t in YTMatchSheet(track: t).environmentObject(app).environmentObject(player) }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

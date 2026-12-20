@@ -191,6 +191,27 @@ struct YTFixKandidat: Codable, Identifiable {
     var id: String { videoId }
     var schwach: Bool { abgelehnt == true || dauer_passt == false }
 }
+/// Stand der Zuordnung einer Playlist (Server /api/yt/zuordnung, AUFTRAG 4.7):
+/// stand nennt nur die nicht sicheren Songs: "u" unsicher, "o" ohne Quelle, "w" wird zugeordnet.
+struct ZuordnungStand: Codable, Equatable {
+    let ok: Bool?
+    let sicher: Int
+    let unsicher: Int
+    let ohne: Int
+    let offen: Int
+    let stand: [String: String]?
+    /// „412 sicher · 6 unsicher · 2 ohne Quelle“, nil wenn alles sicher ist
+    var zeile: String? {
+        var teile: [String] = []
+        if unsicher > 0 { teile.append("\(unsicher) unsicher") }
+        if ohne > 0 { teile.append("\(ohne) ohne Quelle") }
+        if offen > 0 { teile.append("\(offen) werden zugeordnet") }
+        return teile.isEmpty ? nil : (["\(sicher) sicher"] + teile).joined(separator: " · ")
+    }
+    /// Nur „werden zugeordnet“: nichts zu klären, darum ohne Warnfarbe
+    var nurOffen: Bool { unsicher == 0 && ohne == 0 }
+}
+
 struct YTFixResponse: Codable {
     let ok: Bool?
     let error: String?

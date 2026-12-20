@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.65 — Zuordnung einer Playlist
+- Über einer Playlist steht jetzt wie am PC, wie viele Songs sicher eine Quelle haben, z. B. „195 sicher · 5 unsicher · 2 ohne Quelle“. Tipp darauf zeigt die Songs ohne Quelle und die unsicheren, Tipp auf einen Song öffnet „Match von Hand fixen“. Ist alles sicher, verschwindet die Zeile.
+
 ## v1.1.62 — Genauere Hörspur
 - Die App merkt sich bei jedem Song, wie du reagierst: weiter- oder zurückgedrückt, gespult, pausiert, Lautstärke, Herz, Playlist, Künstlerseite, Songtext, Warteschlange, Zufall und Wiederholen. Daraus lernt „Für dich“, was wirklich passt.
 
