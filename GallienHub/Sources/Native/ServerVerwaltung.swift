@@ -257,6 +257,12 @@ struct ServerVerwaltung: View {
             NavigationLink { ProtokollSuche() } label: {
                 VerwaltungsZeile(symbol: "text.magnifyingglass", farbe: HubFarbe.akzent, titel: "Protokolle durchsuchen", unter: "Alle Dienste auf einmal")
             }
+            NavigationLink { KontenAnsicht() } label: {
+                VerwaltungsZeile(symbol: "person.2.fill", farbe: HubFarbe.tuerkis, titel: "Konten", unter: "Authentik: anlegen, sperren, Passwort, zweiter Faktor")
+            }
+            NavigationLink { KonsoleAnsicht() } label: {
+                VerwaltungsZeile(symbol: "terminal.fill", farbe: HubFarbe.rot, titel: "Root-Konsole", unter: "Befehle als root, mit Face ID")
+            }
         }
         .glasZeile()
     }

@@ -114,6 +114,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID schützt die Root-Konsole des Servers.</string>
 </dict>
 </plist>
 

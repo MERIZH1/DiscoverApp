@@ -26,6 +26,19 @@ struct DemoTransport: HubTransport {
 
     private var jetzt: Int { Int(Date().timeIntervalSince1970) }
 
+    private static let kontoGruppen: [[String: Any]] = [
+        ["pk": "g1", "name": "authentik Admins", "superuser": true, "members": 1],
+        ["pk": "g2", "name": "Gallien Hub Admins", "superuser": false, "members": 1],
+        ["pk": "g3", "name": "Medien", "superuser": false, "members": 3],
+    ]
+
+    private static func konto(_ pk: Int, _ benutzer: String, _ name: String, verwalter: Bool = false, aktiv: Bool = true) -> [String: Any] {
+        let gruppen: [[String: Any]] = verwalter ? [["pk": "g1", "name": "authentik Admins"], ["pk": "g2", "name": "Gallien Hub Admins"]]
+            : [["pk": "g3", "name": "Medien"]]
+        return ["pk": pk, "username": benutzer, "name": name, "email": "", "active": aktiv, "superuser": verwalter,
+                "last_login": Int(Date().timeIntervalSince1970) - pk * 86_400, "groups": gruppen]
+    }
+
     // MARK: - Lesen
 
     private func lesen(_ weg: String, _ abfrage: [String: String]) -> [String: Any] {
@@ -73,9 +86,22 @@ struct DemoTransport: HubTransport {
             return ["query": abfrage["q"] ?? "", "searched": 24, "truncated": false,
                     "results": [["container": "sonarr", "display_name": "Sonarr", "ts": "2026-12-20T09:12:03.000Z",
                                  "line": "[Warn] Demo: Verbindung kurz unterbrochen, neuer Versuch"]]]
+        case "/api/accounts":
+            return ["ready": true, "me": "alex", "service_accounts": 2, "groups": Self.kontoGruppen,
+                    "users": [Self.konto(1, "alex", "Alex", verwalter: true), Self.konto(2, "sam", "Sam"), Self.konto(3, "besuch", "Besuch", aktiv: false)]]
         case "/api/seerr/accounts":
             return ["accounts": [["id": 1, "name": "Alex"], ["id": 2, "name": "Sam"], ["id": 3, "name": "Besuch"]]]
         default: break
+        }
+        if weg.hasPrefix("/api/accounts/") {
+            var konto = Self.konto(2, "sam", "Sam")
+            konto["devices"] = [["name": "iPhone", "kind": "totp", "label": "TOTP-Gerät"]]
+            konto["sessions"] = [["uuid": "demo", "ip": "100.64.0.7", "used": jetzt - 3_600, "agent": "Safari"]]
+            return konto
+        }
+        if weg.hasPrefix("/api/host/console/") {
+            return ["done": true, "ok": true, "exit": 0, "cwd": "/root", "duration": 0.2,
+                    "output": " 09:41:00 up 12 days,  3:02,  0 users,  load average: 0.42, 0.38, 0.35"]
         }
         if weg.hasPrefix("/api/media/seasons/") {
             return ["title": "Leuchtfeuer", "seasons": (1...4).map { n -> [String: Any] in ["number": n, "name": "Staffel \(n)", "episodes": 8 + n,
@@ -121,6 +147,17 @@ struct DemoTransport: HubTransport {
             return ["kind": "action", "title": "Bazarr neu starten", "detail": "Startet den Untertitel-Dienst neu.", "token": "demo", "confirm_label": "Neu starten"]
         }
         if weg.hasSuffix("/preflight") { return ["ok": true, "message": "Alles bereit."] }
+        if weg == "/api/host/console" { return ["ok": true, "id": "demo"] }
+        if weg == "/api/accounts" {
+            return ["user": Self.konto(4, eingabe["username"] as? String ?? "neu", eingabe["name"] as? String ?? ""), "password": "Demo-nur-Beispiel"]
+        }
+        if weg.hasSuffix("/password") { return ["password": "Demo-nur-Beispiel"] }
+        if weg.hasPrefix("/api/accounts/") {
+            if weg.hasSuffix("/logout") || weg.hasSuffix("/mfa-reset") {
+                return ["ok": true, "message": "Erledigt.", "account": Self.konto(2, "sam", "Sam")]
+            }
+            return Self.konto(2, "sam", "Sam")
+        }
         if weg.hasSuffix("/install") { return ["job_id": "demo", "status": "running", "message": "Installation läuft …"] }
         let meldungen: [(String, String)] = [
             ("/restart", "Neustart ausgelöst."), ("/stop", "Dienst gestoppt."), ("/start", "Dienst gestartet."),
