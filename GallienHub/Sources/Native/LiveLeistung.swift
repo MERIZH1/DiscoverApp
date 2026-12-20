@@ -35,7 +35,10 @@ struct LiveLeistung: View {
     private var punkte: [LiveMessung.Punkt] { (messung?.history ?? []).filter { $0.w != nil } }
     private var watt: Double { messung?.powerWatts ?? hub.messwerte?.powerWatts ?? 0 }
     private var ende: Date { punkte.last?.zeit ?? .now }
-    private var hoechstwert: Double { max(10, (punkte.compactMap(\.w).max() ?? 0) * 1.15) }
+    /// Auf volle 10 W gerundet: Die Skala wechselt nur, wenn die Kurve wirklich anstößt.
+    private var hoechstwert: Double { max(10, ((punkte.compactMap(\.w).max() ?? 0) * 1.15 / 10).rounded(.up) * 10) }
+    /// Immer vier Plätze — wechselt die Zahl der Rechnenden, bleibt die Höhe gleich.
+    private static let plaetze = 4
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -74,7 +77,11 @@ struct LiveLeistung: View {
             .chartYAxis {
                 AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { wert in
                     AxisGridLine().foregroundStyle(.white.opacity(0.08))
-                    AxisValueLabel { Text("\(Int(wert.as(Double.self) ?? 0)) W").font(.caption2) }
+                    AxisValueLabel {
+                        Text("\(Int(wert.as(Double.self) ?? 0)) W")
+                            .font(.caption2.monospacedDigit())
+                            .frame(width: 38, alignment: .trailing)
+                    }
                 }
             }
             .frame(height: 110)
@@ -90,17 +97,25 @@ struct LiveLeistung: View {
             Text("Gerade am meisten beschäftigt")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            if let top = messung?.top, !top.isEmpty {
-                ForEach(top.prefix(4)) { eintrag in
-                    VerbraucherZeile(eintrag: eintrag)
+            let top = Array((messung?.top ?? []).prefix(Self.plaetze))
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(0..<Self.plaetze, id: \.self) { stelle in
+                    if stelle < top.count {
+                        VerbraucherZeile(eintrag: top[stelle])
+                    } else {
+                        // Unsichtbarer Platzhalter mit derselben Höhe wie eine echte Zeile.
+                        VerbraucherZeile(eintrag: .init(name: " ", container: nil, process: nil, cpu: 0)).hidden()
+                    }
                 }
-            } else {
-                Text(messung == nil ? "Wird gemessen …" : "Nichts Auffälliges — der Server ruht.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            }
+            .overlay(alignment: .topLeading) {
+                if top.isEmpty {
+                    Text(messung == nil ? "Wird gemessen …" : "Nichts Auffälliges — der Server ruht.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
-        .animation(.smooth, value: messung?.top?.map(\.id) ?? [])
         .task {
             while !Task.isCancelled {
                 if let neu: LiveMessung = try? await hub.laden("/api/metrics/live"), neu.available != false {
@@ -124,6 +139,7 @@ private struct VerbraucherZeile: View {
                     .foregroundStyle(.secondary)
                 Text(eintrag.name ?? "Unbekannt")
                     .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
                 if let prozess = eintrag.process, prozess.lowercased() != (eintrag.name ?? "").lowercased() {
                     Text(prozess)
                         .font(.caption)
