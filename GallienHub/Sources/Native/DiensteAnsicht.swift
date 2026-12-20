@@ -371,6 +371,13 @@ struct DienstDetail: View {
                 } label: {
                     Label("Protokoll", systemImage: "text.alignleft")
                 }
+                if hub.istAdmin, let name = dienst.name, dienst.project != nil {
+                    NavigationLink {
+                        DienstEinstellungenAnsicht(name: name, titel: dienst.titel)
+                    } label: {
+                        Label("Einstellungen", systemImage: "slider.horizontal.3")
+                    }
+                }
             }
             .glasZeile()
         }

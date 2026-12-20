@@ -56,6 +56,9 @@ struct DemoTransport: HubTransport {
         case "/api/media/calendar": return kalender()
         case "/api/media/cleanup": return aufraeumen()
         case "/api/media/notify": return ["enabled": true, "configured": true]
+        case "/api/host/disks": return platten()
+        case "/api/security": return sicherheit()
+        case "/api/host/restore": return wiederherstellung()
         case "/api/seerr/accounts":
             return ["accounts": [["id": 1, "name": "Alex"], ["id": 2, "name": "Sam"], ["id": 3, "name": "Besuch"]]]
         default: break
@@ -63,6 +66,10 @@ struct DemoTransport: HubTransport {
         if weg.hasPrefix("/api/media/seasons/") {
             return ["title": "Leuchtfeuer", "seasons": (1...4).map { n -> [String: Any] in ["number": n, "name": "Staffel \(n)", "episodes": 8 + n,
                                                                      "status": n <= 2 ? "available" : "missing"] }]
+        }
+        if weg.hasPrefix("/api/host/compose/") {
+            if weg.contains("/secret/") { return ["value": "demo-wert"] }
+            return einstellungen()
         }
         if weg.hasSuffix("/releases") { return releases() }
         if weg == "/api/media/title/lookup" { return ["source": "sonarr", "arr_id": 7] }
@@ -440,6 +447,53 @@ struct DemoTransport: HubTransport {
                     ["name": "Sonarr", "container": "sonarr", "process": "Sonarr", "cpu": 3.4],
                     ["name": "Gallien Hub", "container": "gallien-hub", "process": "gunicorn", "cpu": 1.2]] as [[String: Any]],
         ]
+    }
+
+    private func platten() -> [String: Any] {
+        ["disks": [
+            ["name": "sda", "model": "Demo SSD 512", "size": Int64(512_110_190_592), "transport": "sata", "rotational": false,
+             "mounts": ["/", "/boot"], "io_errors_24h": 0, "fs_errors": 0, "examples": [], "smart": true, "smart_failed": false,
+             "temp": 38, "temp_limit": 70, "power_on_hours": 14_210, "state": "ok", "problems": []],
+            ["name": "sdb", "model": "Demo USB 4TB", "size": Int64(4_000_787_030_016), "transport": "usb", "rotational": true,
+             "mounts": ["/mnt/data"], "io_errors_24h": 0, "fs_errors": 0, "examples": [], "smart": false, "smart_failed": false,
+             "temp_limit": 55, "state": "ok", "problems": []],
+        ]]
+    }
+
+    private func sicherheit() -> [String: Any] {
+        let eintraege: [[String: Any]] = [
+            ["ts": "", "at": jetzt - 600, "ok": true, "user": "alex", "ip": "100.64.0.2", "source": "authentik", "internal": true],
+            ["ts": "", "at": jetzt - 7_200, "ok": false, "user": "alex", "ip": "192.168.1.20", "source": "authentik", "internal": true],
+            ["ts": "", "at": jetzt - 86_000, "ok": true, "user": "admin", "ip": "192.168.1.20", "source": "ssh", "internal": true],
+        ]
+        return ["available": true, "checked": jetzt, "authentik_available": true, "logins": eintraege,
+                "failed_24h": ["authentik": 1, "ssh": 0],
+                "devices": [["ip": "100.64.0.1", "host": "server", "online": true, "known": true],
+                            ["ip": "100.64.0.2", "host": "iphone", "online": true, "known": true],
+                            ["ip": "100.64.0.3", "host": "tablet", "online": false, "known": false, "first_seen": jetzt - 3_600]]]
+    }
+
+    private func wiederherstellung() -> [String: Any] {
+        let apps = [("Jellyfin", "jellyfin"), ("Navidrome", "navidrome"), ("Sonarr", "sonarr"), ("Gallien Hub", "hub")]
+        var punkte: [[String: Any]] = []
+        for (name, gruppe) in apps {
+            for tag in 0..<3 {
+                punkte.append(["id": "\(gruppe)_\(tag).db", "app": name, "group": gruppe, "date": "", "safety": false,
+                               "size": Int64(48_000_000 + tag * 1_000_000), "modified": jetzt - 3_600 * (20 + 24 * tag),
+                               "container": gruppe, "restorable": true])
+            }
+        }
+        return ["points": punkte, "ready": true]
+    }
+
+    private func einstellungen() -> [String: Any] {
+        ["file": "/home/demo/docker-compose.yml", "service": "demo", "display_name": "Demo", "editable": true, "hash": "demo",
+         "image": "example/demo:latest", "build": false, "restart": "unless-stopped",
+         "environment": [["key": "TZ", "value": "Europe/Berlin", "secret": false, "empty": false],
+                         ["key": "API_KEY", "value": NSNull(), "secret": true, "empty": false],
+                         ["key": "PUID", "value": "1000", "secret": false, "empty": false]],
+         "env_editable": true, "env_files": [], "ports": ["8080:80"], "ports_editable": true, "network_mode": "",
+         "volumes": ["./config:/config", "/mnt/data/medien:/data"], "protected": false]
     }
 
     private func serverHelfer() -> [String: Any] {

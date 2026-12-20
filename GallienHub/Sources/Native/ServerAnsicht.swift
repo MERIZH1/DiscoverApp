@@ -56,6 +56,7 @@ struct ServerAnsicht: View {
                             .padding(.vertical, 4)
                         }
                         if hub.istAdmin {
+                            PlattenZustandZeile()
                             NavigationLink { AufraeumenAnsicht() } label: {
                                 Label("Speicher aufräumen", systemImage: "sparkles")
                                     .font(.subheadline.weight(.semibold))
@@ -69,6 +70,11 @@ struct ServerAnsicht: View {
                     if hub.istAdmin {
                         NavigationLink { ServerVerwaltung() } label: {
                             VerwaltungsZeile(symbol: "wrench.and.screwdriver.fill", farbe: HubFarbe.rot, titel: "Server-Verwaltung", unter: "Updates, Systemdienste, Aufräumen")
+                        }
+                    }
+                    if hub.istAdmin {
+                        NavigationLink { SicherheitAnsicht() } label: {
+                            VerwaltungsZeile(symbol: "lock.shield.fill", farbe: HubFarbe.tuerkis, titel: "Sicherheit", unter: "Anmeldungen, Fehlversuche, Tailnet-Geräte")
                         }
                     }
                     NavigationLink { NetzwerkAnsicht() } label: {
@@ -424,6 +430,9 @@ struct SicherungsAnsicht: View {
 
             if hub.istAdmin {
                 Section {
+                    NavigationLink { WiederherstellenAnsicht() } label: {
+                        Label("Wiederherstellen", systemImage: "clock.arrow.circlepath")
+                    }
                     ArbeitsKnopf {
                         if await hub.aktion("/api/resilience/backups/hub") { await hub.ladeSicherungen() }
                     } label: {

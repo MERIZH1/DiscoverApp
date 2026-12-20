@@ -209,6 +209,16 @@ final class HubStore {
         }
     }
 
+    /// Wie `laden`, aber ohne Zwischenspeicher — für Geheimes und Stände, die sofort veralten.
+    func frisch<T: Decodable>(_ pfad: String, als typ: T.Type = T.self) async throws -> T {
+        let daten = try await anfrage("GET", pfad)
+        do {
+            return try HubJSON.decoder.decode(T.self, from: daten)
+        } catch {
+            throw HubFehler.unerwartet
+        }
+    }
+
     /// Führt eine Aktion aus und zeigt die Rückmeldung des Servers.
     @discardableResult
     func aktion(_ pfad: String, methode: String = "POST", body: [String: Any]? = nil, erfolg: String? = nil) async -> Bool {
