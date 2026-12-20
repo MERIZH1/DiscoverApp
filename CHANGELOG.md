@@ -3,8 +3,8 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
-## v1.1.66 — Voller Klang bei leiser Lautstärke
-- Hörst du leise, hebt die App Bass, Höhen, Breite und Raum an, damit Songs nicht flach klingen. Je leiser, desto mehr, laut gehört bleibt alles unverändert. Am Kopfhörer an, im Auto und am Lautsprecher aus. Der Schalter in den Einstellungen gilt für das gerade verbundene Gerät und wird je Gerät gemerkt.
+## v1.1.67 — Voller Klang bei leiser Lautstärke
+- Hörst du leise, hebt die App Bass, Höhen, Breite und Raum an, damit Songs nicht flach klingen. Je leiser, desto mehr, laut gehört bleibt alles unverändert. Standardmäßig an. Der Schalter in den Einstellungen gilt für das gerade verbundene Gerät (Kopfhörer, Auto, Lautsprecher) und wird je Gerät gemerkt.
 
 ## v1.1.65 — Zuordnung einer Playlist
 - Über einer Playlist steht jetzt wie am PC, wie viele Songs sicher eine Quelle haben, z. B. „195 sicher · 5 unsicher · 2 ohne Quelle“. Tipp darauf zeigt die Songs ohne Quelle und die unsicheren, Tipp auf einen Song öffnet „Match von Hand fixen“. Ist alles sicher, verschwindet die Zeile.

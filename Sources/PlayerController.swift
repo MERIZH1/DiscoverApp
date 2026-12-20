@@ -250,7 +250,7 @@ final class PlayerController: ObservableObject {
         EQPreset.all.indices.contains(eqPresetIndex) ? EQPreset.all[eqPresetIndex] : EQPreset.all[0]
     }
     // Klangraum (Klangraum.swift): voller Klang bei leiser Lautstärke, je Ausgabegerät gemerkt.
-    // Standard an nur für Kopfhörer, aus im Auto (CarPlay, Freisprech), am Lautsprecher und AirPlay.
+    // Standard überall an (Max, 20.12.2026); laut gehört, etwa im Auto, tut er ohnehin nichts.
     @Published private(set) var klangraumAn = false
     @Published private(set) var klangraumAusgabe = ""
     private var klangraumRouteId = ""
@@ -1383,18 +1383,9 @@ final class PlayerController: ObservableObject {
         guard let o = AVAudioSession.sharedInstance().currentRoute.outputs.first else {
             klangraumRouteId = ""; klangraumAusgabe = ""; klangraumAn = false; klangraumNachregeln(); return
         }
-        let name = o.portName.lowercased()
-        let standard: Bool
-        switch o.portType {
-        case .headphones: standard = true
-        case .bluetoothA2DP, .bluetoothLE:
-            standard = ["airpods", "beats", "kopfhörer", "headphone", "headset", "buds", "bose", "sony wh", "sony wf", "sennheiser", "jabra"]
-                .contains { name.contains($0) }
-        default: standard = false
-        }
         klangraumRouteId = o.portType.rawValue + ":" + o.uid
         klangraumAusgabe = o.portName
-        klangraumAn = klangraumRouten[klangraumRouteId] ?? standard
+        klangraumAn = klangraumRouten[klangraumRouteId] ?? true
         klangraumNachregeln()
     }
 
