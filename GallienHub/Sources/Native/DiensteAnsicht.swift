@@ -5,6 +5,7 @@ struct DiensteAnsicht: View {
     @State private var suche = ""
     @State private var nurProbleme = false
     @State private var abgeschaltetOffen = false
+    @State private var neuOffen = false
 
     var body: some View {
         @Bindable var hub = hub
@@ -151,12 +152,16 @@ struct DiensteAnsicht: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Toggle("Nur Probleme", isOn: $nurProbleme)
+                    if hub.istAdmin {
+                        Button("Neuer Dienst", systemImage: "plus") { neuOffen = true }
+                    }
                 } label: {
                     Image(systemName: nurProbleme ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 .accessibilityLabel(nurProbleme ? "Filter: nur Probleme" : "Filter")
             }
         }
+        .navigationDestination(isPresented: $neuOffen) { NeuerDienstAnsicht() }
         .overlay {
             if hub.container.isEmpty {
                 ProgressView()
@@ -604,6 +609,9 @@ struct UpdateListe: View {
     @Environment(HubStore.self) private var hub
     @State private var prueft = false
     @State private var bestaetigen: Aktualisierungen.Eintrag?
+    @State private var zuruecknehmen: Aktualisierungen.Eintrag?
+    /// Laufende Updates über den Server-Helfer, je Container.
+    @State private var hostArbeit: [String: String] = [:]
 
     private var eintraege: [Aktualisierungen.Eintrag] {
         (hub.aktualisierungen?.items ?? []).sorted {
@@ -629,18 +637,32 @@ struct UpdateListe: View {
             }
             .glasZeile()
 
-            Section("Container") {
+            Section {
                 ForEach(eintraege) { eintrag in
                     HStack(spacing: 12) {
                         Image(systemName: eintrag.available == true ? "arrow.up.circle.fill" : "checkmark.circle")
                             .font(.title3)
                             .foregroundStyle(eintrag.available == true ? HubFarbe.bernstein : HubFarbe.gruen)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(eintrag.name ?? eintrag.image ?? "Container").font(.subheadline.weight(.semibold))
+                            HStack(spacing: 4) {
+                                Text(eintrag.name ?? eintrag.image ?? "Container").font(.subheadline.weight(.semibold))
+                                if eintrag.auto == true {
+                                    Image(systemName: "moon.fill").font(.caption2).foregroundStyle(HubFarbe.violett)
+                                        .accessibilityLabel("wird nachts aktualisiert")
+                                }
+                            }
                             Text(eintrag.error ?? eintrag.image ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
-                        if let slug = eintrag.slug, let arbeit = hub.updateArbeit[slug] {
+                        if let name = eintrag.containerName, let arbeit = hostArbeit[name] {
+                            ArbeitsZeile(text: arbeit)
+                                .frame(maxWidth: 150, alignment: .trailing)
+                        } else if eintrag.hostUpdate == true, eintrag.available == true {
+                            Button("Update") { bestaetigen = eintrag }
+                                .buttonStyle(.glassProminent)
+                                .tint(HubFarbe.akzent)
+                                .controlSize(.small)
+                        } else if let slug = eintrag.slug, let arbeit = hub.updateArbeit[slug] {
                             ArbeitsZeile(text: arbeit)
                                 .frame(maxWidth: 150, alignment: .trailing)
                         } else if eintrag.available == true, eintrag.slug != nil, eintrag.`protected` != true {
@@ -650,9 +672,40 @@ struct UpdateListe: View {
                                 .controlSize(.small)
                         }
                     }
+                    .contextMenu {
+                        if eintrag.hostUpdate == true, let name = eintrag.containerName {
+                            Button(eintrag.auto == true ? "Nicht mehr nachts aktualisieren" : "Nachts automatisch aktualisieren",
+                                   systemImage: eintrag.auto == true ? "moon.zzz" : "moon.fill") {
+                                Task {
+                                    if await hub.aktion("/api/maintenance/containers/\(HubAdresse.pfad(name))", body: ["enabled": eintrag.auto != true]) {
+                                        await hub.ladeAktualisierungen()
+                                    }
+                                }
+                            }
+                            if eintrag.lastUpdate != nil {
+                                Button("Letztes Update zurücknehmen", systemImage: "arrow.uturn.backward", role: .destructive) {
+                                    zuruecknehmen = eintrag
+                                }
+                            }
+                        }
+                    }
                 }
+            } header: {
+                Text("Container")
+            } footer: {
+                Text("Lange tippen: nachts automatisch aktualisieren oder ein Update zurücknehmen. Wann die Nachtwartung läuft, steht unter Server › Verwaltung.")
             }
             .glasZeile()
+        }
+        .confirmationDialog("Letztes Update von \(zuruecknehmen?.name ?? "") zurücknehmen?",
+                            isPresented: Binding(get: { zuruecknehmen != nil }, set: { if !$0 { zuruecknehmen = nil } }),
+                            titleVisibility: .visible, presenting: zuruecknehmen) { eintrag in
+            Button("Zurücknehmen", role: .destructive) {
+                Task { await hostAufgabe(eintrag, "update-undo", "Altes Image wird eingesetzt …") }
+            }
+        } message: { eintrag in
+            Text("Der Dienst startet wieder mit dem Image von vor dem Update."
+                 + ((eintrag.lastUpdate?.backups ?? []).isEmpty ? "" : " Hat das neue Image die Datenbank umgebaut, danach unter Backup › Wiederherstellen den Rückfallpunkt vom Update zurückspielen."))
         }
         .refreshable { await hub.ladeAktualisierungen() }
         .task { if hub.aktualisierungen == nil { await hub.ladeAktualisierungen() } }
@@ -676,12 +729,28 @@ struct UpdateListe: View {
                             isPresented: Binding(get: { bestaetigen != nil }, set: { if !$0 { bestaetigen = nil } }),
                             titleVisibility: .visible, presenting: bestaetigen) { eintrag in
             Button("Aktualisieren") {
-                if let slug = eintrag.slug {
+                if eintrag.hostUpdate == true {
+                    Task { await hostAufgabe(eintrag, "compose-update", "Neues Image wird geladen …") }
+                } else if let slug = eintrag.slug {
                     Task { await hub.aktualisiere(slug: slug, name: eintrag.name ?? slug) }
                 }
             }
-        } message: { _ in
-            Text("Der Dienst ist während des Updates kurz nicht erreichbar.")
+        } message: { eintrag in
+            Text(eintrag.hostUpdate == true
+                 ? "Der Server sichert vorher die Datenbank des Dienstes. Startet das neue Image nicht, läuft automatisch wieder das alte."
+                 : "Der Dienst ist während des Updates kurz nicht erreichbar.")
         }
+    }
+
+    private func hostAufgabe(_ eintrag: Aktualisierungen.Eintrag, _ aufgabe: String, _ text: String) async {
+        guard let name = eintrag.containerName else { return }
+        hostArbeit[name] = text
+        defer { hostArbeit[name] = nil }
+        guard let id = await HostAuftrag.starte(hub, "/api/host/tasks", body: ["task": aufgabe, "arg": name]) else { return }
+        if let ergebnis = await HostAuftrag.ergebnis(hub, id: id, hoechstens: .seconds(2_400)) {
+            let zeile = (ergebnis.output ?? "").split(separator: "\n").first.map(String.init) ?? "Erledigt."
+            hub.zeige(zeile, fehler: ergebnis.ok != true)
+        }
+        await hub.ladeAktualisierungen()
     }
 }

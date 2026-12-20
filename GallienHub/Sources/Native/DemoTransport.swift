@@ -59,6 +59,20 @@ struct DemoTransport: HubTransport {
         case "/api/host/disks": return platten()
         case "/api/security": return sicherheit()
         case "/api/host/restore": return wiederherstellung()
+        case "/api/maintenance":
+            return ["enabled": true, "time": "04:30", "system": true, "reboot": false, "containers": ["sonarr", "radarr"],
+                    "running": false, "next": jetzt + 20_000,
+                    "report": ["day": "", "ts": jetzt - 60_000, "by": "Nachtwartung", "reboot": false, "reboot_required": false,
+                               "steps": [["label": "Systemupdates", "ok": true, "text": "7 Pakete aktualisiert."],
+                                         ["label": "sonarr aktualisieren", "ok": true, "text": "sonarr läuft mit dem neuen Image."]]]]
+        case "/api/host/compose-files":
+            return ["files": [["file": "/home/demo/docker-compose.yml", "project": "demo", "services": 12]],
+                    "changes": [["kind": "update", "container": "sonarr", "ts": jetzt - 60_000, "fields": []],
+                                ["kind": "edit", "container": "demo", "ts": jetzt - 200_000, "fields": ["ports"]]]]
+        case "/api/logs/search":
+            return ["query": abfrage["q"] ?? "", "searched": 24, "truncated": false,
+                    "results": [["container": "sonarr", "display_name": "Sonarr", "ts": "2026-12-20T09:12:03.000Z",
+                                 "line": "[Warn] Demo: Verbindung kurz unterbrochen, neuer Versuch"]]]
         case "/api/seerr/accounts":
             return ["accounts": [["id": 1, "name": "Alex"], ["id": 2, "name": "Sam"], ["id": 3, "name": "Besuch"]]]
         default: break
@@ -493,7 +507,8 @@ struct DemoTransport: HubTransport {
                          ["key": "API_KEY", "value": NSNull(), "secret": true, "empty": false],
                          ["key": "PUID", "value": "1000", "secret": false, "empty": false]],
          "env_editable": true, "env_files": [], "ports": ["8080:80"], "ports_editable": true, "network_mode": "",
-         "volumes": ["./config:/config", "/mnt/data/medien:/data"], "protected": false]
+         "volumes": ["./config:/config", "/mnt/data/medien:/data"], "protected": false,
+         "block": "demo:\n  image: example/demo:latest\n  restart: unless-stopped\n  ports:\n    - \"8080:80\"\n", "block_editable": true]
     }
 
     private func serverHelfer() -> [String: Any] {

@@ -39,6 +39,7 @@ struct ServerVerwaltung: View {
                 zustand
                 dienste
                 aufgaben
+                fernsteuerung
             }
         }
         .hubGrund()
@@ -242,6 +243,21 @@ struct ServerVerwaltung: View {
             }
         }
         .disabled(laeuft)
+        .glasZeile()
+    }
+
+    private var fernsteuerung: some View {
+        Section("Mehr") {
+            NavigationLink { NachtwartungAnsicht() } label: {
+                VerwaltungsZeile(symbol: "moon.stars.fill", farbe: HubFarbe.violett, titel: "Nachtwartung", unter: "Updates und Neustart, während alle schlafen")
+            }
+            NavigationLink { AenderungenAnsicht() } label: {
+                VerwaltungsZeile(symbol: "arrow.uturn.backward.circle.fill", farbe: HubFarbe.bernstein, titel: "Letzte Änderungen", unter: "Einstellungen, Updates, Dienste zurücknehmen")
+            }
+            NavigationLink { ProtokollSuche() } label: {
+                VerwaltungsZeile(symbol: "text.magnifyingglass", farbe: HubFarbe.akzent, titel: "Protokolle durchsuchen", unter: "Alle Dienste auf einmal")
+            }
+        }
         .glasZeile()
     }
 

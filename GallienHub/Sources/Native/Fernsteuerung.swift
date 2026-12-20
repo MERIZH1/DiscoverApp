@@ -39,6 +39,9 @@ struct DienstEinstellungen: Decodable {
     let volumes: [String]?
     let lastEdit: Aenderung?
     let `protected`: Bool?
+    let block: String?
+    let blockEditable: Bool?
+    let blockReason: String?
 }
 
 struct AuftragStart: Decodable {
@@ -58,9 +61,18 @@ struct Wiederherstellung: Decodable {
         let modified: Int?
         let container: String?
         let restorable: Bool?
+        let copies: [String]?
+    }
+    struct Spiegel: Decodable {
+        let checked: Int?
+        let error: String?
+        let single: [String]?
+        let ssdBytes: Int64?
+        let ssdFiles: Int?
     }
     let points: [Punkt]?
     let ready: Bool?
+    let mirror: Spiegel?
 }
 
 struct PlattenZustand: Decodable {
@@ -128,9 +140,9 @@ struct SicherheitsLage: Decodable {
 /// Wartet, bis der Server-Helfer den Auftrag erledigt hat, und liefert sein Ergebnis.
 @MainActor
 enum HostAuftrag {
-    static func starte(_ hub: HubStore, _ pfad: String, body: [String: Any]) async -> String? {
+    static func starte(_ hub: HubStore, _ pfad: String, methode: String = "POST", body: [String: Any]) async -> String? {
         do {
-            let antwort = try await hub.senden(pfad, body: body, als: AuftragStart.self)
+            let antwort = try await hub.senden(pfad, methode: methode, body: body, als: AuftragStart.self)
             if let text = antwort.message { hub.zeige(text) }
             return antwort.id
         } catch {
@@ -205,6 +217,7 @@ struct DienstEinstellungenAnsicht: View {
     @State private var ports: [PortZeile] = []
     @State private var fragen = false
     @State private var zuruecknehmen = false
+    @State private var entfernen = false
     @State private var arbeit: String?
     @State private var ergebnis: HostUebersicht.Auftrag?
 
@@ -249,6 +262,11 @@ struct DienstEinstellungenAnsicht: View {
         } message: {
             Text("Der Server sichert die Compose-Datei, trägt die Änderung ein und startet den Dienst neu. Startet er nicht, kommen die alten Einstellungen automatisch zurück."
                  + (stand?.protected == true ? "\n\nAchtung: geschützter Systemdienst. Ein Fehler kann den Zugang von unterwegs unterbrechen." : ""))
+        }
+        .confirmationDialog("\(titel) entfernen?", isPresented: $entfernen, titleVisibility: .visible) {
+            Button("Entfernen", role: .destructive) { Task { await wegnehmen() } }
+        } message: {
+            Text("Der Container wird gestoppt und aus der Compose-Datei ausgetragen. Ordner und Volumes bleiben liegen — unter Server-Verwaltung › Letzte Änderungen holst du ihn zurück.")
         }
         .confirmationDialog("Letzte Änderung zurücknehmen?", isPresented: $zuruecknehmen, titleVisibility: .visible) {
             Button("Zurücknehmen", role: .destructive) { Task { await rueckgaengig() } }
@@ -367,15 +385,33 @@ struct DienstEinstellungenAnsicht: View {
             .glasZeile()
         }
 
-        if stand.lastEdit != nil {
-            Section {
+        Section {
+            NavigationLink {
+                ComposeAbschnittAnsicht(name: name, titel: titel)
+            } label: {
+                Label("Als YAML bearbeiten", systemImage: "curlybraces")
+            }
+            .disabled(stand.blockEditable != true)
+            if stand.lastEdit != nil {
                 Button(role: .destructive) { zuruecknehmen = true } label: {
                     Label("Letzte Änderung zurücknehmen", systemImage: "arrow.uturn.backward")
                 }
                 .disabled(arbeit != nil)
             }
-            .glasZeile()
+            if stand.editable == true, stand.protected != true {
+                Button(role: .destructive) { entfernen = true } label: {
+                    Label("Dienst entfernen", systemImage: "trash")
+                }
+                .disabled(arbeit != nil)
+            }
+        } footer: {
+            if stand.blockEditable != true, let grund = stand.blockReason {
+                Text(grund)
+            } else {
+                Text("YAML: alles, was Compose kann — Ordner, Netzwerke, Abhängigkeiten. Entfernen lässt Ordner und Volumes liegen und lässt sich zurücknehmen.")
+            }
         }
+        .glasZeile()
     }
 
     @ViewBuilder
@@ -469,6 +505,15 @@ struct DienstEinstellungenAnsicht: View {
         await fuehreAus(pfad: "/api/host/compose/\(HubAdresse.pfad(name))", body: body, text: "\(titel) startet mit den neuen Einstellungen …")
     }
 
+    private func wegnehmen() async {
+        ergebnis = nil
+        arbeit = "\(titel) wird entfernt …"
+        defer { arbeit = nil }
+        guard let id = await HostAuftrag.starte(hub, "/api/host/compose/\(HubAdresse.pfad(name))", methode: "DELETE", body: [:]) else { return }
+        ergebnis = await HostAuftrag.ergebnis(hub, id: id)
+        await hub.ladeContainer()
+    }
+
     private func rueckgaengig() async {
         await fuehreAus(pfad: "/api/host/tasks", body: ["task": "compose-undo", "arg": name], text: "Alte Einstellungen werden eingespielt …")
     }
@@ -506,6 +551,22 @@ struct WiederherstellenAnsicht: View {
         List {
             if let arbeit { Section { ArbeitsZeile(text: arbeit) }.glasZeile() }
             if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
+            if let spiegel = stand?.mirror, spiegel.checked != nil {
+                Section {
+                    if let fehler = spiegel.error {
+                        Label(fehler, systemImage: "exclamationmark.triangle.fill").foregroundStyle(HubFarbe.bernstein).font(.subheadline)
+                    } else if let einzeln = spiegel.single, !einzeln.isEmpty {
+                        Label("Nur auf einer Platte: \(einzeln.joined(separator: ", "))", systemImage: "externaldrive.badge.exclamationmark")
+                            .foregroundStyle(HubFarbe.bernstein).font(.subheadline)
+                    } else {
+                        Label("Alles liegt doppelt: Datenplatte und SSD", systemImage: "externaldrive.fill.badge.checkmark")
+                            .foregroundStyle(HubFarbe.gruen).font(.subheadline)
+                    }
+                } footer: {
+                    Text("Die nächtlichen Sicherungen liegen zusätzlich auf der internen SSD (\(Format.bytes(spiegel.ssdBytes))), die Hub-Sicherungen zusätzlich auf der Datenplatte. Fällt eine Platte aus, bleibt die andere.")
+                }
+                .glasZeile()
+            }
             if stand == nil {
                 Section {
                     if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() }
@@ -547,7 +608,7 @@ struct WiederherstellenAnsicht: View {
                 Text(punkt.safety == true ? "Rückfallpunkt \(Self.datum(punkt))" : Self.datum(punkt))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
-                Text("\(Format.bytes(punkt.size))\(punkt.restorable == true ? "" : " · nur gesichert, nicht zurückspielbar")")
+                Text("\(Format.bytes(punkt.size))\((punkt.copies ?? []).count > 1 ? " · doppelt" : (punkt.copies ?? []) == ["ssd"] ? " · nur SSD" : "")\(punkt.restorable == true ? "" : " · nur gesichert, nicht zurückspielbar")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -787,6 +848,510 @@ struct SicherheitAnsicht: View {
     private func laden() async {
         do {
             stand = try await hub.frisch("/api/security", als: SicherheitsLage.self)
+            fehler = nil
+        } catch {
+            fehler = error.localizedDescription
+        }
+    }
+}
+
+
+// MARK: - Compose als YAML
+
+struct ComposeAbschnittAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    let name: String
+    let titel: String
+    @State private var stand: DienstEinstellungen?
+    @State private var text = ""
+    @State private var fehler: String?
+    @State private var fragen = false
+    @State private var arbeit: String?
+    @State private var ergebnis: HostUebersicht.Auftrag?
+
+    var body: some View {
+        List {
+            if let arbeit { Section { ArbeitsZeile(text: arbeit) }.glasZeile() }
+            if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
+            if stand == nil {
+                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+            } else {
+                Section {
+                    TextEditor(text: $text)
+                        .font(.caption.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .frame(minHeight: 360)
+                        .disabled(arbeit != nil)
+                } header: {
+                    Text(stand?.file ?? "Compose")
+                } footer: {
+                    Text("Nur dieser Dienst. Vor dem Übernehmen prüft der Server die Datei, dass sich sonst nichts ändert, und ob Compose sie akzeptiert. Startet der Dienst nicht, kommt der alte Abschnitt zurück.")
+                }
+                .glasZeile()
+            }
+        }
+        .hubGrund()
+        .navigationTitle("YAML")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Übernehmen") { fragen = true }
+                    .disabled(stand == nil || arbeit != nil || text.trimmingCharacters(in: .whitespacesAndNewlines) == (stand?.block ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        .task { await laden() }
+        .confirmationDialog("\(titel) mit dem neuen Abschnitt starten?", isPresented: $fragen, titleVisibility: .visible) {
+            Button("Übernehmen und neu starten") { Task { await uebernehmen() } }
+        }
+    }
+
+    private func laden() async {
+        do {
+            let neu = try await hub.frisch("/api/host/compose/\(HubAdresse.pfad(name))", als: DienstEinstellungen.self)
+            stand = neu
+            text = neu.block ?? ""
+            fehler = nil
+        } catch {
+            fehler = error.localizedDescription
+        }
+    }
+
+    private func uebernehmen() async {
+        ergebnis = nil
+        arbeit = "\(titel) startet mit dem neuen Abschnitt …"
+        defer { arbeit = nil }
+        guard let id = await HostAuftrag.starte(hub, "/api/host/compose/\(HubAdresse.pfad(name))/block",
+                                                body: ["hash": stand?.hash ?? "", "text": text]) else { return }
+        ergebnis = await HostAuftrag.ergebnis(hub, id: id)
+        if ergebnis?.ok == true { await laden() }
+        await hub.ladeContainer()
+    }
+}
+
+// MARK: - Neuer Dienst
+
+struct ComposeDateien: Decodable {
+    struct Datei: Decodable, Hashable {
+        let file: String
+        let project: String?
+        let services: Int?
+    }
+    struct Aenderung: Decodable, Identifiable, Hashable {
+        let kind: String?
+        let container: String?
+        let service: String?
+        let file: String?
+        let ts: Int?
+        let fields: [String]?
+        var id: String { "\(kind ?? "")\(container ?? "")\(ts ?? 0)" }
+    }
+    let files: [Datei]?
+    let changes: [Aenderung]?
+}
+
+struct NeuerDienstAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @State private var dateien: [ComposeDateien.Datei] = []
+    @State private var datei = ""
+    @State private var dienst = ""
+    @State private var text = ""
+    @State private var vorlageAngefasst = false
+    @State private var arbeit: String?
+    @State private var ergebnis: HostUebersicht.Auftrag?
+
+    private var gueltig: Bool {
+        dienst.range(of: "^[a-z0-9][a-z0-9_.-]{0,60}$", options: .regularExpression) != nil && !datei.isEmpty && !text.isEmpty
+    }
+
+    var body: some View {
+        List {
+            if let arbeit { Section { ArbeitsZeile(text: arbeit) }.glasZeile() }
+            if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
+            Section {
+                TextField("name (klein, ohne Leerzeichen)", text: $dienst)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onChange(of: dienst) { _, neu in if !vorlageAngefasst { text = Self.vorlage(neu) } }
+                Picker("Compose-Datei", selection: $datei) {
+                    ForEach(dateien, id: \.file) { eintrag in
+                        Text("\(eintrag.file.replacingOccurrences(of: "/home/clouduser/", with: "~/")) (\(eintrag.services ?? 0))").tag(eintrag.file)
+                    }
+                }
+            } header: {
+                Text("Dienst")
+            }
+            .glasZeile()
+            Section {
+                TextEditor(text: Binding(get: { text }, set: { text = $0; vorlageAngefasst = true }))
+                    .font(.caption.monospaced())
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .frame(minHeight: 300)
+            } header: {
+                Text("Compose")
+            } footer: {
+                Text("Wie in einer Compose-Datei, ganz links mit dem Namen beginnend. Ordner mit ./ liegen neben der Compose-Datei. Startet der Dienst nicht, wird er wieder entfernt.")
+            }
+            .glasZeile()
+        }
+        .hubGrund()
+        .navigationTitle("Neuer Dienst")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Anlegen") { Task { await anlegen() } }
+                    .disabled(!gueltig || arbeit != nil)
+            }
+        }
+        .task {
+            if let stand = try? await hub.frisch("/api/host/compose-files", als: ComposeDateien.self) {
+                dateien = stand.files ?? []
+                if datei.isEmpty { datei = dateien.first?.file ?? "" }
+            }
+            if text.isEmpty { text = Self.vorlage(dienst) }
+        }
+    }
+
+    static func vorlage(_ name: String) -> String {
+        let n = name.isEmpty ? "neuer-dienst" : name
+        return "\(n):\n  image: \n  container_name: \(n)\n  restart: unless-stopped\n  ports:\n    - \"8080:80\"\n  volumes:\n    - ./\(n):/config\n  environment:\n    - TZ=Europe/Berlin\n"
+    }
+
+    private func anlegen() async {
+        ergebnis = nil
+        arbeit = "\(dienst) wird angelegt …"
+        defer { arbeit = nil }
+        guard let id = await HostAuftrag.starte(hub, "/api/host/compose", body: ["service": dienst, "file": datei, "text": text]) else { return }
+        ergebnis = await HostAuftrag.ergebnis(hub, id: id, hoechstens: .seconds(1_800))
+        await hub.ladeContainer()
+    }
+}
+
+// MARK: - Letzte Änderungen
+
+struct AenderungenAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @State private var stand: ComposeDateien?
+    @State private var auswahl: ComposeDateien.Aenderung?
+    @State private var arbeit: String?
+    @State private var ergebnis: HostUebersicht.Auftrag?
+
+    var body: some View {
+        List {
+            if let arbeit { Section { ArbeitsZeile(text: arbeit) }.glasZeile() }
+            if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
+            Section {
+                if (stand?.changes ?? []).isEmpty {
+                    Text(stand == nil ? "Wird geladen …" : "Noch keine Änderungen über den Hub.").foregroundStyle(.secondary)
+                }
+                ForEach(stand?.changes ?? []) { eintrag in
+                    Button { auswahl = eintrag } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: Self.symbol(eintrag.kind))
+                                .foregroundStyle(eintrag.kind == "remove" ? HubFarbe.rot : HubFarbe.akzent)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(eintrag.container ?? eintrag.service ?? "Dienst"): \(Self.text(eintrag))")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                if let zeit = eintrag.ts {
+                                    Text(Date(timeIntervalSince1970: TimeInterval(zeit)).formatted(.relative(presentation: .named)))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .disabled(arbeit != nil)
+                }
+            } footer: {
+                Text("Antippen nimmt die jeweils letzte Änderung an diesem Dienst zurück.")
+            }
+            .glasZeile()
+        }
+        .hubGrund()
+        .navigationTitle("Letzte Änderungen")
+        .task { await laden() }
+        .refreshable { await laden() }
+        .confirmationDialog(auswahl.map { "\($0.container ?? "Dienst"): zurücknehmen?" } ?? "",
+                            isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
+                            titleVisibility: .visible, presenting: auswahl) { eintrag in
+            Button("Zurücknehmen", role: .destructive) { Task { await zuruecknehmen(eintrag) } }
+        } message: { eintrag in
+            Text(eintrag.kind == "remove" ? "Der Dienst kommt mit seinen Einstellungen zurück."
+                 : eintrag.kind == "add" ? "Der neue Dienst wird wieder entfernt, seine Ordner bleiben."
+                 : eintrag.kind == "update" ? "Der Dienst startet wieder mit dem Image von vorher."
+                 : "Der Dienst startet mit den Einstellungen von vorher.")
+        }
+    }
+
+    static func symbol(_ art: String?) -> String {
+        switch art {
+        case "add": "plus.circle.fill"
+        case "remove": "trash.circle.fill"
+        case "update": "arrow.up.circle.fill"
+        default: "slider.horizontal.3"
+        }
+    }
+
+    static func text(_ eintrag: ComposeDateien.Aenderung) -> String {
+        switch eintrag.kind {
+        case "add": "angelegt"
+        case "remove": "entfernt"
+        case "update": "aktualisiert"
+        default:
+            let felder = (eintrag.fields ?? []).map { feld in
+                ["image": "Image", "restart": "Neustart", "environment": "Variablen", "ports": "Ports", "yaml": "YAML"][feld] ?? feld
+            }
+            return felder.isEmpty ? "geändert" : felder.joined(separator: ", ")
+        }
+    }
+
+    private func laden() async {
+        stand = try? await hub.frisch("/api/host/compose-files", als: ComposeDateien.self)
+    }
+
+    private func zuruecknehmen(_ eintrag: ComposeDateien.Aenderung) async {
+        guard let name = eintrag.container else { return }
+        ergebnis = nil
+        arbeit = "\(name) wird zurückgesetzt …"
+        defer { arbeit = nil }
+        let aufgabe = eintrag.kind == "update" ? "update-undo" : "compose-undo"
+        guard let id = await HostAuftrag.starte(hub, "/api/host/tasks", body: ["task": aufgabe, "arg": name]) else { return }
+        ergebnis = await HostAuftrag.ergebnis(hub, id: id)
+        await laden()
+        await hub.ladeContainer()
+    }
+}
+
+// MARK: - Nachtwartung
+
+struct Wartung: Decodable {
+    struct Schritt: Decodable, Hashable {
+        let label: String?
+        let ok: Bool?
+        let text: String?
+    }
+    struct Bericht: Decodable {
+        let day: String?
+        let ts: Int?
+        let by: String?
+        let steps: [Schritt]?
+        let reboot: Bool?
+        let rebootRequired: Bool?
+    }
+    let enabled: Bool
+    let time: String
+    let system: Bool
+    let reboot: Bool
+    let containers: [String]
+    let report: Bericht?
+    let running: Bool?
+    let next: Int?
+}
+
+struct NachtwartungAnsicht: View {
+    @Environment(HubStore.self) private var hub
+    @State private var stand: Wartung?
+    @State private var fehler: String?
+
+    private var uhrzeit: Binding<Date> {
+        Binding {
+            let teile = (stand?.time ?? "04:30").split(separator: ":").compactMap { Int($0) }
+            return Calendar.current.date(bySettingHour: teile.first ?? 4, minute: teile.last ?? 30, second: 0, of: .now) ?? .now
+        } set: { neu in
+            let teile = Calendar.current.dateComponents([.hour, .minute], from: neu)
+            Task { await setze(["time": String(format: "%02d:%02d", teile.hour ?? 4, teile.minute ?? 30)]) }
+        }
+    }
+
+    private func schalter(_ titel: String, _ feld: String, _ wert: Bool?) -> some View {
+        Toggle(titel, isOn: Binding(get: { wert ?? false }, set: { neu in Task { await setze([feld: neu]) } }))
+    }
+
+    var body: some View {
+        List {
+            if let stand {
+                Section {
+                    schalter("Nachtwartung", "enabled", stand.enabled)
+                    DatePicker("Beginn", selection: uhrzeit, displayedComponents: .hourAndMinute)
+                        .disabled(!stand.enabled)
+                } footer: {
+                    if stand.enabled, let naechste = stand.next {
+                        Text("Nächster Lauf \(Date(timeIntervalSince1970: TimeInterval(naechste)).formatted(date: .abbreviated, time: .shortened)).")
+                    } else {
+                        Text("Aus. Nichts passiert von selbst.")
+                    }
+                }
+                .glasZeile()
+
+                Section {
+                    schalter("Systemupdates installieren", "system", stand.system)
+                    schalter("Neu starten, wenn nötig", "reboot", stand.reboot)
+                    LabeledContent("Container", value: stand.containers.isEmpty ? "keine" : "\(stand.containers.count)")
+                    if !stand.containers.isEmpty {
+                        Text(stand.containers.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Was passiert")
+                } footer: {
+                    Text("Container wählst du unter Dienste › Updates (lange tippen). Jeder bekommt vorher eine Datenbanksicherung und läuft bei Problemen automatisch mit dem alten Image weiter.")
+                }
+                .glasZeile()
+                .disabled(!stand.enabled)
+
+                Section {
+                    if stand.running == true {
+                        ArbeitsZeile(text: "Wartung läuft …")
+                    } else {
+                        ArbeitsKnopf {
+                            if await hub.aktion("/api/maintenance/run") {
+                                try? await Task.sleep(for: .seconds(2))
+                                await laden()
+                            }
+                        } label: {
+                            Label("Jetzt ausführen (ohne Neustart)", systemImage: "play.circle")
+                        }
+                    }
+                    if let bericht = stand.report {
+                        ForEach(Array((bericht.steps ?? []).enumerated()), id: \.offset) { _, schritt in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(schritt.label ?? "Schritt", systemImage: schritt.ok == true ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .foregroundStyle(schritt.ok == true ? HubFarbe.gruen : HubFarbe.rot)
+                                    .font(.subheadline.weight(.semibold))
+                                if let text = schritt.text, !text.isEmpty {
+                                    Text(text).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(6)
+                                }
+                            }
+                        }
+                        if (bericht.steps ?? []).isEmpty {
+                            Text("Nichts zu tun gewesen.").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        if bericht.reboot == true {
+                            Label("Danach neu gestartet", systemImage: "restart").font(.subheadline)
+                        } else if bericht.rebootRequired == true {
+                            Label("Neustart steht noch aus", systemImage: "exclamationmark.circle").font(.subheadline)
+                                .foregroundStyle(HubFarbe.bernstein)
+                        }
+                    }
+                } header: {
+                    if let zeit = stand.report?.ts {
+                        Text("Zuletzt \(Date(timeIntervalSince1970: TimeInterval(zeit)).formatted(.relative(presentation: .named)))")
+                    } else {
+                        Text("Bericht")
+                    }
+                }
+                .glasZeile()
+            } else {
+                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+            }
+        }
+        .hubGrund()
+        .navigationTitle("Nachtwartung")
+        .task {
+            while !Task.isCancelled {
+                await laden()
+                try? await Task.sleep(for: .seconds(stand?.running == true ? 5 : 30))
+            }
+        }
+        .refreshable { await laden() }
+    }
+
+    private func laden() async {
+        do {
+            stand = try await hub.frisch("/api/maintenance", als: Wartung.self)
+            fehler = nil
+        } catch {
+            fehler = error.localizedDescription
+        }
+    }
+
+    private func setze(_ werte: [String: Any]) async {
+        if let neu = try? await hub.senden("/api/maintenance", methode: "PATCH", body: werte, als: Wartung.self) {
+            stand = neu
+        } else {
+            hub.zeige("Ließ sich nicht speichern.", fehler: true)
+            await laden()
+        }
+    }
+}
+
+// MARK: - Protokollsuche
+
+struct ProtokollSuche: View {
+    @Environment(HubStore.self) private var hub
+    @State private var suche = ""
+    @State private var stand: Treffer?
+    @State private var sucht = false
+    @State private var fehler: String?
+
+    struct Treffer: Decodable {
+        struct Zeile: Decodable, Hashable {
+            let container: String?
+            let displayName: String?
+            let ts: String?
+            let line: String?
+        }
+        let query: String?
+        let searched: Int?
+        let results: [Zeile]?
+        let truncated: Bool?
+    }
+
+    var body: some View {
+        List {
+            if sucht {
+                Section { ArbeitsZeile(text: "Protokolle aller Dienste werden durchsucht …") }.glasZeile()
+            } else if let fehler {
+                Section { Text(fehler).foregroundStyle(.secondary) }.glasZeile()
+            } else if let stand {
+                Section {
+                    if (stand.results ?? []).isEmpty {
+                        Text("Nichts gefunden in \(stand.searched ?? 0) Diensten.").foregroundStyle(.secondary)
+                    }
+                    ForEach(Array((stand.results ?? []).enumerated()), id: \.offset) { _, zeile in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(zeile.displayName ?? zeile.container ?? "").font(.caption.weight(.semibold))
+                                Spacer()
+                                Text(Self.zeit(zeile.ts)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Text(zeile.line ?? "").font(.caption2.monospaced()).textSelection(.enabled)
+                        }
+                    }
+                } header: {
+                    Text("\((stand.results ?? []).count) Treffer in \(stand.searched ?? 0) Diensten")
+                } footer: {
+                    if stand.truncated == true { Text("Nur die neuesten 300 Treffer.") }
+                }
+                .glasZeile()
+            } else {
+                LeerHinweis(titel: "Protokolle durchsuchen", symbol: "text.magnifyingglass",
+                            text: "Etwa „error“, einen Dateinamen oder eine IP — gesucht wird in den letzten 1000 Zeilen jedes Dienstes.")
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .hubGrund()
+        .navigationTitle("Protokollsuche")
+        .searchable(text: $suche, placement: .navigationBarDrawer(displayMode: .always), prompt: "Suchbegriff")
+        .onSubmit(of: .search) { Task { await suchen() } }
+    }
+
+    static func zeit(_ text: String?) -> String {
+        guard let text, let datum = try? Date(String(text.prefix(19)) + "Z", strategy: .iso8601) else { return "" }
+        return datum.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func suchen() async {
+        let begriff = suche.trimmingCharacters(in: .whitespaces)
+        guard begriff.count >= 2 else { return }
+        var erlaubt = CharacterSet.urlQueryAllowed
+        erlaubt.remove(charactersIn: "&+=?#")
+        let kodiert = begriff.addingPercentEncoding(withAllowedCharacters: erlaubt) ?? begriff
+        sucht = true
+        defer { sucht = false }
+        do {
+            stand = try await hub.frisch("/api/logs/search?q=\(kodiert)", als: Treffer.self)
             fehler = nil
         } catch {
             fehler = error.localizedDescription

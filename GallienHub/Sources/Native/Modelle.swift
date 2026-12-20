@@ -774,7 +774,18 @@ struct Aktualisierungen: Decodable {
         let slug: String?
         let checkedAt: Int?
         let error: String?
+        /// Compose-Dienste: Update über den Server-Helfer, mit Rückweg.
+        let containerName: String?
+        let hostUpdate: Bool?
+        let auto: Bool?
+        let lastUpdate: LetztesUpdate?
         var id: String { key ?? name ?? image ?? UUID().uuidString }
+    }
+    struct LetztesUpdate: Decodable, Hashable {
+        let ts: Int?
+        let old: String?
+        let new: String?
+        let backups: [String]?
     }
     struct Zeitplan: Decodable {
         let enabled: Bool?
