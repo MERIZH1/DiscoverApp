@@ -34,6 +34,13 @@ struct Bootstrap: Decodable {
         let roh = user?.name ?? name ?? user?.preferredUsername ?? "du"
         return roh.split(separator: " ").first.map(String.init) ?? roh
     }
+
+    /// Vorname für die Begrüßung — ohne den Platzhalter des Authentik-Verwalterkontos.
+    var vorname: String? {
+        let name = anzeigename
+        let platzhalter = ["authentik", "akadmin", "du", "admin"]
+        return platzhalter.contains(name.lowercased()) ? nil : name
+    }
 }
 
 // MARK: - Container
@@ -778,8 +785,16 @@ struct Aktualisierungen: Decodable {
         let containerName: String?
         let hostUpdate: Bool?
         let auto: Bool?
+        /// Warum Watchtower diesen Container nicht aktualisiert, und ob sich das hier ändern lässt.
+        let autoReason: String?
+        let autoSwitchable: Bool?
         let lastUpdate: LetztesUpdate?
+        let watchtowerChange: FremdesUpdate?
         var id: String { key ?? name ?? image ?? UUID().uuidString }
+    }
+    struct FremdesUpdate: Decodable, Hashable {
+        let ts: Int?
+        let kept: Bool?
     }
     struct LetztesUpdate: Decodable, Hashable {
         let ts: Int?

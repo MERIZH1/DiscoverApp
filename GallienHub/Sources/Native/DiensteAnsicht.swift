@@ -610,6 +610,7 @@ struct UpdateListe: View {
     @State private var prueft = false
     @State private var bestaetigen: Aktualisierungen.Eintrag?
     @State private var zuruecknehmen: Aktualisierungen.Eintrag?
+    @State private var watchtowerZurueck: Aktualisierungen.Eintrag?
     /// Laufende Updates über den Server-Helfer, je Container.
     @State private var hostArbeit: [String: String] = [:]
 
@@ -631,6 +632,11 @@ struct UpdateListe: View {
                 .padding(.vertical, 4)
                 if let zuletzt = hub.aktualisierungen?.schedule?.lastScan {
                     Text("Zuletzt geprüft \(Format.vor(zuletzt))").font(.caption).foregroundStyle(.secondary)
+                }
+                if hub.istAdmin {
+                    NavigationLink { WatchtowerAnsicht() } label: {
+                        Label("Watchtower", systemImage: "moon.stars.fill")
+                    }
                 }
             } footer: {
                 Text("Vor jedem Update legt der Hub einen Rückfallpunkt an. Geht etwas schief, wird automatisch zurückgerollt.")
@@ -673,18 +679,26 @@ struct UpdateListe: View {
                         }
                     }
                     .contextMenu {
-                        if eintrag.hostUpdate == true, let name = eintrag.containerName {
-                            Button(eintrag.auto == true ? "Nicht mehr nachts aktualisieren" : "Nachts automatisch aktualisieren",
-                                   systemImage: eintrag.auto == true ? "moon.zzz" : "moon.fill") {
-                                Task {
-                                    if await hub.aktion("/api/maintenance/containers/\(HubAdresse.pfad(name))", body: ["enabled": eintrag.auto != true]) {
-                                        await hub.ladeAktualisierungen()
+                        if let name = eintrag.containerName {
+                            if eintrag.autoSwitchable == true {
+                                let an = eintrag.auto == true
+                                Button(an ? "Von Watchtower ausnehmen" : "Nachts von Watchtower aktualisieren",
+                                       systemImage: an ? "moon.zzz" : "moon.fill") {
+                                    Task {
+                                        await hostLauf(eintrag, "/api/watchtower/containers/\(HubAdresse.pfad(name))",
+                                                       ["enabled": !an], an ? "Wird ausgenommen …" : "Wird aufgenommen …")
                                     }
                                 }
+                            } else if let grund = eintrag.autoReason {
+                                Text("Watchtower: \(grund)")
                             }
-                            if eintrag.lastUpdate != nil {
+                            if eintrag.hostUpdate == true, eintrag.lastUpdate != nil {
                                 Button("Letztes Update zurücknehmen", systemImage: "arrow.uturn.backward", role: .destructive) {
                                     zuruecknehmen = eintrag
+                                }
+                            } else if eintrag.watchtowerChange != nil {
+                                Button("Watchtower-Update zurücknehmen", systemImage: "arrow.uturn.backward", role: .destructive) {
+                                    watchtowerZurueck = eintrag
                                 }
                             }
                         }
@@ -693,9 +707,23 @@ struct UpdateListe: View {
             } header: {
                 Text("Container")
             } footer: {
-                Text("Lange tippen: nachts automatisch aktualisieren oder ein Update zurücknehmen. Wann die Nachtwartung läuft, steht unter Server › Verwaltung.")
+                Text("Lange tippen: von Watchtower ausnehmen oder aufnehmen, ein Update zurücknehmen.")
             }
             .glasZeile()
+        }
+        .confirmationDialog("Watchtower-Update von \(watchtowerZurueck?.name ?? "") zurücknehmen?",
+                            isPresented: Binding(get: { watchtowerZurueck != nil }, set: { if !$0 { watchtowerZurueck = nil } }),
+                            titleVisibility: .visible, presenting: watchtowerZurueck) { eintrag in
+            Button("Zurücknehmen", role: .destructive) {
+                Task {
+                    await hostLauf(eintrag, "/api/watchtower/undo/\(HubAdresse.pfad(eintrag.containerName ?? ""))", [:],
+                                   "Altes Image wird eingesetzt …")
+                }
+            }
+        } message: { eintrag in
+            Text(eintrag.watchtowerChange?.kept == true
+                 ? "Der Container startet wieder mit dem Image von vorher. Damit Watchtower ihn nicht gleich wieder aktualisiert, danach ausnehmen."
+                 : "Watchtower hat das alte Image vermutlich schon gelöscht. Unter Watchtower „Alte Images behalten“ einschalten, dann klappt es beim nächsten Mal.")
         }
         .confirmationDialog("Letztes Update von \(zuruecknehmen?.name ?? "") zurücknehmen?",
                             isPresented: Binding(get: { zuruecknehmen != nil }, set: { if !$0 { zuruecknehmen = nil } }),
@@ -743,10 +771,14 @@ struct UpdateListe: View {
     }
 
     private func hostAufgabe(_ eintrag: Aktualisierungen.Eintrag, _ aufgabe: String, _ text: String) async {
+        await hostLauf(eintrag, "/api/host/tasks", ["task": aufgabe, "arg": eintrag.containerName ?? ""], text)
+    }
+
+    private func hostLauf(_ eintrag: Aktualisierungen.Eintrag, _ pfad: String, _ body: [String: Any], _ text: String) async {
         guard let name = eintrag.containerName else { return }
         hostArbeit[name] = text
         defer { hostArbeit[name] = nil }
-        guard let id = await HostAuftrag.starte(hub, "/api/host/tasks", body: ["task": aufgabe, "arg": name]) else { return }
+        guard let id = await HostAuftrag.starte(hub, pfad, body: body) else { return }
         if let ergebnis = await HostAuftrag.ergebnis(hub, id: id, hoechstens: .seconds(2_400)) {
             let zeile = (ergebnis.output ?? "").split(separator: "\n").first.map(String.init) ?? "Erledigt."
             hub.zeige(zeile, fehler: ergebnis.ok != true)

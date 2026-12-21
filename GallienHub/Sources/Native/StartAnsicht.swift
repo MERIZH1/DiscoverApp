@@ -15,8 +15,9 @@ struct StartAnsicht: View {
 
     private var begruessung: String {
         let stunde = Calendar.current.component(.hour, from: .now)
-        let gruss = stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen" : stunde < 18 ? "Hallo" : "Guten Abend"
-        return "\(gruss), \(hub.bootstrap?.anzeigename ?? "du")"
+        let gruss = (5..<11).contains(stunde) ? "Guten Morgen" : (11..<18).contains(stunde) ? "Hallo" : "Guten Abend"
+        guard let name = hub.bootstrap?.vorname else { return gruss }
+        return "\(gruss), \(name)"
     }
 
     var body: some View {
@@ -57,7 +58,7 @@ struct StartAnsicht: View {
                     Button {
                         profilOffen = true
                     } label: {
-                        Text(String(hub.bootstrap?.anzeigename.prefix(1) ?? "G").uppercased())
+                        Text(String(hub.bootstrap?.vorname?.prefix(1) ?? "G").uppercased())
                             .font(.subheadline.weight(.bold))
                             .frame(width: 30, height: 30)
                             .background(LinearGradient(colors: [HubFarbe.akzent, HubFarbe.violett], startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)
@@ -725,7 +726,7 @@ struct ProfilAnsicht: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        Text(String(hub.bootstrap?.anzeigename.prefix(1) ?? "G").uppercased())
+                        Text(String(hub.bootstrap?.vorname?.prefix(1) ?? "G").uppercased())
                             .font(.title2.weight(.bold))
                             .frame(width: 56, height: 56)
                             .background(LinearGradient(colors: [HubFarbe.akzent, HubFarbe.violett], startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)

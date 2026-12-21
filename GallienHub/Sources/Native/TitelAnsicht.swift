@@ -347,14 +347,9 @@ struct TitelDetail: View {
                 ArbeitsKnopf {
                     await hub.oeffneInJellyfin(stand, titel: daten.title ?? modell.ziel.titel)
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(stand.started == true && stand.played != true ? "In Jellyfin weiterschauen" : "In Jellyfin anschauen",
-                              systemImage: "play.fill")
-                            .font(.body.weight(.semibold))
-                        Text("Öffnet die Titelseite in Jellyfin, du bist schon angemeldet.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Label(stand.started == true && stand.played != true ? "In Jellyfin weiterschauen" : "In Jellyfin anschauen",
+                          systemImage: "play.fill")
+                        .font(.body.weight(.semibold))
                 }
                 if let anteil = stand.percent, anteil > 0, stand.played != true {
                     ProgressView(value: anteil / 100).tint(HubFarbe.gruen)

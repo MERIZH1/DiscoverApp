@@ -86,6 +86,12 @@ struct DemoTransport: HubTransport {
             return ["query": abfrage["q"] ?? "", "searched": 24, "truncated": false,
                     "results": [["container": "sonarr", "display_name": "Sonarr", "ts": "2026-12-20T09:12:03.000Z",
                                  "line": "[Warn] Demo: Verbindung kurz unterbrochen, neuer Versuch"]]]
+        case "/api/watchtower":
+            return ["installed": true, "running": true, "time": "04:00", "schedule": "0 0 4 * * *", "next": jetzt + 18_000,
+                    "paused": false, "keep_images": true, "covered": ["jellyfin", "radarr", "sonarr"],
+                    "excluded": [["name": "gallien-hub", "reason": "per Label ausgenommen", "switchable": false]],
+                    "runs": [["ts": jetzt - 40_000, "scanned": 17, "updated": 1, "failed": 0, "containers": ["sonarr"], "errors": []],
+                             ["ts": jetzt - 126_000, "scanned": 17, "updated": 0, "failed": 0, "containers": [], "errors": []]]]
         case "/api/accounts":
             return ["ready": true, "me": "alex", "service_accounts": 2, "groups": Self.kontoGruppen,
                     "users": [Self.konto(1, "alex", "Alex", verwalter: true), Self.konto(2, "sam", "Sam"), Self.konto(3, "besuch", "Besuch", aktiv: false)]]

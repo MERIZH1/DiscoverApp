@@ -1188,17 +1188,23 @@ struct NachtwartungAnsicht: View {
                 Section {
                     schalter("Systemupdates installieren", "system", stand.system)
                     schalter("Neu starten, wenn nötig", "reboot", stand.reboot)
-                    LabeledContent("Container", value: stand.containers.isEmpty ? "keine" : "\(stand.containers.count)")
                     if !stand.containers.isEmpty {
-                        Text(stand.containers.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                        LabeledContent("Container mit Rückweg", value: stand.containers.joined(separator: ", "))
                     }
                 } header: {
                     Text("Was passiert")
                 } footer: {
-                    Text("Container wählst du unter Dienste › Updates (lange tippen). Jeder bekommt vorher eine Datenbanksicherung und läuft bei Problemen automatisch mit dem alten Image weiter.")
+                    Text("Container aktualisiert Watchtower. Die Nachtwartung kümmert sich ums System — am besten nach Watchtower legen.")
                 }
                 .glasZeile()
                 .disabled(!stand.enabled)
+
+                Section {
+                    NavigationLink { WatchtowerAnsicht() } label: {
+                        Label("Container: Watchtower", systemImage: "moon.stars.fill")
+                    }
+                }
+                .glasZeile()
 
                 Section {
                     if stand.running == true {
