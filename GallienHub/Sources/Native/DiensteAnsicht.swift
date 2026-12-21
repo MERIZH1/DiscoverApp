@@ -635,6 +635,9 @@ struct UpdateListe: View {
                     NavigationLink { WatchtowerAnsicht() } label: {
                         Label("Watchtower", systemImage: "moon.stars.fill")
                     }
+                    NavigationLink { StapelAnsicht() } label: {
+                        Label("Stacks", systemImage: "square.stack.3d.up.fill")
+                    }
                 }
             } footer: {
                 Text("Vor jedem Update legt der Hub einen Rückfallpunkt an. Geht etwas schief, wird automatisch zurückgerollt.")

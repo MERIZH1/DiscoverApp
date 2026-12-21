@@ -801,6 +801,8 @@ struct SicherheitAnsicht: View {
                 }
                 .glasZeile()
 
+                HeimnetzAbschnitt()
+
                 Section {
                     Picker("Anzeigen", selection: $filter) {
                         Text("Alle").tag("alle")

@@ -47,6 +47,8 @@ struct Wiedergabe: Decodable, Identifiable, Hashable {
     let paused: Bool?
     let endsAt: String?
     let method: String?
+    /// Navidrome-Wiedergaben lassen sich vom Hub aus nicht beenden.
+    let stoppable: Bool?
     let transcode: Umwandlung?
 
     var plakat: URL? { poster.flatMap(URL.init(string:)) }
@@ -166,7 +168,7 @@ struct WiedergabeKarte: View {
             } else {
                 inhalt
             }
-            if hub.istAdmin {
+            if hub.istAdmin, wiedergabe.stoppable != false {
                 Button { stoppen = true } label: {
                     Image(systemName: "stop.fill")
                         .frame(width: 28, height: 28)
@@ -192,7 +194,8 @@ struct WiedergabeKarte: View {
 
     private var inhalt: some View {
         HStack(alignment: .top, spacing: 12) {
-            Plakat(adresse: wiedergabe.plakat, titel: wiedergabe.title ?? "", serie: wiedergabe.kind == "episode", breite: 52)
+            Plakat(adresse: wiedergabe.plakat, titel: wiedergabe.title ?? "", serie: wiedergabe.kind == "episode", breite: 52,
+                   symbol: wiedergabe.kind == "audio" ? "music.note" : nil)
             VStack(alignment: .leading, spacing: 5) {
                 Text(wiedergabe.title ?? "Unbekannt")
                     .font(.subheadline.weight(.semibold))

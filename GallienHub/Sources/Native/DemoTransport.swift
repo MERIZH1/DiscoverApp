@@ -95,6 +95,33 @@ struct DemoTransport: HubTransport {
             return ["query": abfrage["q"] ?? "", "searched": 24, "truncated": false,
                     "results": [["container": "sonarr", "display_name": "Sonarr", "ts": "2026-12-20T09:12:03.000Z",
                                  "line": "[Warn] Demo: Verbindung kurz unterbrochen, neuer Versuch"]]]
+        case "/api/power":
+            let tage: [[String: Any]] = (0..<14).map { i in
+                let datum = Calendar.current.date(byAdding: .day, value: i - 13, to: .now) ?? .now
+                let kwh = 0.26 + Double((i * 7) % 5) * 0.01
+                return ["date": datum.formatted(.iso8601.year().month().day()), "kwh": kwh, "eur": kwh * 0.341,
+                        "normaal_kwh": kwh * 0.55, "dal_kwh": kwh * 0.45, "hours": 24]
+            }
+            return ["tariff": ["mode": "dubbel", "enkel": 0.34242, "normaal": 0.33637, "dal": 0.34847, "dal_from": 23, "dal_to": 7,
+                               "weekend_dal": true, "holiday_dal": true, "extra_watts": 8],
+                    "now": ["cpu_watts": 3.4, "watts": 11.4], "avg_watts": 11.2,
+                    "today": tage.last ?? [:], "yesterday": tage[12],
+                    "month": ["kwh": 5.6, "eur": 1.91, "forecast_eur": 2.84], "year_forecast_eur": 33.4,
+                    "days": tage, "recorded_since": tage.first?["date"] ?? ""]
+        case "/api/security/lan":
+            return ["available": true, "devices": [
+                ["id": 9, "mac": "02:00:00:00:00:09", "ip": "192.168.2.61", "name": "", "vendor": "Espressif", "online": true, "known": false, "new": true, "first_seen": jetzt - 3_600],
+                ["id": 2, "mac": "02:00:00:00:00:02", "ip": "192.168.2.20", "name": "Fernseher", "vendor": "LG Electronics", "online": true, "known": true, "new": false],
+                ["id": 3, "mac": "02:00:00:00:00:03", "ip": "192.168.2.31", "name": "Drucker", "vendor": "Brother", "online": false, "known": true, "new": false],
+            ]]
+        case "/api/stacks":
+            return ["stacks": [
+                ["project": "azerothcore", "name": "AzerothCore", "state": "stopped", "running": 0, "total": 5, "protected": false,
+                 "containers": [["name": "ac-database", "state": "exited"], ["name": "ac-worldserver", "state": "exited"], ["name": "ac-authserver", "state": "exited"]]],
+                ["project": "paperless", "name": "Paperless", "state": "running", "running": 2, "total": 2, "protected": false,
+                 "containers": [["name": "paperless-webserver-1", "state": "running"], ["name": "paperless-broker-1", "state": "running"]]],
+                ["project": "gallien-hub", "name": "Gallien Hub", "state": "running", "running": 4, "total": 4, "protected": true, "containers": []],
+            ]]
         case "/api/watchtower":
             return ["installed": true, "running": true, "time": "04:00", "schedule": "0 0 4 * * *", "next": jetzt + 18_000,
                     "paused": false, "keep_images": true, "covered": ["jellyfin", "radarr", "sonarr"],

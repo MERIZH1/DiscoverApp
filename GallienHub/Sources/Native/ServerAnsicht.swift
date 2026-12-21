@@ -77,6 +77,9 @@ struct ServerAnsicht: View {
                             VerwaltungsZeile(symbol: "lock.shield.fill", farbe: HubFarbe.tuerkis, titel: "Sicherheit", unter: "")
                         }
                     }
+                    NavigationLink { StromAnsicht() } label: {
+                        VerwaltungsZeile(symbol: "bolt.fill", farbe: HubFarbe.bernstein, titel: "Strom", unter: "")
+                    }
                     NavigationLink { NetzwerkAnsicht() } label: {
                         VerwaltungsZeile(symbol: "network", farbe: HubFarbe.akzent, titel: "Netzwerk", unter: "")
                     }

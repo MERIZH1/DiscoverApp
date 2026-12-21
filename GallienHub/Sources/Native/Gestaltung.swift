@@ -495,6 +495,7 @@ struct Plakat: View {
     let titel: String
     var serie = false
     var breite: CGFloat = 44
+    var symbol: String?
 
     private static let verlaeufe: [(Color, Color)] = [
         (HubFarbe.akzent, HubFarbe.violett), (HubFarbe.tuerkis, HubFarbe.akzent), (HubFarbe.violett, HubFarbe.rot),
@@ -527,7 +528,7 @@ struct Plakat: View {
                               startPoint: .topLeading, endPoint: .bottomTrailing)
             .overlay {
                 VStack(spacing: breite > 70 ? 8 : 0) {
-                    Image(systemName: serie ? "tv" : "film")
+                    Image(systemName: symbol ?? (serie ? "tv" : "film"))
                         .font(breite > 70 ? .title2 : .footnote)
                     if breite > 70 {
                         Text(titel)
