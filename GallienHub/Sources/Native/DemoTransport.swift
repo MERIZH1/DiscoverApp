@@ -48,7 +48,16 @@ struct DemoTransport: HubTransport {
                     "user": ["name": "Alex", "preferred_username": "alex", "is_admin": true]]
         case "/api/containers": return ["containers": Self.dienste.map(\.json), "summary": ["total": Self.dienste.count]]
         case "/api/metrics/current": return messwerte()
-        case "/api/metrics/history": return verlauf(abfrage["range"] ?? "24h")
+        case "/api/metrics/history": return verlauf(abfrage["range"] ?? "24h", von: abfrage["from"].flatMap(Int.init), bis: abfrage["to"].flatMap(Int.init))
+        case "/api/metrics/top":
+            return ["minutes": 60,
+                    "cpu": [["name": "Jellyfin", "container": "jellyfin", "cpu": 18.4, "peak": 61.0],
+                            ["name": "Sonarr", "container": "sonarr", "cpu": 3.2, "peak": 9.5],
+                            ["name": "System", "cpu": 1.1, "peak": 2.0]],
+                    "memory": [["name": "Jellyfin", "container": "jellyfin", "bytes": 2_150_000_000],
+                               ["name": "Immich", "container": "immich", "bytes": 1_420_000_000],
+                               ["name": "Authentik", "container": "authentik", "bytes": 910_000_000]],
+                    "summary": ["cpu_avg": 14.2, "cpu_max": 63.0, "memory_avg": 41.0, "memory_max": 44.0, "temperature_avg": 47.0, "temperature_max": 58.0]]
         case "/api/integrations/sabnzbd": return downloads()
         case "/api/control/events": return ereignisse()
         case "/api/control/autopilot": return autopilot()
@@ -255,13 +264,19 @@ struct DemoTransport: HubTransport {
                 "free": gesamt - belegt, "total": gesamt, "filesystem": "ext4"]
     }
 
-    private func verlauf(_ bereich: String) -> [String: Any] {
-        let (anzahl, schritt): (Int, Int) = switch bereich {
+    private func verlauf(_ bereich: String, von: Int? = nil, bis: Int? = nil) -> [String: Any] {
+        var (anzahl, schritt): (Int, Int) = switch bereich {
         case "1h": (60, 60)
         case "7d": (168, 3_600)
+        case "30d": (360, 7_200)
         default: (288, 300)
         }
-        let start = jetzt - anzahl * schritt
+        var start = jetzt - anzahl * schritt
+        if let von, let bis, bis > von {
+            anzahl = 240
+            schritt = max(10, (bis - von) / anzahl)
+            start = von
+        }
         let punkte: [[String: Any]] = (0..<anzahl).map { i -> [String: Any] in
             let x = Double(i)
             let welle = sin(x / Double(anzahl) * .pi * 4)
@@ -271,7 +286,7 @@ struct DemoTransport: HubTransport {
                     "memory": 39 + 4 * sin(x / Double(anzahl) * .pi * 2),
                     "temperature": 44 + 5 * welle + spitze / 4]
         }
-        return ["points": punkte, "range": bereich]
+        return ["points": punkte, "range": bereich, "bucket": schritt]
     }
 
     // MARK: - Downloads

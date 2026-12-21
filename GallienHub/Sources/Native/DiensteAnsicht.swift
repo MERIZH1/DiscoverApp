@@ -415,9 +415,7 @@ struct ProtokollAnsicht: View {
     var body: some View {
         ScrollView {
             ScrollViewReader { leser in
-                Text(text ?? "Lade Protokoll …")
-                    .font(.caption2.monospaced())
-                    .textSelection(.enabled)
+                MarkierbarerText(text: text ?? "Lade Protokoll …", stil: .protokoll)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .id("text")

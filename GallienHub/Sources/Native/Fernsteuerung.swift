@@ -784,7 +784,7 @@ struct SicherheitAnsicht: View {
                             Circle().fill(geraet.online == true ? HubFarbe.gruen : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(geraet.host ?? geraet.ip).font(.subheadline.weight(.semibold))
-                                Text(geraet.ip).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                Text(geraet.ip).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                             }
                             Spacer()
                             if geraet.known != true {
@@ -820,6 +820,7 @@ struct SicherheitAnsicht: View {
                                     .font(.subheadline.weight(.semibold))
                                 Text("\(eintrag.ip ?? "–")\(eintrag.intern == true ? "" : " · von außen") · \(Self.zeit(eintrag))")
                                     .font(.caption)
+                                    .textSelection(.enabled)
                                     .foregroundStyle(eintrag.intern == true ? Color.secondary : HubFarbe.bernstein)
                             }
                         }

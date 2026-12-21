@@ -123,6 +123,11 @@ struct KonsoleAnsicht: View {
                         Text("5 Minuten").tag(300)
                         Text("30 Minuten").tag(1800)
                     }
+                    Button("Alles kopieren", systemImage: "doc.on.doc") { kopiere(Self.abschrift(eintraege)) }
+                        .disabled(eintraege.isEmpty)
+                    if !eintraege.isEmpty {
+                        ShareLink(item: Self.abschrift(eintraege)) { Label("Teilen", systemImage: "square.and.arrow.up") }
+                    }
                     Button("Ausgabe leeren", systemImage: "trash") { eintraege.removeAll() }
                     Button("Sperren", systemImage: "lock") { entsperrt = false }
                 } label: {
@@ -136,7 +141,7 @@ struct KonsoleAnsicht: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(Self.kurz(eintrag.cwd)) #").foregroundStyle(HubFarbe.rot)
-                Text(eintrag.befehl).foregroundStyle(.primary)
+                Text(eintrag.befehl).foregroundStyle(.primary).textSelection(.enabled)
                 Spacer(minLength: 0)
                 if !eintrag.fertig {
                     ProgressView().controlSize(.mini)
@@ -146,24 +151,45 @@ struct KonsoleAnsicht: View {
                         .background(HubFarbe.rot.opacity(0.25), in: .capsule)
                         .foregroundStyle(HubFarbe.rot)
                 }
+                if eintrag.fertig {
+                    Menu {
+                        Button("Befehl kopieren", systemImage: "doc.on.doc") { kopiere(eintrag.befehl) }
+                        if !eintrag.ausgabe.isEmpty {
+                            Button("Ausgabe kopieren", systemImage: "doc.on.clipboard") { kopiere(eintrag.ausgabe) }
+                            Button("Beides kopieren", systemImage: "doc.on.doc.fill") { kopiere(Self.abschrift([eintrag])) }
+                        }
+                        Button("Nochmal ausführen", systemImage: "arrow.clockwise") {
+                            eingabe = eintrag.befehl
+                            Task { await ausfuehren() }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 20)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Befehl \(eintrag.befehl)")
+                }
             }
             .font(.footnote.monospaced().weight(.semibold))
             if !eintrag.ausgabe.isEmpty {
-                Text(eintrag.ausgabe)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Lange drücken markiert ein Wort, die Griffe ziehen die Auswahl auf — wie in Notizen.
+                MarkierbarerText(text: eintrag.ausgabe)
             }
         }
-        .contextMenu {
-            Button("Befehl kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = eintrag.befehl }
-            Button("Ausgabe kopieren", systemImage: "doc.on.clipboard") { UIPasteboard.general.string = eintrag.ausgabe }
-            Button("Nochmal ausführen", systemImage: "arrow.clockwise") {
-                eingabe = eintrag.befehl
-                Task { await ausfuehren() }
-            }
-        }
+    }
+
+    private func kopiere(_ text: String) {
+        UIPasteboard.general.string = text
+        hub.zeige("Kopiert.")
+    }
+
+    /// Wie im Terminal: Eingabezeile, darunter die Ausgabe.
+    static func abschrift(_ eintraege: [Eintrag]) -> String {
+        eintraege
+            .map { "\(kurz($0.cwd)) # \($0.befehl)" + ($0.ausgabe.isEmpty ? "" : "\n\($0.ausgabe)") }
+            .joined(separator: "\n\n")
     }
 
     private var eingabeLeiste: some View {

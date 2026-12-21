@@ -254,11 +254,39 @@ struct Messverlauf: Decodable {
         let txRate: Double?
         let diskData: Double?
         let diskRoot: Double?
+        let cpuMax: Double?
+        let memoryMax: Double?
+        let temperatureMax: Double?
 
         var zeit: Date { Date(timeIntervalSince1970: TimeInterval(ts)) }
     }
     let points: [Punkt]
     let range: String?
+    /// Sekunden je Punkt.
+    let bucket: Int?
+}
+
+/// Wer in einem Abschnitt des Verlaufs gerechnet und Speicher belegt hat.
+struct LastFenster: Decodable, Hashable {
+    struct Verbraucher: Decodable, Hashable {
+        let name: String
+        let container: String?
+        let cpu: Double?
+        let peak: Double?
+        let bytes: Double?
+    }
+    struct Werte: Decodable, Hashable {
+        let cpuAvg: Double?
+        let cpuMax: Double?
+        let memoryAvg: Double?
+        let memoryMax: Double?
+        let temperatureAvg: Double?
+        let temperatureMax: Double?
+    }
+    let minutes: Int?
+    let cpu: [Verbraucher]?
+    let memory: [Verbraucher]?
+    let summary: Werte?
 }
 
 // MARK: - Downloads

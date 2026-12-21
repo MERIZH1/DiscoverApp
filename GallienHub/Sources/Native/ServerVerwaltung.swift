@@ -165,11 +165,18 @@ struct ServerVerwaltung: View {
                     }
                 }
                 if let frei = bericht.dockerSpace?.types?["Images"]?.reclaimable {
-                    LabeledContent {
-                        Text(frei)
-                    } label: {
-                        Label("Docker freigebbar", systemImage: "shippingbox.and.arrow.backward")
+                    Button { frage = Self.dockerAufraeumen() } label: {
+                        LabeledContent {
+                            HStack(spacing: 6) {
+                                Text(frei).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                        } label: {
+                            Label("Docker freigebbar", systemImage: "shippingbox.and.arrow.backward")
+                        }
                     }
+                    .foregroundStyle(.primary)
+                    .disabled(stand?.running != nil)
                 }
                 if let kernel = bericht.kernel {
                     LabeledContent { Text(kernel).font(.footnote.monospaced()) } label: { Label("Kernel", systemImage: "cpu") }
@@ -224,10 +231,7 @@ struct ServerVerwaltung: View {
                 Frage(aufgabe: "system-update", titel: "Updates installieren",
                       text: "Installiert alle verfügbaren Paketupdates (apt upgrade). Dienste bleiben erreichbar; danach ist eventuell ein Neustart nötig.")
             }
-            aufgabeKnopf("Docker aufräumen", symbol: "trash", farbe: HubFarbe.bernstein) {
-                Frage(aufgabe: "docker-cleanup", titel: "Docker aufräumen",
-                      text: "Entfernt Images, die kein Container mehr nutzt, und alte Build-Reste (älter als 7 Tage). Container und Daten bleiben.")
-            }
+            aufgabeKnopf("Docker aufräumen", symbol: "trash", farbe: HubFarbe.bernstein) { Self.dockerAufraeumen() }
             aufgabeKnopf("Systemprotokolle kürzen", symbol: "doc.text.magnifyingglass", farbe: HubFarbe.violett) {
                 Frage(aufgabe: "journal-cleanup", titel: "Systemprotokolle kürzen",
                       text: "Kürzt das System-Journal auf 300 MB.")
@@ -265,6 +269,11 @@ struct ServerVerwaltung: View {
             }
         }
         .glasZeile()
+    }
+
+    private static func dockerAufraeumen() -> Frage {
+        Frage(aufgabe: "docker-cleanup", titel: "Docker aufräumen",
+              text: "Entfernt Images, die kein Container mehr nutzt und die älter als 7 Tage sind, dazu alte Build-Reste. Container und Daten bleiben.")
     }
 
     private func aufgabeKnopf(_ titel: String, symbol: String, farbe: Color, frage neu: @escaping () -> Frage) -> some View {

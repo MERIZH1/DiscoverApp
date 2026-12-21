@@ -191,20 +191,86 @@ struct VerwaltungsZeile: View {
 struct VerlaufKarte: View {
     @Environment(HubStore.self) private var hub
     @State private var groesse = "cpu"
+    /// Sichtbare Länge in Sekunden; nil = ganzer Zeitraum.
+    @State private var sichtbar: TimeInterval?
+    @State private var zoomBasis: TimeInterval?
+    /// Linker Rand des sichtbaren Ausschnitts.
+    @State private var position = Date()
+    /// Feinere Punkte rund um den gezoomten Ausschnitt.
+    @State private var fein: Messverlauf?
+    @State private var auswahl: Date?
+    @State private var fenster: LastFenster?
 
-    private var reihe: [(Date, Double)] {
-        hub.verlauf.compactMap { punkt in
-            let wert: Double? = switch groesse {
-            case "memory": punkt.memory
-            case "temperature": punkt.temperature
-            default: punkt.cpu
-            }
-            return wert.map { (punkt.zeit, $0) }
+    private static let bereiche: [(kennung: String, titel: String, sekunden: TimeInterval)] = [
+        ("24h", "24 Std.", 86_400), ("7d", "7 Tage", 604_800), ("30d", "30 Tage", 2_592_000),
+    ]
+    private static let kleinsteLaenge: TimeInterval = 15 * 60
+
+    private var gesamt: TimeInterval { Self.bereiche.first { $0.kennung == hub.verlaufBereich }?.sekunden ?? 86_400 }
+    private var ende: Date { hub.verlauf.last?.zeit ?? .now }
+    private var bereich: ClosedRange<Date> { ende.addingTimeInterval(-gesamt)...ende }
+    private var laenge: TimeInterval { sichtbar ?? gesamt }
+    private var ausschnitt: ClosedRange<Date> {
+        sichtbar == nil ? bereich : position...position.addingTimeInterval(laenge)
+    }
+
+    /// Grober Verlauf; im gezoomten Bereich durch die feineren Punkte ersetzt.
+    private var punkte: [Messverlauf.Punkt] {
+        guard let fein, let von = fein.points.first?.ts, let bis = fein.points.last?.ts else { return hub.verlauf }
+        return hub.verlauf.filter { $0.ts < von } + fein.points + hub.verlauf.filter { $0.ts > bis }
+    }
+
+    private var reihe: [(zeit: Date, wert: Double, punkt: Messverlauf.Punkt)] {
+        punkte.compactMap { punkt in wert(punkt).map { (punkt.zeit, $0, punkt) } }
+    }
+
+    private func wert(_ punkt: Messverlauf.Punkt) -> Double? {
+        switch groesse {
+        case "memory": punkt.memory
+        case "temperature": punkt.temperature
+        default: punkt.cpu
         }
     }
 
+    private func spitze(_ punkt: Messverlauf.Punkt) -> Double? {
+        switch groesse {
+        case "memory": punkt.memoryMax
+        case "temperature": punkt.temperatureMax
+        default: punkt.cpuMax
+        }
+    }
+
+    private func text(_ zahl: Double?) -> String {
+        guard let zahl else { return "–" }
+        return groesse == "temperature" ? "\(Int(zahl.rounded()))°" : "\(Int(zahl.rounded())) %"
+    }
+
+    /// Sekunden, die ein Punkt an dieser Stelle zusammenfasst.
+    private func schritt(bei zeit: Date) -> TimeInterval {
+        if let fein, let von = fein.points.first?.zeit, let bis = fein.points.last?.zeit, (von...bis).contains(zeit) {
+            return TimeInterval(fein.bucket ?? 10)
+        }
+        return gesamt / 360
+    }
+
+    private var gewaehlt: (zeit: Date, wert: Double, punkt: Messverlauf.Punkt)? {
+        guard let auswahl else { return nil }
+        return reihe.first { $0.zeit == auswahl }
+    }
+
+    /// Tippen wählt den nächsten Punkt; derselbe Punkt nochmal hebt die Auswahl auf.
+    private var auswahlBindung: Binding<Date?> {
+        Binding(get: { auswahl }, set: { neu in
+            guard let neu else { return }
+            let naechster = reihe.min { abs($0.zeit.timeIntervalSince(neu)) < abs($1.zeit.timeIntervalSince(neu)) }?.zeit
+            auswahl = naechster == auswahl ? nil : naechster
+        })
+    }
+
     private var achsenFormat: Date.FormatStyle {
-        hub.verlaufBereich == "7d" ? Date.FormatStyle().weekday(.abbreviated) : Date.FormatStyle().hour().minute()
+        if laenge <= 2 * 86_400 { return Date.FormatStyle().hour().minute() }
+        if laenge <= 8 * 86_400 { return Date.FormatStyle().weekday(.abbreviated) }
+        return Date.FormatStyle().day().month(.twoDigits)
     }
 
     private var farbe: Color {
@@ -236,54 +302,225 @@ struct VerlaufKarte: View {
                     .foregroundStyle(.primary)
                 }
                 Spacer()
+                if sichtbar != nil {
+                    Button {
+                        withAnimation(.snappy) { zuruecksetzen() }
+                    } label: {
+                        Image(systemName: "minus.magnifyingglass")
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .accessibilityLabel("Ganzen Zeitraum zeigen")
+                }
                 Picker("Zeitraum", selection: $hub.verlaufBereich) {
-                    Text("1 Std.").tag("1h")
-                    Text("24 Std.").tag("24h")
-                    Text("7 Tage").tag("7d")
+                    ForEach(Self.bereiche, id: \.kennung) { Text($0.titel).tag($0.kennung) }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 190)
+                .frame(width: 200)
             }
 
             if reihe.isEmpty {
                 Text(hub.verlauf.isEmpty ? "Lade Verlauf …" : "Für diesen Messwert gibt es keine Daten.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 160)
+                    .frame(maxWidth: .infinity, minHeight: 170)
             } else {
-                Chart {
-                    ForEach(Array(reihe.enumerated()), id: \.offset) { _, punkt in
-                        AreaMark(x: .value("Zeit", punkt.0), y: .value("Wert", punkt.1))
-                            .foregroundStyle(LinearGradient(colors: [farbe.opacity(0.35), farbe.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-                            .interpolationMethod(.monotone)
-                        LineMark(x: .value("Zeit", punkt.0), y: .value("Wert", punkt.1))
-                            .foregroundStyle(farbe)
-                            .lineStyle(StrokeStyle(lineWidth: 2))
-                            .interpolationMethod(.monotone)
-                    }
-                }
-                .chartYScale(domain: groesse == "temperature" ? 20...100 : 0...100)
-                .chartYAxis {
-                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { wert in
-                        AxisGridLine().foregroundStyle(.white.opacity(0.08))
-                        AxisValueLabel {
-                            if let zahl = wert.as(Double.self) {
-                                Text(groesse == "temperature" ? "\(Int(zahl))°" : "\(Int(zahl)) %")
-                            }
-                        }
-                    }
-                }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisValueLabel(format: achsenFormat)
-                    }
-                }
-                .frame(height: 170)
+                diagramm
             }
+
+            details
         }
         .glasKarte(radius: 26)
         .padding(.horizontal, 2)
         .task(id: hub.verlaufBereich) { await hub.ladeVerlauf() }
+        .task(id: feinSchluessel) { await ladeFein() }
+        .task(id: detailSchluessel) { await ladeDetails() }
+        .onChange(of: hub.verlaufBereich) { _, _ in
+            zuruecksetzen()
+            auswahl = nil
+        }
+    }
+
+    private var diagramm: some View {
+        Chart {
+            ForEach(Array(reihe.enumerated()), id: \.offset) { _, punkt in
+                AreaMark(x: .value("Zeit", punkt.zeit), y: .value("Wert", punkt.wert))
+                    .foregroundStyle(LinearGradient(colors: [farbe.opacity(0.35), farbe.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Zeit", punkt.zeit), y: .value("Wert", punkt.wert))
+                    .foregroundStyle(farbe)
+                    .lineStyle(StrokeStyle(lineWidth: 2))
+                    .interpolationMethod(.monotone)
+            }
+            if let gewaehlt {
+                RuleMark(x: .value("Zeit", gewaehlt.zeit))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Zeit", gewaehlt.zeit), y: .value("Wert", gewaehlt.wert))
+                    .foregroundStyle(farbe)
+                    .symbolSize(70)
+            }
+        }
+        .chartXScale(domain: bereich)
+        .chartYScale(domain: groesse == "temperature" ? 20...100 : 0...100)
+        .chartXSelection(value: auswahlBindung)
+        .chartGesture { proxy in
+            SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
+        }
+        .chartScrollableAxes(sichtbar == nil ? [] : .horizontal)
+        .chartXVisibleDomain(length: laenge)
+        .chartScrollPosition(x: $position)
+        .simultaneousGesture(zoomGeste)
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { wert in
+                AxisGridLine().foregroundStyle(.white.opacity(0.08))
+                AxisValueLabel {
+                    if let zahl = wert.as(Double.self) {
+                        Text(groesse == "temperature" ? "\(Int(zahl))°" : "\(Int(zahl)) %")
+                    }
+                }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisValueLabel(format: achsenFormat)
+            }
+        }
+        .frame(height: 170)
+    }
+
+    // MARK: Zoom
+
+    private var zoomGeste: some Gesture {
+        MagnifyGesture()
+            .onChanged { geste in
+                let basis = zoomBasis ?? laenge
+                if zoomBasis == nil { zoomBasis = basis }
+                let mitte = ausschnitt.lowerBound.addingTimeInterval(laenge / 2)
+                setze(laenge: min(gesamt, max(Self.kleinsteLaenge, basis / Double(geste.magnification))), mitte: mitte)
+            }
+            .onEnded { _ in zoomBasis = nil }
+    }
+
+    private func setze(laenge neu: TimeInterval, mitte: Date) {
+        guard neu < gesamt * 0.98 else { zuruecksetzen(); return }
+        sichtbar = neu
+        let spaetester = bereich.upperBound.addingTimeInterval(-neu)
+        position = min(max(mitte.addingTimeInterval(-neu / 2), bereich.lowerBound), spaetester)
+    }
+
+    private func zuruecksetzen() {
+        sichtbar = nil
+        fein = nil
+        position = bereich.lowerBound
+    }
+
+    private var feinSchluessel: String {
+        guard let sichtbar else { return "ganz" }
+        let raster = max(60, sichtbar / 4)
+        return "\(hub.verlaufBereich)-\(Int(sichtbar))-\(Int(position.timeIntervalSince1970 / raster))"
+    }
+
+    private func ladeFein() async {
+        guard let sichtbar else { fein = nil; return }
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        let von = Int(position.timeIntervalSince1970 - sichtbar)
+        let bis = Int(position.timeIntervalSince1970 + 2 * sichtbar)
+        if let neu = try? await hub.frisch("/api/metrics/history?from=\(von)&to=\(bis)&points=360", als: Messverlauf.self),
+           !Task.isCancelled, !neu.points.isEmpty {
+            fein = neu
+        }
+    }
+
+    // MARK: Was lief da
+
+    private var detailZeitraum: (von: Int, bis: Int) {
+        if let gewaehlt {
+            let halb = max(60, schritt(bei: gewaehlt.zeit) / 2)
+            let mitte = gewaehlt.zeit.timeIntervalSince1970
+            return (Int(mitte - halb), Int(mitte + halb))
+        }
+        let raster: TimeInterval = 60
+        return (Int((ausschnitt.lowerBound.timeIntervalSince1970 / raster).rounded() * raster),
+                Int((ausschnitt.upperBound.timeIntervalSince1970 / raster).rounded() * raster))
+    }
+
+    private var detailSchluessel: String { "\(detailZeitraum.von)-\(detailZeitraum.bis)" }
+
+    private func ladeDetails() async {
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let zeitraum = detailZeitraum
+        if let neu = try? await hub.frisch("/api/metrics/top?from=\(zeitraum.von)&to=\(zeitraum.bis)", als: LastFenster.self),
+           !Task.isCancelled {
+            fenster = neu
+        }
+    }
+
+    private var verbraucher: [LastFenster.Verbraucher] {
+        Array(((groesse == "memory" ? fenster?.memory : fenster?.cpu) ?? []).prefix(3))
+    }
+
+    private var detailTitel: String {
+        if let gewaehlt {
+            let format: Date.FormatStyle = gesamt > 2 * 86_400
+                ? Date.FormatStyle().weekday(.abbreviated).day().month(.twoDigits).hour().minute()
+                : Date.FormatStyle().hour().minute()
+            return gewaehlt.zeit.formatted(format)
+        }
+        if sichtbar != nil {
+            return "\(ausschnitt.lowerBound.formatted(achsenFormat)) – \(ausschnitt.upperBound.formatted(achsenFormat))"
+        }
+        return "Letzte \(Self.bereiche.first { $0.kennung == hub.verlaufBereich }?.titel ?? "24 Std.")"
+    }
+
+    private var detailWert: String {
+        if let gewaehlt {
+            if let hoch = spitze(gewaehlt.punkt), hoch - gewaehlt.wert >= 5 {
+                return "\(text(gewaehlt.wert)) · Spitze \(text(hoch))"
+            }
+            return text(gewaehlt.wert)
+        }
+        let werte = fenster?.summary
+        let (mittel, hoch): (Double?, Double?) = switch groesse {
+        case "memory": (werte?.memoryAvg, werte?.memoryMax)
+        case "temperature": (werte?.temperatureAvg, werte?.temperatureMax)
+        default: (werte?.cpuAvg, werte?.cpuMax)
+        }
+        guard mittel != nil else { return "" }
+        return "Ø \(text(mittel)) · max \(text(hoch))"
+    }
+
+    private func anteil(_ eintrag: LastFenster.Verbraucher) -> String {
+        if groesse == "memory" { return Format.bytes(eintrag.bytes.map { Int64($0) }) }
+        guard let cpu = eintrag.cpu else { return "–" }
+        return "\(cpu.formatted(.number.precision(.fractionLength(cpu < 10 ? 1 : 0)))) %"
+    }
+
+    /// Feste Höhe, damit unter dem Diagramm nichts springt, wenn die Liste kürzer wird.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(detailTitel).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(detailWert).font(.subheadline.monospacedDigit()).foregroundStyle(farbe)
+            }
+            .lineLimit(1)
+            if fenster?.minutes == 0 {
+                Text("Für diese Zeit gibt es noch keine Aufzeichnung.").font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(verbraucher, id: \.name) { eintrag in
+                HStack(spacing: 8) {
+                    Text(eintrag.name).lineLimit(1)
+                    Spacer()
+                    Text(anteil(eintrag)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .font(.footnote)
+            }
+        }
+        .frame(height: 86, alignment: .top)
+        .animation(.snappy, value: verbraucher)
     }
 }
 
