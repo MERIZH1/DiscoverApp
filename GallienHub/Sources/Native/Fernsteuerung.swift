@@ -1064,8 +1064,6 @@ struct AenderungenAnsicht: View {
                     }
                     .disabled(arbeit != nil)
                 }
-            } footer: {
-                Text("Antippen nimmt die jeweils letzte Änderung an diesem Dienst zurück.")
             }
             .glasZeile()
         }

@@ -249,19 +249,19 @@ struct ServerVerwaltung: View {
     private var fernsteuerung: some View {
         Section("Mehr") {
             NavigationLink { NachtwartungAnsicht() } label: {
-                VerwaltungsZeile(symbol: "moon.stars.fill", farbe: HubFarbe.violett, titel: "Nachtwartung", unter: "Updates und Neustart, während alle schlafen")
+                VerwaltungsZeile(symbol: "moon.stars.fill", farbe: HubFarbe.violett, titel: "Nachtwartung", unter: "")
             }
             NavigationLink { AenderungenAnsicht() } label: {
-                VerwaltungsZeile(symbol: "arrow.uturn.backward.circle.fill", farbe: HubFarbe.bernstein, titel: "Letzte Änderungen", unter: "Einstellungen, Updates, Dienste zurücknehmen")
+                VerwaltungsZeile(symbol: "arrow.uturn.backward.circle.fill", farbe: HubFarbe.bernstein, titel: "Letzte Änderungen", unter: "")
             }
             NavigationLink { ProtokollSuche() } label: {
-                VerwaltungsZeile(symbol: "text.magnifyingglass", farbe: HubFarbe.akzent, titel: "Protokolle durchsuchen", unter: "Alle Dienste auf einmal")
+                VerwaltungsZeile(symbol: "text.magnifyingglass", farbe: HubFarbe.akzent, titel: "Protokolle durchsuchen", unter: "")
             }
             NavigationLink { KontenAnsicht() } label: {
-                VerwaltungsZeile(symbol: "person.2.fill", farbe: HubFarbe.tuerkis, titel: "Konten", unter: "Authentik: anlegen, sperren, Passwort, zweiter Faktor")
+                VerwaltungsZeile(symbol: "person.2.fill", farbe: HubFarbe.tuerkis, titel: "Konten", unter: "")
             }
             NavigationLink { KonsoleAnsicht() } label: {
-                VerwaltungsZeile(symbol: "terminal.fill", farbe: HubFarbe.rot, titel: "Root-Konsole", unter: "Befehle als root, mit Face ID")
+                VerwaltungsZeile(symbol: "terminal.fill", farbe: HubFarbe.rot, titel: "Root-Konsole", unter: "")
             }
         }
         .glasZeile()

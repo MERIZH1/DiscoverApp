@@ -69,25 +69,25 @@ struct ServerAnsicht: View {
                 Section("Verwaltung") {
                     if hub.istAdmin {
                         NavigationLink { ServerVerwaltung() } label: {
-                            VerwaltungsZeile(symbol: "wrench.and.screwdriver.fill", farbe: HubFarbe.rot, titel: "Server-Verwaltung", unter: "Updates, Systemdienste, Aufräumen")
+                            VerwaltungsZeile(symbol: "wrench.and.screwdriver.fill", farbe: HubFarbe.rot, titel: "Server-Verwaltung", unter: "")
                         }
                     }
                     if hub.istAdmin {
                         NavigationLink { SicherheitAnsicht() } label: {
-                            VerwaltungsZeile(symbol: "lock.shield.fill", farbe: HubFarbe.tuerkis, titel: "Sicherheit", unter: "Anmeldungen, Fehlversuche, Tailnet-Geräte")
+                            VerwaltungsZeile(symbol: "lock.shield.fill", farbe: HubFarbe.tuerkis, titel: "Sicherheit", unter: "")
                         }
                     }
                     NavigationLink { NetzwerkAnsicht() } label: {
-                        VerwaltungsZeile(symbol: "network", farbe: HubFarbe.akzent, titel: "Netzwerk", unter: "Geräte und Anfragen im Heimnetz")
+                        VerwaltungsZeile(symbol: "network", farbe: HubFarbe.akzent, titel: "Netzwerk", unter: "")
                     }
                     NavigationLink { SicherungsAnsicht() } label: {
-                        VerwaltungsZeile(symbol: "externaldrive.badge.timemachine", farbe: HubFarbe.gruen, titel: "Backup", unter: "Sicherungen und ihre Prüfung")
+                        VerwaltungsZeile(symbol: "externaldrive.badge.timemachine", farbe: HubFarbe.gruen, titel: "Backup", unter: "")
                     }
                     NavigationLink { LandkartenAnsicht() } label: {
-                        VerwaltungsZeile(symbol: "point.3.filled.connected.trianglepath.dotted", farbe: HubFarbe.violett, titel: "Landkarte", unter: "Wie die Dienste zusammenhängen")
+                        VerwaltungsZeile(symbol: "point.3.filled.connected.trianglepath.dotted", farbe: HubFarbe.violett, titel: "Landkarte", unter: "")
                     }
                     NavigationLink { AktivitaetsAnsicht() } label: {
-                        VerwaltungsZeile(symbol: "clock.arrow.circlepath", farbe: HubFarbe.bernstein, titel: "Aktivität", unter: "Wer hat wann was getan")
+                        VerwaltungsZeile(symbol: "clock.arrow.circlepath", farbe: HubFarbe.bernstein, titel: "Aktivität", unter: "")
                     }
                 }
                 .glasZeile()
