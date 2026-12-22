@@ -30,6 +30,32 @@ struct WatchtowerStand: Decodable {
     let runs: [Lauf]?
 }
 
+/// Was gerade gewünscht ist, aber vielleicht noch nicht auf dem Server angekommen.
+struct WatchtowerWunsch: Equatable {
+    var paused: Bool?
+    var keepImages: Bool?
+    var time: String?
+
+    /// Nur was vom gemeldeten Stand abweicht, muss noch gesendet werden.
+    func offen(gegen stand: WatchtowerStand) -> WatchtowerWunsch {
+        WatchtowerWunsch(
+            paused: paused == (stand.paused ?? false) ? nil : paused,
+            keepImages: keepImages == (stand.keepImages ?? false) ? nil : keepImages,
+            time: time == stand.time ? nil : time
+        )
+    }
+
+    var leer: Bool { paused == nil && keepImages == nil && time == nil }
+
+    var body: [String: Any] {
+        var felder: [String: Any] = [:]
+        if let paused { felder["paused"] = paused }
+        if let keepImages { felder["keep_images"] = keepImages }
+        if let time { felder["time"] = time }
+        return felder
+    }
+}
+
 /// Watchtower aktualisiert nachts die Container — hier lässt es sich steuern.
 struct WatchtowerAnsicht: View {
     @Environment(HubStore.self) private var hub
@@ -37,16 +63,27 @@ struct WatchtowerAnsicht: View {
     @State private var fehler: String?
     @State private var arbeit: String?
     @State private var ergebnis: HostUebersicht.Auftrag?
+    /// Schalter springen sofort um; der Server zieht im Hintergrund nach.
+    @State private var wunsch = WatchtowerWunsch()
+    @State private var uebernimmt = false
+
+    private var pausiert: Bool { wunsch.paused ?? stand?.paused ?? false }
+    private var behaelt: Bool { wunsch.keepImages ?? stand?.keepImages ?? false }
 
     private var uhrzeit: Binding<Date> {
         Binding {
-            let teile = (stand?.time ?? "04:00").split(separator: ":").compactMap { Int($0) }
+            let teile = (wunsch.time ?? stand?.time ?? "04:00").split(separator: ":").compactMap { Int($0) }
             return Calendar.current.date(bySettingHour: teile.first ?? 4, minute: teile.last ?? 0, second: 0, of: .now) ?? .now
         } set: { neu in
             let teile = Calendar.current.dateComponents([.hour, .minute], from: neu)
             let text = String(format: "%02d:%02d", teile.hour ?? 4, teile.minute ?? 0)
-            guard text != stand?.time else { return }
-            Task { await lauf("/api/watchtower", methode: "PATCH", ["time": text], "Neue Uhrzeit wird übernommen …") }
+            guard text != wunsch.time ?? stand?.time else { return }
+            wunsch.time = text
+            // Beim Drehen am Rad erst senden, wenn die Uhrzeit steht.
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                if wunsch.time == text { await uebernehmen() }
+            }
         }
     }
 
@@ -73,21 +110,32 @@ struct WatchtowerAnsicht: View {
     private func inhalt(_ stand: WatchtowerStand) -> some View {
         Section {
             Toggle("Nachts aktualisieren", isOn: Binding(
-                get: { stand.paused != true },
-                set: { an in Task { await lauf("/api/watchtower", methode: "PATCH", ["paused": !an], an ? "Watchtower wird eingeschaltet …" : "Watchtower wird pausiert …") } }
+                get: { !pausiert },
+                set: { an in
+                    wunsch.paused = !an
+                    Task { await uebernehmen() }
+                }
             ))
             if stand.time != nil {
                 DatePicker("Uhrzeit", selection: uhrzeit, displayedComponents: .hourAndMinute)
-                    .disabled(stand.paused == true)
+                    .disabled(pausiert)
             } else if let plan = stand.schedule {
                 LabeledContent("Zeitplan", value: plan)
             }
             Toggle("Alte Images behalten", isOn: Binding(
-                get: { stand.keepImages == true },
-                set: { an in Task { await lauf("/api/watchtower", methode: "PATCH", ["keep_images": an], "Wird übernommen …") } }
+                get: { behaelt },
+                set: { an in
+                    wunsch.keepImages = an
+                    Task { await uebernehmen() }
+                }
             ))
         } footer: {
-            if stand.running != true {
+            if uebernimmt {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Der Server übernimmt es gerade.")
+                }
+            } else if stand.running != true {
                 Text("Der Watchtower-Container läuft gerade nicht.")
             } else if stand.paused == true {
                 Text("Pausiert: Watchtower meldet neue Images nur noch, aktualisiert aber nichts.")
@@ -102,7 +150,7 @@ struct WatchtowerAnsicht: View {
             Button { Task { await lauf("/api/watchtower/run", ["container": ""], "Watchtower prüft alle Container …") } } label: {
                 Label("Jetzt ausführen", systemImage: "play.circle")
             }
-            .disabled(arbeit != nil || stand.running != true)
+            .disabled(arbeit != nil || uebernimmt || stand.running != true)
         } footer: {
             Text("Läuft auch, wenn Watchtower pausiert ist. Einzelne Container: unter Updates lange tippen.")
         }
@@ -157,6 +205,38 @@ struct WatchtowerAnsicht: View {
             fehler = nil
         } catch {
             fehler = error.localizedDescription
+        }
+    }
+
+    /// Schickt den Wunsch, bis Server und Schalter übereinstimmen. Wer währenddessen
+    /// noch einmal umschaltet, löst danach einen weiteren Durchgang aus.
+    private func uebernehmen() async {
+        guard !uebernimmt else { return }
+        uebernimmt = true
+        ergebnis = nil
+        defer {
+            wunsch = WatchtowerWunsch()
+            uebernimmt = false
+        }
+        var zuletzt: WatchtowerWunsch?
+        while let stand {
+            let offen = wunsch.offen(gegen: stand)
+            if offen.leer { return }
+            if offen == zuletzt {
+                hub.zeige("Watchtower hat die Einstellung nicht übernommen.", fehler: true)
+                return
+            }
+            zuletzt = offen
+            guard let id = await HostAuftrag.starte(hub, "/api/watchtower", methode: "PATCH", body: offen.body) else {
+                await laden()
+                return
+            }
+            let auftrag = await HostAuftrag.ergebnis(hub, id: id)
+            await laden()
+            if let auftrag, auftrag.ok != true {
+                ergebnis = auftrag
+                return
+            }
         }
     }
 

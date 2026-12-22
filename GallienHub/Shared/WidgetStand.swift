@@ -18,6 +18,15 @@ struct WidgetStand: Codable, Equatable {
         let progress: Double?
     }
 
+    /// Ganzer Server (Messwert plus Zuschlag) und Kosten nach dem eingestellten Tarif.
+    struct Energie: Codable, Equatable {
+        let watts: Double?
+        let todayKwh: Double?
+        let todayEur: Double?
+        let monthEur: Double?
+        let monthForecastEur: Double?
+    }
+
     let updatedAt: Int
     let services: Dienste
     let warnings: Int
@@ -29,6 +38,8 @@ struct WidgetStand: Codable, Equatable {
     let power: Double?
     let temperature: Double?
     let downloads: Downloads
+    /// Fehlt bei älteren Hub-Fassungen.
+    var energy: Energie?
 
     var zeit: Date { Date(timeIntervalSince1970: TimeInterval(updatedAt)) }
 
@@ -59,6 +70,10 @@ struct WidgetStand: Codable, Equatable {
     static func watt(_ wert: Double) -> String {
         let zahl = wert < 10 ? wert.formatted(.number.precision(.fractionLength(1))) : "\(Int(wert.rounded()))"
         return "\(zahl) W"
+    }
+
+    static func euro(_ wert: Double) -> String {
+        wert.formatted(.currency(code: "EUR").locale(Locale(identifier: "de_DE")))
     }
 
     var downloadText: String {
@@ -127,6 +142,7 @@ struct WidgetStand: Codable, Equatable {
         updatedAt: Int(Date.now.timeIntervalSince1970),
         services: Dienste(running: 15, active: 15, disturbed: 0),
         warnings: 0, topWarning: "", cpu: 12, memory: 42, disk: 71, power: 6.4, temperature: 47,
-        downloads: Downloads(count: 2, paused: false, speed: "38.4 M", timeLeft: "0:04:12", current: "Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264", progress: 64)
+        downloads: Downloads(count: 2, paused: false, speed: "38.4 M", timeLeft: "0:04:12", current: "Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264", progress: 64),
+        energy: Energie(watts: 14.4, todayKwh: 0.21, todayEur: 0.07, monthEur: 1.86, monthForecastEur: 3.24)
     )
 }

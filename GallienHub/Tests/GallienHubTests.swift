@@ -142,9 +142,38 @@ struct WidgetStandTests {
         #expect(stand.satz.contains("Bazarr"))
     }
 
+    @Test func stromkostenSindFreiwillig() throws {
+        let ohne = try WidgetStand.decoder.decode(WidgetStand.self, from: Data(json.utf8))
+        #expect(ohne.energy == nil)
+        let mit = json.replacingOccurrences(of: "\"warnings\": 2,", with: "\"warnings\": 2, \"energy\": {\"watts\": 12.6, \"today_kwh\": 0.06, \"today_eur\": 0.02, \"month_eur\": 0.11, \"month_forecast_eur\": null},")
+        let stand = try WidgetStand.decoder.decode(WidgetStand.self, from: Data(mit.utf8))
+        #expect(stand.energy?.watts == 12.6)
+        #expect(stand.energy?.todayEur == 0.02)
+        #expect(stand.energy?.monthForecastEur == nil)
+    }
+
     @Test func allesGutOhneWarnungen() {
         #expect(WidgetStand.beispiel.lage == .gut)
         #expect(WidgetStand.beispiel.titel == "Alles läuft")
+    }
+}
+
+// MARK: - Watchtower-Schalter
+
+@Suite("Watchtower-Schalter")
+struct WatchtowerWunschTests {
+    private func stand(paused: Bool, keep: Bool, time: String) throws -> WatchtowerStand {
+        let json = "{\"installed\": true, \"paused\": \(paused), \"keep_images\": \(keep), \"time\": \"\(time)\"}"
+        return try HubJSON.decoder.decode(WatchtowerStand.self, from: Data(json.utf8))
+    }
+
+    @Test func sendetNurAbweichungen() throws {
+        let jetzt = try stand(paused: false, keep: true, time: "04:00")
+        #expect(WatchtowerWunsch().offen(gegen: jetzt).leer)
+        #expect(WatchtowerWunsch(paused: false, keepImages: true, time: "04:00").offen(gegen: jetzt).leer)
+        let offen = WatchtowerWunsch(paused: true, keepImages: true, time: "05:30").offen(gegen: jetzt)
+        #expect(offen == WatchtowerWunsch(paused: true, keepImages: nil, time: "05:30"))
+        #expect(offen.body.count == 2)
     }
 }
 

@@ -234,10 +234,121 @@ struct ServerStatusWidget: Widget {
     }
 }
 
+// MARK: - Strom
+
+/// Watt und Kosten von heute. Nutzt denselben Abruf wie der Serverstatus.
+struct StromAnsichtWidget: View {
+    @Environment(\.widgetFamily) private var familie
+    let eintrag: StandEintrag
+
+    private var energie: WidgetStand.Energie? { eintrag.stand?.energy }
+    private var watt: String { energie?.watts.map(WidgetStand.watt) ?? "– W" }
+    private var heute: String { energie?.todayEur.map(WidgetStand.euro) ?? "–" }
+
+    var body: some View {
+        Group {
+            if eintrag.stand == nil {
+                Label("In der App anmelden", systemImage: "person.crop.circle.badge.exclamationmark")
+                    .font(.caption.weight(.semibold))
+            } else {
+                switch familie {
+                case .accessoryInline: Label("\(watt) · \(heute) heute", systemImage: "bolt.fill")
+                case .accessoryCircular: rund
+                case .accessoryRectangular: schmal
+                default: klein
+                }
+            }
+        }
+        .widgetURL(URL(string: "gallienhub://server"))
+        .containerBackground(for: .widget) {
+            LinearGradient(colors: [Color(red: 0.20, green: 0.13, blue: 0.05), Color(red: 0.05, green: 0.05, blue: 0.09)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private var klein: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Image(systemName: "bolt.fill")
+                    .font(.title3)
+                    .foregroundStyle(Farbe.bernstein)
+                Spacer()
+                if let stand = eintrag.stand {
+                    Text((eintrag.frisch ? "" : "Stand ") + stand.zeit.formatted(date: .omitted, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            Text(watt)
+                .font(.title2.weight(.bold).monospacedDigit())
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+            betrag("Heute", energie?.todayEur)
+            betrag("Monat", energie?.monthEur)
+            betrag("Prognose", energie?.monthForecastEur)
+        }
+        .foregroundStyle(.white)
+    }
+
+    private func betrag(_ titel: String, _ wert: Double?) -> some View {
+        HStack {
+            Text(titel)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Text(wert.map(WidgetStand.euro) ?? "–")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
+        .font(.caption)
+        .lineLimit(1)
+    }
+
+    private var schmal: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(watt, systemImage: "bolt.fill")
+                .font(.headline)
+                .widgetAccentable()
+            Text("Heute \(heute)")
+                .font(.caption)
+            Text("Prognose \(energie?.monthForecastEur.map(WidgetStand.euro) ?? "–") im Monat")
+                .font(.caption)
+        }
+    }
+
+    private var rund: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "bolt.fill")
+                .font(.caption2)
+                .widgetAccentable()
+            Text(watt)
+                .font(.caption.weight(.bold).monospacedDigit())
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text(heute)
+                .font(.caption2)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+        }
+    }
+}
+
+struct StromWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "GallienStrom", provider: StandQuelle()) { eintrag in
+            StromAnsichtWidget(eintrag: eintrag)
+        }
+        .configurationDisplayName("Strom")
+        .description("Verbrauch des Servers und was er heute und im Monat kostet.")
+        .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+    }
+}
+
 @main
 struct GallienWidgets: WidgetBundle {
     var body: some Widget {
         ServerStatusWidget()
+        StromWidget()
         DownloadLiveActivity()
     }
 }
