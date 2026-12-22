@@ -236,6 +236,7 @@ final class PlayerController: ObservableObject {
     private var xfDauer: Double = 0        // Überlappung des laufenden Übergangs
     private var xfEnde: Double = 0         // wo der ausgehende Song endet (Dauer minus Stille am Ende)
     private var xfStartTask: Task<Void, Never>?
+    private var xfVorab: (uri: String, item: AVPlayerItem)?    // nächster Song samt Klang, kurz vor dem Übergang gebaut
     // Wiedergabe-Tempo (1.0 = normal). AVPlayer haelt die Tonhoehe konstant.
     @Published var playbackRate: Double = {
         let v = UserDefaults.standard.double(forKey: "playbackRate"); return v > 0 ? v : 1.0
@@ -249,6 +250,14 @@ final class PlayerController: ObservableObject {
     @Published var eqPresetIndex: Int = UserDefaults.standard.integer(forKey: "eqPresetIndex") {
         didSet {
             UserDefaults.standard.set(eqPresetIndex, forKey: "eqPresetIndex")
+            applyEQToCurrent()
+        }
+    }
+    /// Alle Songs gleich laut (Pegel.swift), Einstellung `normalize_volume` des Profils.
+    @Published var normalisieren: Bool = UserDefaults.standard.bool(forKey: "normalisieren") {
+        didSet {
+            UserDefaults.standard.set(normalisieren, forKey: "normalisieren")
+            KlangraumZiel.shared.s = Float(klangraumStaerke())
             applyEQToCurrent()
         }
     }
@@ -1137,8 +1146,17 @@ final class PlayerController: ObservableObject {
         // Der Takt hier ist 0,5 s: Start genau auf die Sekunde per Wecker
         guard remaining > 0.1, remaining <= cf + 0.6 else { return }
         let warte = max(0, (remaining - cf) / max(0.25, playbackRate))
+        let los = Date()
+        xfVorab = nil
         xfStartTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(warte * 1_000_000_000))
+            // Klang (EQ, Lautstärke) vorher bauen, sonst startet der Song zu laut oder zu leise und springt danach
+            if let self, let local = self.localOrPrebuffered(nt) {
+                let item = self.makeItem(local)
+                item.audioMix = await self.klangMix(for: item, uri: nt.uri)
+                self.xfVorab = (nt.uri, item)
+            }
+            let rest = max(0, warte - Date().timeIntervalSince(los))
+            try? await Task.sleep(nanoseconds: UInt64(rest * 1_000_000_000))
             guard let self else { return }
             self.xfStartTask = nil
             guard !Task.isCancelled, !self.crossfading, self.isPlaying, self.current?.uri == cur.uri,
@@ -1170,10 +1188,12 @@ final class PlayerController: ObservableObject {
             b.play()
         }
         // Lokal vorhanden (offline oder vorgepuffert)? -> sofort, kein Streamen.
-        if let local = localOrPrebuffered(nt) {
-            starte(makeItem(local))
+        if let v = xfVorab, v.uri == nt.uri {
+            xfVorab = nil
+            starte(v.item)
             return
         }
+        xfVorab = nil
         Task {
             do {
                 let r = try await api.streamURL(for: nt)
@@ -1181,13 +1201,16 @@ final class PlayerController: ObservableObject {
                       r.ok, let rel = r.url, let url = api.absoluteURL(rel) else { abortCrossfade(); return }
                 if let d = r.duration, d > 0 { streamDurations[nt.uri] = Double(d) }
                 prebufKeyFor[nt.uri] = Self.statKey(videoId: r.videoId, navidromeId: r.navidromeId)
-                starte(makeItem(url))
+                let item = makeItem(url)
+                item.audioMix = await klangMix(for: item, uri: nt.uri)
+                guard crossfading, xfTarget?.uri == nt.uri else { return }
+                starte(item)
             } catch { abortCrossfade() }
         }
     }
 
     private func abortCrossfade() {
-        xfStartTask?.cancel(); xfStartTask = nil
+        xfStartTask?.cancel(); xfStartTask = nil; xfVorab = nil
         crossfading = false; xfTarget = nil
         idlePlayer.pause(); idlePlayer.replaceCurrentItem(with: nil); idlePlayer.volume = 1
         player.volume = 1
@@ -1210,6 +1233,11 @@ final class PlayerController: ObservableObject {
     private func knownDuration(for t: Track?) -> Double {
         guard let t else { return 0 }
         return max(t.durationSec, streamDurations[t.uri] ?? 0)
+    }
+    /// Offline geladen, bevor es die Lautstärke-Angabe gab: einmal je Abspielen fragen, gilt ab dem nächsten Mal.
+    private func pegelNachfragen(_ t: Track) {
+        guard normalisieren, !PegelMerker.shared.kennt(t.uri), knownDuration(for: t) > 0 else { return }
+        Task(priority: .utility) { _ = try? await api.streamURL(for: t) }     // merkt sich den Faktor selbst
     }
     private func backfillDurationIfNeeded(for t: Track) {
         guard knownDuration(for: t) <= 0 else { return }
@@ -1320,7 +1348,10 @@ final class PlayerController: ObservableObject {
         activeIsA.toggle()                      // player = eingehender
         player.volume = 1
         addTimeObserver()                       // Observer auf neuen aktiven
-        if let item = player.currentItem { attachItemObservers(item); applyEQ(to: item) }
+        if let item = player.currentItem {
+            attachItemObservers(item)
+            if item.audioMix == nil { applyEQ(to: item) }     // sonst schon beim Start des Übergangs gesetzt
+        }
         old.pause(); old.replaceCurrentItem(with: nil); old.volume = 1
         player.play()                                       // sicherstellen, dass der neue Player laeuft
         if !isRadio && playbackRate != 1.0 { player.rate = Float(playbackRate) }
@@ -1348,10 +1379,15 @@ final class PlayerController: ObservableObject {
     }
 
     // MARK: - Equalizer
+    /// Alles, was am Klang eines Songs hängt: Equalizer, Klangraum, Lautstärke. nil = unverändert.
+    private func klangMix(for item: AVPlayerItem, uri: String?) async -> AVAudioMix? {
+        let faktor: Float? = normalisieren && !isRadio ? uri.map { PegelMerker.shared.faktor($0) } : nil
+        return await makeEQAudioMix(for: item, preset: eqPreset, klangraum: klangraumAn, faktor: faktor)
+    }
+    private var klangNoetig: Bool { !eqPreset.isFlat || klangraumAn || (normalisieren && !isRadio) }
+
     private func applyEQ(to item: AVPlayerItem, thenResume: Bool = false) {
-        let preset = eqPreset
-        let kr = klangraumAn
-        if preset.isFlat && !kr {
+        if !klangNoetig {
             item.audioMix = nil
             if thenResume, wantPlay { resume() }     // Pause während des Ladens gilt
             return
@@ -1359,8 +1395,9 @@ final class PlayerController: ObservableObject {
         // Mix VOR dem Start setzen, sonst spielt der Song kurz "dry" und der
         // EQ-Tap kickt erst mitten rein -> Ruckler/komischer Klang beim
         // Songwechsel (am deutlichsten bei Bass-Boost).
+        let uri = current?.uri
         Task {
-            let mix = await makeEQAudioMix(for: item, preset: preset, klangraum: kr)
+            let mix = await klangMix(for: item, uri: uri)
             await MainActor.run {
                 item.audioMix = mix
                 // Der Mix braucht einen Moment. Inzwischen gescheitert, angehalten oder weitergeschaltet:
@@ -1371,19 +1408,18 @@ final class PlayerController: ObservableObject {
     }
     private func applyEQToCurrent() {
         guard let item = player.currentItem else { return }
-        let preset = eqPreset
-        let kr = klangraumAn
-        if preset.isFlat && !kr { item.audioMix = nil }
-        else { Task { item.audioMix = await makeEQAudioMix(for: item, preset: preset, klangraum: kr) } }
+        let uri = current?.uri
+        if !klangNoetig { item.audioMix = nil }
+        else { Task { item.audioMix = await klangMix(for: item, uri: uri) } }
     }
 
     // MARK: - Klangraum
-    /// Stärke aus der iPhone-Lautstärke: geschätzte Lautheit = −9 LUFS (typischer Song) + 40·log10(Lautstärke),
+    /// Stärke aus der iPhone-Lautstärke: geschätzte Lautheit = −9 LUFS (typischer Song; normalisiert −11) + 40·log10(Lautstärke),
     /// ab −16 setzt er ein, bei −28 ist er voll (wie am PC). Laut gehört = 0 = unverändert.
     func klangraumStaerke() -> Double {
         guard klangraumAn else { return 0 }
         let v = max(0.01, Double(AVAudioSession.sharedInstance().outputVolume))
-        let pegel = -9 + 40 * log10(v)
+        let pegel = (normalisieren ? -11 : -9) + 40 * log10(v)
         return min(1, max(0, (-16 - pegel) / 12))
     }
 
@@ -1826,6 +1862,7 @@ final class PlayerController: ObservableObject {
             applyEQ(to: item, thenResume: autoplay)
             loading = false
             backfillDurationIfNeeded(for: track)
+            pegelNachfragen(track)
             Task { await api.postHistory(track, contextName: ctxName, contextURI: ctxURI) }
             prefetchUpcoming()
             return
@@ -1842,6 +1879,7 @@ final class PlayerController: ObservableObject {
             applyEQ(to: item, thenResume: autoplay)
             loading = false
             backfillDurationIfNeeded(for: track)
+            pegelNachfragen(track)
             Task { await api.postHistory(track, contextName: ctxName, contextURI: ctxURI) }
             prefetchUpcoming()
             return
@@ -1873,7 +1911,7 @@ final class PlayerController: ObservableObject {
                 if metaDur > 0 { streamDurations[track.uri] = metaDur }
                 applyLive(r.live, tracks: r.live_tracks)
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
-                diag("play_stream_ok", "\(trackDiag(track)) ms=\(ms) respDur=\(r.duration ?? 0) video=\(r.videoId ?? "") cache=\(streamCache)")
+                diag("play_stream_ok", "\(trackDiag(track)) ms=\(ms) respDur=\(r.duration ?? 0) video=\(r.videoId ?? "") cache=\(streamCache) pegel=\(r.gain ?? 0)")
                 UserDefaults.standard.set(source, forKey: "lastSource_\(profileScope)")
                 let played = track
                 Task { await api.postHistory(played, contextName: ctxName, contextURI: ctxURI) }

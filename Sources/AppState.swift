@@ -111,6 +111,7 @@ final class AppState: ObservableObject {
     func syncAppLogo() async {
         guard let s = try? await api.settings() else { return }
         UserDefaults.standard.set(s.recs_unbekannt ?? false, forKey: "recsUnbekannt")
+        if let an = s.normalize_volume, player.normalisieren != an { player.normalisieren = an }
         // Übergänge (6.2) gelten je Profil. Einmalig: Hatte dieses Gerät schon Crossfade an und der Server
         // kennt nichts, zieht die Einstellung des Geräts auf den Server um.
         if var u = s.uebergang {

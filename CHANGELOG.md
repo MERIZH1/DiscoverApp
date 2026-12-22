@@ -3,6 +3,11 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.77 — Alle Songs gleich laut
+- Leise Aufnahmen (z. B. aus der BBC Live Lounge) spielt die App jetzt so laut wie die anderen Songs, laute etwas leiser. Ein Begrenzer verhindert, dass angehobene Songs verzerren.
+- „Lautstärke normalisieren“ in den Einstellungen wirkt damit auch am iPhone, vorher tat der Schalter dort nichts.
+- Beim Überblenden startet der nächste Song gleich mit deinem Klang (Equalizer, voller Klang, Lautstärke) statt erst nach dem Wechsel.
+
 ## v1.1.73 — Liquid Glass wie in Apples Apps
 - Der Mini-Player sitzt an der Tab-Leiste wie in Apples Musik-App und rutscht beim Scrollen in die Leiste. Der Ring um Play zeigt den Fortschritt.
 - Die Suche nutzt Apples eigenes Suchfeld, die Filter schweben darunter.

@@ -225,6 +225,25 @@ final class DiscoverSmokeTests: XCTestCase {
         }
     }
 
+    /// Alle Songs gleich laut: Ein leiser Song läuft durch Verstärkung und Begrenzer, die Stelle wandert weiter.
+    func testGleichLaut() {
+        tab("Bibliothek")
+        let liste = app.staticTexts["Playlist 2"].firstMatch
+        XCTAssertTrue(liste.waitForExistence(timeout: 20))
+        liste.tap()
+        let song = zeile("Song 4")
+        XCTAssertTrue(song.waitForExistence(timeout: 10))
+        song.tap()
+        var stelle = 0
+        for _ in 0..<20 where stelle < 5 {
+            sleep(1)
+            stelle = zaehler()["stelle Song 4"] ?? 0
+        }
+        XCTAssertGreaterThanOrEqual(stelle, 5, "Angehobener Song läuft nicht")
+        playerOeffnen()
+        XCTAssertEqual(app.buttons["player.play"].firstMatch.value as? String, "spielt")
+    }
+
     private func zaehler() -> [String: Int] {
         var out: [String: Int] = [:]
         let done = DispatchSemaphore(value: 0)

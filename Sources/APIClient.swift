@@ -684,7 +684,9 @@ final class APIClient: ObservableObject {
         ]
         if let nid = track.navidromeId, !nid.isEmpty { body["navidromeId"] = nid }   // lokal -> direkt Navidrome
         let d = try await data("/api/stream-url", method: "POST", json: body)
-        return try JSONDecoder().decode(StreamURLResponse.self, from: d)
+        let r = try JSONDecoder().decode(StreamURLResponse.self, from: d)
+        PegelMerker.shared.merken(track.uri, r)      // auch beim Vorpuffern und Offline-Laden
+        return r
     }
 
     // MARK: - YouTube-Match (Match fixen / andere Version)

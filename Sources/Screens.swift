@@ -1948,8 +1948,12 @@ struct SettingsView: View {
                     }
 
                     SettingsGroup("Klang") {
-                        Toggle(isOn: $normalize) { zeile("Lautstärke normalisieren", "Laute Songs leiser ziehen") }
-                            .tint(Theme.accent).onChange(of: normalize) { _ in if loaded { saveSettings() } }
+                        Toggle(isOn: $normalize) { zeile("Lautstärke normalisieren", "Alle Songs gleich laut") }
+                            .tint(Theme.accent).onChange(of: normalize) { an in
+                                guard loaded else { return }
+                                player.normalisieren = an
+                                saveSettings()
+                            }
                         Toggle(isOn: Binding(get: { player.klangraumAn }, set: { player.klangraumSetzen($0) })) {
                             zeile("Voller Klang bei leiser Lautstärke",
                                   player.klangraumAusgabe.isEmpty ? "" : "Für \(player.klangraumAusgabe)")

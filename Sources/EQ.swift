@@ -38,14 +38,17 @@ final class EQTapContext {
     let bassDB: Float
     let trebleDB: Float
     let klangraum: Bool
+    let faktor: Float?                     // nil = Lautstärke unverändert (Pegel.swift)
     private var biquads: [vDSP.Biquad<Float>] = []
     private var kern: KlangraumKern?
-    init(bassDB: Float, trebleDB: Float, klangraum: Bool = false) {
-        self.bassDB = bassDB; self.trebleDB = trebleDB; self.klangraum = klangraum
+    private var begrenzer: Begrenzer?
+    init(bassDB: Float, trebleDB: Float, klangraum: Bool = false, faktor: Float? = nil) {
+        self.bassDB = bassDB; self.trebleDB = trebleDB; self.klangraum = klangraum; self.faktor = faktor
     }
 
     func prepare(sampleRate: Double, channels: Int) {
         kern = klangraum ? KlangraumKern(sampleRate: sampleRate) : nil
+        begrenzer = faktor == nil ? nil : Begrenzer(sampleRate: sampleRate)
         guard bassDB != 0 || trebleDB != 0 else { biquads = []; return }
         let coeffs = EQTapContext.shelfCoeffs(sampleRate: sampleRate, bassDB: Double(bassDB), trebleDB: Double(trebleDB))
         biquads = (0..<max(1, channels)).compactMap { _ in
@@ -56,8 +59,8 @@ final class EQTapContext {
     func process(_ abl: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
         guard frames > 0 else { return }
         processEQ(abl, frames: frames)
-        // Klangraum nach dem EQ, nur bei getrennten Kanälen (Float, nicht verschachtelt)
-        guard let kern else { return }
+        // Klangraum nach dem EQ, dann die Lautstärke; nur bei getrennten Kanälen (Float, nicht verschachtelt)
+        guard kern != nil || begrenzer != nil else { return }
         let list = UnsafeMutableAudioBufferListPointer(abl)
         guard let b0 = list.first, b0.mNumberChannels == 1, let p0 = b0.mData else { return }
         let n0 = min(frames, Int(b0.mDataByteSize) / MemoryLayout<Float>.size)
@@ -65,9 +68,12 @@ final class EQTapContext {
         if list.count >= 2, let p1 = list[1].mData {
             let n = min(n0, Int(list[1].mDataByteSize) / MemoryLayout<Float>.size)
             guard n > 0 else { return }
-            kern.verarbeite(l, p1.assumingMemoryBound(to: Float.self), n: n, ziel: KlangraumZiel.shared.s)
+            let r = p1.assumingMemoryBound(to: Float.self)
+            kern?.verarbeite(l, r, n: n, ziel: KlangraumZiel.shared.s)
+            begrenzer?.verarbeite(l, r, n: n, faktor: faktor ?? 1)
         } else if n0 > 0 {
-            kern.verarbeite(l, l, n: n0, ziel: KlangraumZiel.shared.s)
+            kern?.verarbeite(l, l, n: n0, ziel: KlangraumZiel.shared.s)
+            begrenzer?.verarbeite(l, l, n: n0, faktor: faktor ?? 1)
         }
     }
 
@@ -141,13 +147,13 @@ private let eqTapProcess: MTAudioProcessingTapProcessCallback = { tap, numberFra
     ctx.process(bufferListInOut, frames: numberFramesOut.pointee)
 }
 
-/// Baut einen AVAudioMix mit EQ-Tap fuer das Item. nil = kein EQ (flat, ohne Klangraum) oder keine Audiospur (HLS).
-func makeEQAudioMix(for item: AVPlayerItem, preset: EQPreset, klangraum: Bool = false) async -> AVAudioMix? {
-    guard !preset.isFlat || klangraum else { return nil }
+/// Baut einen AVAudioMix mit EQ-Tap fuer das Item. nil = nichts zu tun (flat, ohne Klangraum und Faktor) oder keine Audiospur (HLS).
+func makeEQAudioMix(for item: AVPlayerItem, preset: EQPreset, klangraum: Bool = false, faktor: Float? = nil) async -> AVAudioMix? {
+    guard !preset.isFlat || klangraum || faktor != nil else { return nil }
     guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio),
           let track = tracks.first else { return nil }
 
-    let ctx = EQTapContext(bassDB: preset.bassDB, trebleDB: preset.trebleDB, klangraum: klangraum)
+    let ctx = EQTapContext(bassDB: preset.bassDB, trebleDB: preset.trebleDB, klangraum: klangraum, faktor: faktor)
     var callbacks = MTAudioProcessingTapCallbacks(
         version: kMTAudioProcessingTapCallbacksVersion_0,
         clientInfo: UnsafeMutableRawPointer(Unmanaged.passRetained(ctx).toOpaque()),

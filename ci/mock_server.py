@@ -1,5 +1,5 @@
 """Kuenstlicher Discover-Server fuer die Simulator-Tests. Alle Daten sind erfunden."""
-import functools, json, os, re, struct, time, zlib
+import functools, json, math, os, re, struct, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -46,7 +46,18 @@ def wav(secs=180, rate=8000):
             + b"data" + struct.pack("<I", len(data)) + data)
 
 
+def lauter_ton(secs=30, rate=44100):
+    """Stereo, abwechselnd leise und voll ausgesteuert: Der Begrenzer (Pegel.swift) muss eingreifen."""
+    sek = b"".join(struct.pack("<hh", *[int((32000 if i > rate // 2 else 6000) * math.sin(i * f)) for f in (0.03, 0.05)])
+                   for i in range(rate))
+    data = sek * secs
+    return (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, 2, rate, rate * 4, 4, 16)
+            + b"data" + struct.pack("<I", len(data)) + data)
+
+
 AUDIO = wav()
+LAUT = lauter_ton()
 
 
 def hls():
@@ -166,6 +177,8 @@ def route(path, q):
                 "color": "#3d5474", "bio": "Erfundene Bio fuer den Test. " * 8, "about_image": "/cover/2.png",
                 "related": rel, "discog_popular": rels[:4], "discog_albums": rels[:3], "discog_singles": rels[3:],
                 "top_tracks": [track(i) for i in range(1, 8)], "albums": rels}
+    if path == "/api/me/settings":
+        return {"normalize_volume": True}
     if path == "/test/zaehler":
         return dict(ZAEHLER)
     if path == "/api/sync/wait" and q.get("hinten"):
@@ -228,14 +241,15 @@ class H(BaseHTTPRequestHandler):
             a, b = int(r.group(1)), int(r.group(2))
             return self.send(FIXTURE[a:b + 1], "audio/mp4", 206, {
                 "Accept-Ranges": "bytes", "Content-Range": f"bytes {a}-{b}/{len(FIXTURE)}"})
-        if u.path == "/audio.wav":
+        if u.path in ("/audio.wav", "/laut.wav"):
+            ton = LAUT if u.path == "/laut.wav" else AUDIO
             r = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
             if r:
                 a = int(r.group(1))
-                b = min(int(r.group(2) or len(AUDIO) - 1), len(AUDIO) - 1)
-                return self.send(AUDIO[a:b + 1], "audio/wav", 206, {
-                    "Accept-Ranges": "bytes", "Content-Range": f"bytes {a}-{b}/{len(AUDIO)}"})
-            return self.send(AUDIO, "audio/wav", extra={"Accept-Ranges": "bytes"})
+                b = min(int(r.group(2) or len(ton) - 1), len(ton) - 1)
+                return self.send(ton[a:b + 1], "audio/wav", 206, {
+                    "Accept-Ranges": "bytes", "Content-Range": f"bytes {a}-{b}/{len(ton)}"})
+            return self.send(ton, "audio/wav", extra={"Accept-Ranges": "bytes"})
         k = u.path + ("?hinten" if "hinten=1" in u.query else "")
         ZAEHLER[k] = ZAEHLER.get(k, 0) + 1
         self.send(json.dumps(route(unquote(u.path), parse_qs(u.query))).encode())
@@ -248,6 +262,10 @@ class H(BaseHTTPRequestHandler):
         ZAEHLER[k] = ZAEHLER.get(k, 0) + 1
         if urlparse(self.path).path == "/api/bglog":
             print("BGLOG", f"{time.time():.3f}", body[:220].decode("utf-8", "replace"), flush=True)
+        if urlparse(self.path).path == "/api/sync/state":
+            d = json.loads(body or b"{}")
+            if d.get("playing"):
+                ZAEHLER["stelle " + str((d.get("track") or {}).get("name", ""))] = int(d.get("position") or 0)
         if urlparse(self.path).path == "/test/special":
             d = json.loads(body or b"{}")
             an = bool(d.get("on"))
@@ -317,6 +335,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(json.dumps({"ok": True, "uri": uri, "liked": an}).encode())
         if urlparse(self.path).path == "/api/stream-url" and b"Toter Song" in body:
             return self.send(json.dumps({"ok": True, "url": "/dead.wav", "source": "youtube", "duration": 180}).encode())
+        if urlparse(self.path).path == "/api/stream-url" and b'"Song 4"' in body:
+            # leiser Song, liegt als Datei vor: Die App hebt ihn an und begrenzt
+            return self.send(json.dumps({"ok": True, "url": "/laut.wav", "source": "youtube", "videoId": "leiserSong1",
+                                         "duration": 30, "lufs": -16.0, "gain": 1.7783}).encode())
         if urlparse(self.path).path == "/api/stream-url":
             return self.send(json.dumps({"ok": True, "url": "/audio.wav", "hls": "/hls.m3u8", "source": "youtube",
                                          "duration": 60}).encode())

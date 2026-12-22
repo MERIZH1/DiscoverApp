@@ -425,6 +425,8 @@ struct StreamURLResponse: Codable {
     let live: LiveInfo?          // Konzert: Songgrenzen innerhalb der Audiodatei
     let live_tracks: [Track]?    // ganzes Konzert -> seine einzelnen Songs fuer die Queue
     let error: String?
+    let lufs: Double?            // gemessene Lautheit, nil = noch nicht gemessen
+    let gain: Double?            // Faktor, damit alle Songs gleich laut klingen (Pegel.swift)
     let sicher: Bool?            // false = Zuordnung unter der Speicherschwelle (Hinweis + „Andere Fassung“)
 }
 struct LiveChapter: Codable, Hashable {
