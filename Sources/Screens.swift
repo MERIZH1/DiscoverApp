@@ -1908,6 +1908,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("syncDeviceName") private var syncDeviceName = ""
     @AppStorage(ConnectKeepAlive.minutesKey) private var keepAliveMin = 30
+    @ObservedObject private var wetterOrt = WetterOrt.shared
     @State private var name = ""
     @State private var country = ""
     @State private var hideForeign = false
@@ -2111,6 +2112,10 @@ struct SettingsView: View {
                                 auswahlLabel(keepAliveMin == 0 ? "Aus" : (keepAliveMin >= 60 ? "\(keepAliveMin / 60) \(keepAliveMin == 60 ? "Stunde" : "Stunden")" : "\(keepAliveMin) Minuten"))
                             }
                         }
+                        Toggle(isOn: Binding(get: { wetterOrt.an }, set: { wetterOrt.setzen($0) })) {
+                            zeile("Wetter am Standort", wetterOrt.abgelehnt ? "Der Standort ist in den iPhone-Einstellungen gesperrt"
+                                                                           : "„Für dich“ richtet sich nach dem Wetter bei dir")
+                        }.tint(Theme.accent)
                     }
 
                     if isAdmin {

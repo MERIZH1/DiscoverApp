@@ -3,6 +3,10 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.69 — „Für dich“ versteht dich besser
+- „Für dich“ reagiert jetzt auch, wenn du einen Song erst später weiterdrückst („genug davon“), und deutet frühes Wegdrücken je nach Song anders.
+- Neu in den Einstellungen unter „Dieses Gerät“: „Wetter am Standort“. Ist es an, richtet sich „Für dich“ nach dem Wetter bei dir. Es geht nur der ungefähre Ort an deinen Server, und nur beim Öffnen der App.
+
 ## v1.1.68 — Einstellungen aufgeräumt
 - Die Einstellungen sind wie am PC in Gruppen sortiert: Profil, Klang, Wiedergabe, Darstellung, Dieses Gerät. Das Land wählst du jetzt aus einer Liste.
 - Technisches (Spotify-Cookie, Auto-Download, Konsole, Server, Profile) sehen nur noch Admins.

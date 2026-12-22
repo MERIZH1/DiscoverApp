@@ -57,6 +57,7 @@ struct DiscoverApp: App {
             case .active:
                 AudioSessionManager.activate(); HealthMonitor.shared.startForeground()
                 ConnectKeepAlive.shared.enteredForeground()
+                WetterOrt.shared.auffrischen()
             case .background:
                 HealthMonitor.shared.stopForeground(); HealthMonitor.shared.scheduleBG()
                 ConnectKeepAlive.shared.enteredBackground()

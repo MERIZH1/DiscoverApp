@@ -37,6 +37,8 @@ targets:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
           - com.discover.app.healthcheck
+        NSLocationWhenInUseUsageDescription: "Für Musik passend zum Wetter. Nur der ungefähre Ort geht an deinen Discover-Server."
+        NSLocationDefaultAccuracyReduced: true
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UISupportedInterfaceOrientations:

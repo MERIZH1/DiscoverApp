@@ -1004,6 +1004,11 @@ final class APIClient: ObservableObject {
         }
     }
 
+    /// Ungefährer Ort fürs Wetter ({lat, lon} oder {aus: true}), siehe WetterOrt.
+    func wetterOrt(_ body: [String: Any]) async {
+        _ = try? await data("/api/umfeld/ort", method: "POST", json: body)
+    }
+
     func autoplayNext(seed: String, played: [String]) async -> [Track]? {
         let body: [String: Any] = ["seed": seed, "played": played]
         guard let d = try? await data("/api/autoplay/next", method: "POST", json: body),

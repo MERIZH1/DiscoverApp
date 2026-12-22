@@ -33,6 +33,10 @@
 	<array>
 		<string>com.discover.app.healthcheck</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Für Musik passend zum Wetter. Nur der ungefähre Ort geht an deinen Discover-Server.</string>
+	<key>NSLocationDefaultAccuracyReduced</key>
+	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

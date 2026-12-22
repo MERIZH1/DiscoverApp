@@ -1531,10 +1531,12 @@ final class PlayerController: ObservableObject {
     func next(auto: Bool = false, fehler: Bool = false) {
         qualNaechsterAuto = auto || fehler
         // Einfach hören: in den ersten 30 s weggedrückt → Rest gleich neu planen (18.12.2026, wie Web);
-        // „Für dich“ auch bei neuen Songs
+        // „Für dich“ auch bei neuen Songs und spät im Song (22.12.2026); der Server deutet es nach den Sekunden
+        let wegSek = currentTime
+        let fastZuEnde = duration > 0 && wegSek >= 0.85 * duration
         let fruehWeg: String? = (!auto && !fehler && laufSitzung != nil
-                                 && ((laufModus == nil && !laufNeu) || laufModus == "fuerdich")
-                                 && currentTime < 30) ? current?.uri : nil
+                                 && ((laufModus == nil && !laufNeu && wegSek < 30)
+                                     || (laufModus == "fuerdich" && (wegSek < 30 || !fastZuEnde)))) ? current?.uri : nil
         spurMerk(auto || fehler ? "auto" : "weiter")
         flushPlayStats(completed: auto)   // auto = Song lief bis zum Ende
         if crossfading { completeCrossfade(); return }
@@ -1586,14 +1588,14 @@ final class PlayerController: ObservableObject {
         // 3) Normaler sequenzieller Advance
         index += 1
         loadCurrent(autoplay: true)
-        if let u = fruehWeg, !u.isEmpty { laufSprung(u) }
+        if let u = fruehWeg, !u.isEmpty { laufSprung(u, sek: Int(wegSek)) }
     }
     /// Server plant den Rest ohne den weggedrückten Song neu; nach 2 Sprüngen in Folge raus aus dieser Ecke.
-    private func laufSprung(_ uri: String) {
+    private func laufSprung(_ uri: String, sek: Int) {
         guard let s = laufSitzung else { return }
         let gen = autoplayGen
         Task {
-            let r = await api.lauf("next", ["sitzung": s, "ersetzen": true, "uebersprungen": uri,
+            let r = await api.lauf("next", ["sitzung": s, "ersetzen": true, "uebersprungen": uri, "sek": sek,
                                             "aktuell": current?.uri ?? ""], modus: laufModus)
             guard gen == autoplayGen, let a = r.antwort, a.ok, !(a.tracks ?? []).isEmpty else { return }
             laufAnhaengen(a.tracks ?? [], gruende: r.gruende, plaene: r.plaene, ersetzen: true)
