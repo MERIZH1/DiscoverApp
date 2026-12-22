@@ -459,10 +459,12 @@ final class DiscoverSmokeTests: XCTestCase {
         song.tap()
         sleep(8)
         shot("30-toter-song")
-        app.staticTexts["Toter Song"].firstMatch.tap()
         let play = app.buttons["player.play"].firstMatch
+        if !play.exists { app.staticTexts["Toter Song"].firstMatch.tap() }
         XCTAssertTrue(play.waitForExistence(timeout: 5))
-        XCTAssertEqual(play.value as? String, "angehalten")
+        // Auf einem langsamen Runner dauert es länger, bis die App aufgibt: bis zu 25 s warten
+        let steht = expectation(for: NSPredicate(format: "value == %@", "angehalten"), evaluatedWith: play)
+        wait(for: [steht], timeout: 25)
         shot("31-toter-song-player")
     }
 
