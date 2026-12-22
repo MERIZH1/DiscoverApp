@@ -27,9 +27,9 @@ extension EnvironmentValues {
 extension View {
     /// Flaeche mit Liquid Glass, wenn `on` und iOS 26 — sonst solide Farbe.
     @ViewBuilder
-    func glassSurface(_ on: Bool, shape: some Shape, fallback: Color) -> some View {
+    func glassSurface(_ on: Bool, shape: some Shape, fallback: Color, tint: Color? = nil) -> some View {
         if on, #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: shape)
+            self.glassEffect(.regular.tint(tint), in: shape)
         } else {
             self.background(fallback, in: shape)
         }

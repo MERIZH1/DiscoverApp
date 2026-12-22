@@ -172,6 +172,10 @@ def route(path, q):
         return {"commands": [], "state": {**REMOTE, "owner_seen_at": now, "updated_at": now}, "wait": False}
     if path == "/api/special":
         return SPECIAL
+    if path == "/api/lyrics":
+        zeilen = [f"[{i * 3 // 60:02d}:{i * 3 % 60:02d}.00] Probezeile {i + 1}" + (" mit etwas mehr Text zum Umbrechen" if i % 4 == 2 else "")
+                  for i in range(40)]
+        return {"lyrics": "", "synced": "\n".join(zeilen), "source": "Probe", "instrumental": False}
     if path == "/api/liked/check":
         return {"liked": {u: u in LIKED for u in q.get("uris", [""])[0].split(",") if u}}
     if path == "/api/radio-livestream/favorites":

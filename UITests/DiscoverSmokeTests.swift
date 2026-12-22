@@ -114,11 +114,22 @@ final class DiscoverSmokeTests: XCTestCase {
         let herz = app.buttons["player.like"].firstMatch
         XCTAssertTrue(herz.waitForExistence(timeout: 5), "Herz fehlt im Player")
         herz.tap()
-        let gelikt = app.buttons["Aus Liked Songs entfernen"].firstMatch
+        let gelikt = app.buttons["Aus Lieblingssongs entfernen"].firstMatch
         XCTAssertTrue(gelikt.waitForExistence(timeout: 5), "Herz bleibt leer")
         shot("21b-gelikt")
         gelikt.tap()
-        XCTAssertTrue(app.buttons["Zu Liked Songs hinzufügen"].firstMatch.waitForExistence(timeout: 5), "Herz bleibt voll")
+        XCTAssertTrue(app.buttons["Zu Lieblingssongs hinzufügen"].firstMatch.waitForExistence(timeout: 5), "Herz bleibt voll")
+        // Songtext ersetzt das Cover, die Knöpfe bleiben stehen; Tippen auf den Knopf bringt das Cover zurück
+        let text = app.buttons["player.songtext"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "Songtext-Knopf fehlt")
+        text.tap()
+        XCTAssertTrue(app.staticTexts["Probezeile 1"].firstMatch.waitForExistence(timeout: 10), "Songtext lädt nicht")
+        XCTAssertTrue(app.buttons["player.play"].firstMatch.isHittable, "Play verschwindet im Songtext")
+        sleep(5)
+        shot("24-songtext")
+        text.tap()
+        sleep(1)
+        XCTAssertFalse(app.staticTexts["Probezeile 1"].exists, "Songtext bleibt offen")
         let mix = app.buttons["player.shuffle"].firstMatch
         XCTAssertTrue(mix.waitForExistence(timeout: 5))
         mix.tap()

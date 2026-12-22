@@ -3,6 +3,11 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.72 — Player mit Cover-Hintergrund und großem Songtext
+- Hinter dem Player liegt jetzt das weichgezeichnete Cover, das Cover selbst ist größer.
+- „Songtext“ zeigt den Text groß an Stelle des Covers und läuft mit, Regler und Knöpfe bleiben sichtbar. Zeile antippen springt dorthin, Hochwischen auf dem Cover öffnet ihn auch.
+- Aufgeräumt: gleiche Titelzeile auf allen Seiten, gleiche Überschriften und Zeilenabstände, ein Zeichen für geladene Songs, Lieblingssongs heißen überall gleich, der Mini-Player ist über Listen besser lesbar.
+
 ## v1.1.71 — Weniger Akku im Hintergrund
 - Läuft Musik bei gesperrtem Handy, meldet die App deinem Server nur noch, wenn sich etwas ändert (vorher etwa 24 Anfragen je Minute). Steuern vom PC geht weiter sofort.
 - Der Sperrbildschirm bekommt Titel und Stelle nur noch bei Änderungen statt zweimal je Sekunde.

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Herz im Player: legt den laufenden Song in die Liked Songs des Profils
+/// Herz im Player: legt den laufenden Song in die Lieblingssongs des Profils
 /// (= Spotify-Lieblingssongs), genau wie in der PWA und im Programm.
 /// Der Status je Song wird pro Profil gemerkt und nur einmal beim Server erfragt.
 /// Songs ohne Spotify-URI (lokal, YouTube-Fund) ordnet der Server über die Suche zu.
@@ -62,7 +62,7 @@ final class LikeStore: ObservableObject {
         if let uri = res.uri {
             if !t.uri.hasPrefix("spotify:track:") { resolved[p + "|" + t.id] = uri }
             known[p + "|" + uri] = want
-            app.flash(want ? "Zu Liked Songs hinzugefügt ✓" : "Aus Liked Songs entfernt")
+            app.flash(want ? "Zu Lieblingssongs hinzugefügt ✓" : "Aus Lieblingssongs entfernt")
         } else {
             if let u = before { known[p + "|" + u] = !want }
             app.flash(res.error ?? "Liken fehlgeschlagen")
@@ -98,7 +98,7 @@ struct HerzAngebotKnopf: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.pressable)
-                .accessibilityLabel(jetzt ? "Aus Liked Songs entfernen" : "Neuer Song: zu Liked Songs hinzufügen")
+                .accessibilityLabel(jetzt ? "Aus Lieblingssongs entfernen" : "Neuer Song: zu Lieblingssongs hinzufügen")
                 .accessibilityIdentifier("mini.herz")
                 .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { center = $0 }
                 .transition(.scale.combined(with: .opacity))
@@ -132,7 +132,7 @@ struct LikeButton: View {
                 .symbolEffect(.bounce, value: liked)
                 .symbolEffect(.breathe, isActive: puls)
         }
-        .accessibilityLabel(liked ? "Aus Liked Songs entfernen" : "Zu Liked Songs hinzufügen")
+        .accessibilityLabel(liked ? "Aus Lieblingssongs entfernen" : "Zu Lieblingssongs hinzufügen")
         .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { center = $0 }
         .accessibilityIdentifier("player.like")
         .task(id: track.id) { await likes.refresh(track) }

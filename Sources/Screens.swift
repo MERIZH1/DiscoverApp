@@ -583,8 +583,8 @@ struct TrackMenu: View, Equatable {
     var body: some View {
         // Schnellaktionen als Symbolreihe oben (ControlGroup zeigt sie gleich gross nebeneinander)
         ControlGroup {
-            Button { app?.player.playNext(track); Haptics.tap() } label: { Label("Als Nächstes", systemImage: "text.line.first.and.arrowtriangle.forward") }
-            Button { app?.player.addToQueue(track); Haptics.tap() } label: { Label("Warteschlange", systemImage: "text.badge.plus") }
+            Button { app?.player.playNext(track); Haptics.tap() } label: { Label("Danach", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button { app?.player.addToQueue(track); Haptics.tap() } label: { Label("Einreihen", systemImage: "text.badge.plus") }
             Menu {
                 if track.isLocal {
                     Button { copyArtistName() } label: { Label("Künstler und Titel kopieren", systemImage: "doc.on.doc") }
@@ -1220,7 +1220,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     // Header
                     HStack(alignment: .center) {
-                        Text(greetingText).font(.system(size: 28, weight: .heavy))
+                        Text(greetingText).font(Theme.seitentitel)
                             .foregroundStyle(Theme.text).lineLimit(2)
                         Spacer(minLength: 8)
                         Button { showAccount = true } label: {
@@ -1661,7 +1661,7 @@ struct HomeRow: View {
     let items: [HomeItem]
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 22, weight: .heavy)).foregroundStyle(Theme.text)
+            Text(title).font(Theme.rubrik).foregroundStyle(Theme.text)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
             if let s = subtitle, !s.isEmpty {
                 Text(s).font(.system(size: 13)).foregroundStyle(Theme.sub)
@@ -2325,7 +2325,7 @@ struct SearchView: View {
         ("Latin", "Latin", 0xE1118C), ("R&B", "R&B", 0x8D67AB),
     ]
     @ViewBuilder private var genreTiles: some View {
-        Text("Stöbern").font(.title3.bold()).foregroundStyle(Theme.text)
+        Text("Stöbern").font(Theme.rubrik).foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top, 14)
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             ForEach(genres, id: \.0) { g in
@@ -2352,6 +2352,15 @@ struct SearchView: View {
     var body: some View {
         NavigationStack(path: $router.search) {
             VStack(spacing: 12) {
+                Seitentitel("Suchen") {
+                    if res != nil {
+                        Button { selecting.toggle(); if !selecting { selected = [] }; searchFocused = false } label: {
+                            Image(systemName: selecting ? "xmark" : "checklist")
+                                .font(.system(size: 16, weight: .semibold)).foregroundStyle(selecting ? Theme.accent : Theme.text)
+                                .glassIconCircle(glass)
+                        }.buttonStyle(.pressable).accessibilityLabel(selecting ? "Auswahl beenden" : "Mehrere auswählen")
+                    }
+                }
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(glass ? Theme.text : .black).font(.system(size: 18, weight: .semibold))
                     TextField("", text: $query, prompt: Text("Songs, Künstler suchen…").foregroundColor(glass ? Theme.sub : Color.black.opacity(0.55)))
@@ -2387,7 +2396,7 @@ struct SearchView: View {
                     } else if !recentItems.isEmpty {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             HStack {
-                                Text("Letzte Suchanfragen").font(.title3.bold()).foregroundStyle(Theme.text)
+                                Text("Letzte Suchanfragen").font(Theme.rubrik).foregroundStyle(Theme.text)
                                 Spacer()
                                 Button("Löschen") { recentItemsRaw = "" }.font(.system(size: 14)).foregroundStyle(Theme.sub)
                             }.padding(.horizontal).padding(.top, 8).padding(.bottom, 4)
@@ -2418,24 +2427,15 @@ struct SearchView: View {
                 .simultaneousGesture(TapGesture().onEnded { dismissSearchKeyboard() })
                 .safeAreaInset(edge: .bottom) { artistStrip }
             }
-            .padding(.top, 6)
             .background(Theme.bg)
             .onDisappear { dismissSearchKeyboard() }
-            .navigationTitle("Suchen")
+            .navigationBarHidden(true)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button { searchFocused = false } label: {
                         Image(systemName: "keyboard.chevron.compact.down")
                             .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if res != nil {
-                        Button { selecting.toggle(); if !selecting { selected = [] }; searchFocused = false } label: {
-                            Image(systemName: selecting ? "xmark.circle" : "checklist")
-                                .font(.system(size: 17, weight: .semibold)).foregroundStyle(selecting ? Theme.accent : Theme.text)
-                        }
                     }
                 }
             }
@@ -2511,10 +2511,12 @@ struct SearchView: View {
         }.padding(.bottom, 130).padding(.top, 4)
     }
     @ViewBuilder private func songRows(_ list: [Track], context: String, limit: Int) -> some View {
-        ForEach(Array(list.prefix(limit).enumerated()), id: \.offset) { i, t in
-            TrackRow(track: t, playing: now.track?.id == t.id,
-                     selecting: selecting, selected: selected.contains(t.uri)) {
-                tapTrack(t, in: list, at: i, context: context)
+        LazyVStack(spacing: 0) {       // eigene Spalte: Die 18 pt Abstand gelten zwischen den Abschnitten, nicht zwischen Songs
+            ForEach(Array(list.prefix(limit).enumerated()), id: \.offset) { i, t in
+                TrackRow(track: t, playing: now.track?.id == t.id,
+                         selecting: selecting, selected: selected.contains(t.uri)) {
+                    tapTrack(t, in: list, at: i, context: context)
+                }
             }
         }
     }
@@ -3089,8 +3091,7 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $router.library) {
             ScrollView {
-                Text("Meine Bibliothek").font(.system(size: 28, weight: .heavy)).foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top, 6)
+                Seitentitel("Meine Bibliothek") { EmptyView() }
 
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.mute)
@@ -3102,7 +3103,7 @@ struct LibraryView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(tabs, id: \.0) { f in
-                            Pill(text: f.1, active: tab == f.0, activeBg: Theme.accent) { tab = f.0 }
+                            Pill(text: f.1, active: tab == f.0) { tab = f.0 }
                         }
                     }.padding(.horizontal)
                 }.padding(.top, 10)
@@ -3164,7 +3165,7 @@ struct LibraryView: View {
             .scrollContentBackground(.hidden).background(Theme.bg)
             .overlay { if !loaded && playlists.isEmpty && tab != "offline" { SkeletonRows() } }   // Offline-Tab nie blockieren
             .animation(.easeOut(duration: 0.25), value: loaded)
-            .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .navigationBarHidden(true)
             .trackTargetDestination()
             .navigationDestination(for: Playlist.self) { pl in
                 TrackListView(uri: pl.uri, title: pl.name, image: pl.image, isAlbum: false)
@@ -3324,12 +3325,17 @@ struct RadioView: View {
     @State private var stations: [RadioStation] = []
     @State private var loaded = false
     @State private var showSearch = false
+    @Environment(\.liquidGlass) private var glass
 
     var body: some View {
         NavigationStack(path: $router.radio) {
             ScrollView {
-                Text("Live-Radio").font(.system(size: 28, weight: .heavy)).foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top, 6)
+                Seitentitel("Live-Radio") {
+                    Button { showSearch = true } label: {
+                        Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                            .glassIconCircle(glass)
+                    }.buttonStyle(.pressable).accessibilityLabel("Sender hinzufügen")
+                }
                 LazyVStack(spacing: 4) {
                     ForEach(stations) { st in
                         Button { player.playRadio(st) } label: { RadioRow(station: st) }.buttonStyle(.pressable)
@@ -3344,15 +3350,8 @@ struct RadioView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .navigationBarHidden(true)
             .trackTargetDestination()
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSearch = true } label: {
-                        Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
-                    }
-                }
-            }
             .overlay { if !loaded { LoadingView() } }
             .animation(.easeOut(duration: 0.25), value: loaded)
         }
@@ -3636,7 +3635,7 @@ struct TrackListView: View {
                     // Aktions-Reihe
                     HStack(spacing: 10) {
                         GlassSymbolButton(
-                            systemName: (!tracks.isEmpty && tracks.allSatisfy { downloads.isDownloaded($0.uri) }) ? "checkmark.circle.fill" : "arrow.down.circle",
+                            systemName: (!tracks.isEmpty && tracks.allSatisfy { downloads.isDownloaded($0.uri) }) ? "arrow.down.circle.fill" : "arrow.down.circle",
                             active: !tracks.isEmpty && tracks.allSatisfy { downloads.isDownloaded($0.uri) },
                             size: 44,
                             symbolSize: 21
@@ -3749,7 +3748,7 @@ struct TrackListView: View {
                 if !recs.isEmpty || recsUnbekannt {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
-                            Text("Empfehlungen").font(.title3.bold()).foregroundStyle(Theme.text)
+                            Text("Empfehlungen").font(Theme.rubrik).foregroundStyle(Theme.text)
                             Spacer()
                             Button { toggleUnbekannt() } label: {
                                 Text("Nur Unbekanntes")
@@ -4341,7 +4340,7 @@ struct EpisodeRow: View {
                         .progressViewStyle(.linear).tint(Theme.accent).frame(width: 70)
                 } else {
                     Button { downloads.toggle(track, collection: collection, order: order) } label: {
-                        Image(systemName: downloads.isDownloaded(track.uri) ? "checkmark.circle.fill" : "arrow.down.circle")
+                        Image(systemName: downloads.isDownloaded(track.uri) ? "arrow.down.circle.fill" : "arrow.down.circle")
                             .font(.system(size: 22))
                             .foregroundStyle(downloads.isDownloaded(track.uri) ? Theme.accent : Theme.sub)
                     }.buttonStyle(.pressable).frame(width: 44, height: 44).contentShape(Rectangle())
@@ -4558,7 +4557,7 @@ struct TrackRow: View {
             Spacer()
             if !selecting {
                 if track.downloaded == true {
-                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 15)).foregroundStyle(Theme.accent.opacity(0.7))
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.accent)
                 }
                 Menu {
                     TrackMenu(track: track, onShowArtist: { showArtist = true }, onShowAlbum: { showAlbum = true }, onAddToPlaylist: { showAddPlaylist = true }, onSendToUser: { showSendUser = true }, onFixYTMatch: { showFixYT = true }).equatable()
@@ -4575,10 +4574,25 @@ struct TrackRow: View {
     }
 }
 
+/// Titelzeile einer Hauptseite: überall gleiche Höhe, Größe und gleicher Rand, rechts optional ein Knopf.
+struct Seitentitel<Knopf: View>: View {
+    let text: String
+    let knopf: Knopf
+    init(_ text: String, @ViewBuilder knopf: () -> Knopf) { self.text = text; self.knopf = knopf() }
+    var body: some View {
+        HStack(alignment: .center) {
+            Text(text).font(Theme.seitentitel).foregroundStyle(Theme.text).lineLimit(1)
+            Spacer(minLength: 8)
+            knopf
+        }
+        .frame(minHeight: 40).padding(.horizontal).padding(.top, 8)
+    }
+}
+
 struct SectionHeader: View {
     let t: String; init(_ t: String) { self.t = t }
     var body: some View {
-        Text(t).font(.title3.bold()).foregroundStyle(Theme.text).padding(.horizontal).padding(.top, 8)
+        Text(t).font(Theme.rubrik).foregroundStyle(Theme.text).padding(.horizontal).padding(.top, 8)
     }
 }
 
@@ -4679,7 +4693,7 @@ struct NowPlayingBar: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .glassSurface(glass, shape: RoundedRectangle(cornerRadius: 22), fallback: Color(hex6: 0x282828))
+            .glassSurface(glass, shape: RoundedRectangle(cornerRadius: 22), fallback: Color(hex6: 0x282828), tint: .black.opacity(0.55))   // sonst scheint die Liste durch den Titel
             .overlay(alignment: .bottomLeading) {
                 GeometryReader { geo in
                     Capsule().fill(glass ? Theme.text.opacity(0.82) : Color.white)
@@ -4767,9 +4781,7 @@ struct PlayerView: View {
     @State private var scrub: Double = 0
     @State private var scrubbing = false
     @State private var page = 0
-    @State private var scrollToLyrics = false
-    @State private var scrolledID: String?
-    @State private var hero: Color = Theme.elev
+    @State private var songtext = false          // Songtext statt Cover, Regler und Knöpfe bleiben stehen
     @State private var showAddPlaylist = false
     @State private var showArtist = false
     @State private var showAlbum = false
@@ -4780,6 +4792,48 @@ struct PlayerView: View {
     @State private var playCenter: CGPoint?
     @ObservedObject private var noise = NoiseEngine.shared
     private var syncMgr: SyncManager? { DiscoverServices.app?.sync }
+    /// Woher der Song kommt: Grund (Einfach hören …), sonst Playlist oder Album, sonst der Titel
+    private var kopfzeile: String {
+        if let g = player.laufGrund { return g }
+        if player.laufSitzung != nil || player.isRadio || player.ctxName.isEmpty { return player.displayTitle }
+        return player.ctxName
+    }
+    /// So groß wie der Platz es zulässt: Kopfzeile, Titel, Regler und Knöpfe brauchen zusammen etwa 490 pt.
+    /// Mit dem Banner des anderen Geräts bleibt weniger, sonst ragt der Player über den Bildschirm.
+    private func coverMass(_ platz: CGSize, fremd: Bool) -> CGFloat {
+        let hoehe: CGFloat = platz.height - (fremd ? 590 : 490)
+        let breite: CGFloat = platz.width - 56
+        return max(150, min(breite, hoehe))
+    }
+    private func coverGross(_ mass: CGFloat) -> some View {
+        Artwork(url: player.displayImage, size: mass, corner: 16)
+            .shadow(color: .black.opacity(0.45), radius: 26, y: 12)
+            .scaleEffect(player.isPlaying ? 1 : 0.9)
+            .animation(Motion.spring, value: player.isPlaying)
+            .contentShape(Rectangle())
+            // Hochwischen öffnet den Songtext. Gleichzeitig, sonst ginge der Player vom Cover aus nicht mehr herunterzuziehen.
+            .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in
+                let hoch = -v.translation.height
+                guard hoch > 60, hoch > abs(v.translation.width) * 1.3, !player.isRadio, !player.isEpisode else { return }
+                withAnimation(Motion.spring) { songtext = true }
+            })
+    }
+    /// Über dem Songtext: kleines Cover, Titel und Herz. Antippen bringt das große Cover zurück.
+    private var songtextKopf: some View {
+        HStack(spacing: 12) {
+            Artwork(url: player.displayImage, size: 52, corner: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(player.displayTitle).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+                Text(player.displayArtist).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let t = player.current, LikeStore.canLike(t) { LikeButton(track: t) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(Motion.spring) { songtext = false } }
+        .padding(.horizontal, 12)
+    }
+    /// Nur an besonderen Tagen: Dort liegen bewegte Muster hinter Titel und Künstler
     private var heroTextPanel: some View {
         RoundedRectangle(cornerRadius: 18)
             .fill(Color.black.opacity(0.48))
@@ -4789,13 +4843,12 @@ struct PlayerView: View {
     var body: some View {
         let p = player
         ZStack {
-            LinearGradient(colors: [hero.opacity(0.85), Theme.bg], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            CoverHintergrund(url: p.displayImage)
             SpecialLayer(density: 1.3, sprays: false).ignoresSafeArea()
             TabView(selection: $page) {
              GeometryReader { geo in
-              ScrollViewReader { proxy in
-               ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
+                 let mitText = songtext && !p.isRadio && !p.isEpisode
+                 let fremd = sync.remote?.track != nil
                  VStack(spacing: 22) {
                 // Obere Leiste: runter / WIEDERGABE+Titel / Menue
                 HStack {
@@ -4807,8 +4860,8 @@ struct PlayerView: View {
                     Spacer()
                     VStack(spacing: 2) {
                         // Einfach hören: Modus und der Grund, warum dieser Song kommt
-                        Text(p.laufSitzung != nil ? p.laufAnzeigeName.uppercased() : "WIEDERGABE").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.sub).tracking(1)
-                        Text(p.laufGrund ?? p.displayTitle).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(p.laufSitzung != nil ? p.laufAnzeigeName.uppercased() : "WIEDERGABE").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.7)).tracking(1)
+                        Text(kopfzeile).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     }
                     Spacer()
                     // Rechte Icon-Gruppe: auf iOS 26 verschmelzen die Glas-Kreise
@@ -4869,18 +4922,20 @@ struct PlayerView: View {
                     }
                 }.padding(.horizontal, 4).padding(.top, 8)
                 // Spielt gerade ein anderes Gerät: oben mit eigenen Knöpfen, Tippen öffnet die Geräteauswahl
-                if sync.remote?.track != nil {
+                if fremd {
                     SyncBanner()
                         .contentShape(Rectangle())
                         .onTapGesture { showDevices = true }
                         .accessibilityIdentifier("player.remote")
                 }
-                Spacer()
-                // Mit dem Banner des anderen Geräts wird das Cover kleiner, sonst ragt der Player
-                // oben und unten über den Bildschirm (Kopfzeile mit Zu-Knopf war weg)
-                Artwork(url: p.displayImage, size: sync.remote?.track != nil ? 190 : 300, corner: 12).shadow(radius: 24)
-                    .scaleEffect(p.isPlaying ? 1 : 0.9)
-                    .animation(Motion.spring, value: p.isPlaying)
+                if mitText {
+                    songtextKopf.transition(.opacity)
+                    LyricsView().padding(.horizontal, 12).padding(.vertical, -12)
+                        .transition(.opacity)
+                } else {
+                Spacer(minLength: 0)
+                coverGross(coverMass(geo.size, fremd: fremd))
+                    .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .topLeading)))
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
@@ -4935,14 +4990,16 @@ struct PlayerView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background { heroTextPanel }
+                .padding(.horizontal, 12)
+                .padding(.vertical, SpecialTheme.shared.id.isEmpty ? 0 : 12)
+                .background { if !SpecialTheme.shared.id.isEmpty { heroTextPanel } }
+                .transition(.opacity)
+                }
                 if !p.isRadio {
                     VStack(spacing: 2) {
                         Slider(value: $scrub, in: 0...max(clock.duration, 1),
                                onEditingChanged: { e in scrubbing = e; if !e { p.seek(scrub) } })
-                            .tint(Theme.accent)
+                            .tint(.white)
                             .overlay {
                                 // Live-Konzert: Marken an den Songanfaengen
                                 if !p.liveMarks.isEmpty {
@@ -4960,11 +5017,11 @@ struct PlayerView: View {
                             .onAppear { scrub = clock.time }
                             .onChange(of: clock.time) { _, t in if !scrubbing { scrub = t } }
                         HStack {
-                            Text(fmt(scrubbing ? scrub : clock.time)).font(.caption2).foregroundStyle(Theme.sub)
+                            Text(fmt(scrubbing ? scrub : clock.time)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                             Spacer()
-                            Text(fmt(clock.duration)).font(.caption2).foregroundStyle(Theme.sub)
+                            Text(fmt(clock.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                         }
-                    }.padding(.horizontal)
+                    }.padding(.horizontal, 12)
                     if p.isEpisode {
                         GlassCluster(on: glass, spacing: 12) {
                         HStack(spacing: 0) {
@@ -5053,12 +5110,18 @@ struct PlayerView: View {
                         }
                     }
                     HStack(spacing: 0) {
-                        Button { scrollToLyrics = true } label: { Label("Songtext", systemImage: "quote.bubble").font(.system(size: 15, weight: .semibold)) }
+                        Button { Haptics.tap(); withAnimation(Motion.spring) { songtext.toggle() } } label: {
+                            Label("Songtext", systemImage: mitText ? "quote.bubble.fill" : "quote.bubble").font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white.opacity(mitText ? 1 : 0.75))
+                        }
+                            .accessibilityIdentifier("player.songtext")
+                            .accessibilityValue(mitText ? "an" : "aus")
+                            .disabled(p.isEpisode)
                             .frame(maxWidth: .infinity)
                         AirPlayButton().frame(width: 28, height: 28)
                         Button { withAnimation { page = 1 } } label: { Label("Warteschlange", systemImage: "list.bullet").font(.system(size: 15, weight: .semibold)) }
                             .frame(maxWidth: .infinity)
-                    }.foregroundStyle(Theme.sub).padding(.top, 4).padding(.horizontal, 8)
+                    }.foregroundStyle(.white.opacity(0.75)).padding(.top, 4).padding(.horizontal, 8)
                 } else {
                     HStack(spacing: 10) {
                         Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(Theme.accent)
@@ -5069,18 +5132,8 @@ struct PlayerView: View {
                             .font(.system(size: 72)).foregroundStyle(Theme.text)
                     }
                 }
-                Spacer()
-                 }.padding().frame(height: geo.size.height).id("player")
-                 LyricsView(proxy: proxy, isVisible: scrolledID == "lyrics")
-                    .frame(minHeight: geo.size.height, alignment: .top)
-                    .background(Theme.bg).id("lyrics")
-                }.scrollTargetLayout()
-               }
-               .scrollPosition(id: $scrolledID)
-               .onChange(of: scrollToLyrics) { go in
-                   if go { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo("lyrics", anchor: .top) }; scrollToLyrics = false }
-               }
-              }
+                if !mitText { Spacer(minLength: 0) }
+                 }.padding().frame(width: geo.size.width, height: geo.size.height)
              }.tag(0)
              QueuePage(page: $page).tag(1)
             }
@@ -5105,7 +5158,6 @@ struct PlayerView: View {
                     .presentationDragIndicator(.visible)
             }
         }
-        .task(id: player.displayImage) { if let c = await averageColor(player.displayImage) { hero = c } }
     }
     /// In den Tabs: Player schließen und die Seite dort öffnen. Sonst wie früher als Blatt.
     private func goTo(_ t: Track, artist: Bool) {
@@ -5184,141 +5236,6 @@ struct QueueRow: View {
             Spacer()
             Image(systemName: "line.3.horizontal").font(.system(size: 16)).foregroundStyle(Theme.mute)
         }.padding(.vertical, 4)
-    }
-}
-
-// MARK: - Songtext
-/// Songtext als Scroll-Sektion unter dem Player (hochwischen scrollt hin).
-struct LyricsView: View {
-    var proxy: ScrollViewProxy? = nil      // aeusserer Player-Scroll (fuer Auto-Scroll der synced Zeilen)
-    var isVisible: Bool = false            // ist der Lyrics-Bereich gerade sichtbar?
-    @EnvironmentObject var app: AppState
-    @EnvironmentObject var player: PlayerController
-    @EnvironmentObject var clock: PlaybackClock
-    @State private var lines: [(t: Double, s: String)] = []   // synced LRC
-    @State private var plain = "Lade Songtext…"
-    @State private var hasSynced = false
-
-    private var currentIndex: Int {
-        guard hasSynced else { return -1 }
-        var idx = -1
-        for (i, l) in lines.enumerated() { if l.t <= clock.time + 0.2 { idx = i } else { break } }
-        return idx
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: hasSynced ? 12 : 14) {
-            HStack(spacing: 8) {
-                Text("Songtext").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
-                if hasSynced {
-                    Image(systemName: "waveform").font(.system(size: 13)).foregroundStyle(Theme.accent)
-                }
-            }
-            if hasSynced {
-                ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
-                    if !l.s.isEmpty {
-                        Text(l.s)
-                            .font(.system(size: 19, weight: i == currentIndex ? .bold : .medium))
-                            .foregroundStyle(i == currentIndex ? Theme.text : Theme.sub.opacity(0.55))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .id("lyricsline-\(i)")
-                            .onTapGesture { player.seek(l.t) }   // antippen -> dahin springen
-                    }
-                }
-            } else {
-                Text(plain).font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(24).padding(.bottom, 60)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .task(id: player.current?.id) { await load() }
-        // Synced Lyrics: aktive Zeile ins Sichtfeld holen — beim Zeilenwechsel (folgen),
-        // beim Sichtbarwerden (Songtext geoeffnet) und wenn die Lyrics fertig geladen sind.
-        .onChange(of: currentIndex) { _, idx in scrollToCurrent(idx) }
-        .onChange(of: isVisible) { _, vis in if vis { scrollToCurrent(currentIndex) } }
-        .onChange(of: hasSynced) { _, on in if on { scrollToCurrent(currentIndex) } }
-    }
-
-    /// Aktive Zeile zentrieren — nur wenn der Lyrics-Bereich sichtbar ist, sonst
-    /// wuerde das Folgen den Now-Playing-Blick wegreissen.
-    private func scrollToCurrent(_ idx: Int) {
-        guard isVisible, hasSynced, idx >= 0 else { return }
-        withAnimation(.easeInOut(duration: 0.3)) {
-            proxy?.scrollTo("lyricsline-\(idx)", anchor: .center)
-        }
-    }
-
-    private func load() async {
-        hasSynced = false; lines = []; plain = "Lade Songtext…"
-        guard let t = player.current else { plain = "Kein Song"; return }
-        // Echte Audio-Laenge der LAUFENDEN Quelle abwarten (wie die PWA) -> trifft die
-        // richtig getimte LRC-Version. clock.duration wird erst gesetzt, wenn das Item
-        // geladen ist; bis ~2s warten, sonst Metadaten-Laenge als Fallback.
-        var dur = clock.duration
-        if dur <= 1 {
-            for _ in 0..<20 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                if player.current?.id != t.id { return }       // Song gewechselt -> abbrechen
-                if clock.duration > 1 { break }
-            }
-            dur = clock.duration
-        }
-        if dur <= 1 { dur = t.durationSec }                      // Fallback: Metadaten-Laenge
-        guard let ly = try? await app.api.lyrics(title: t.name, artist: t.artist, duration: Int(dur)) else {
-            plain = "Kein Songtext gefunden"; return
-        }
-        if let synced = ly.synced, !synced.isEmpty {
-            let parsed = parseLRC(synced)
-            if parsed.count > 2 { lines = parsed; hasSynced = true; return }
-        }
-        plain = (ly.lyrics?.isEmpty == false) ? ly.lyrics! :
-                (ly.instrumental == true ? "Instrumental" : "Kein Songtext gefunden")
-    }
-
-    /// LRC parsen: [mm:ss.xx] Text  (mehrere Stamps pro Zeile moeglich).
-    private func parseLRC(_ lrc: String) -> [(t: Double, s: String)] {
-        var out: [(Double, String)] = []
-        for raw in lrc.split(separator: "\n") {
-            var rest = String(raw)
-            var stamps: [Double] = []
-            while rest.hasPrefix("[") {
-                guard let close = rest.firstIndex(of: "]") else { break }
-                let tag = String(rest[rest.index(after: rest.startIndex)..<close])
-                rest = String(rest[rest.index(after: close)...])
-                let parts = tag.split(separator: ":")
-                if parts.count == 2, let m = Double(parts[0]), let s = Double(parts[1]) {
-                    stamps.append(m * 60 + s)
-                }
-            }
-            let txt = rest.trimmingCharacters(in: .whitespaces)
-            for st in stamps { out.append((st, txt)) }
-        }
-        return out.sorted { $0.0 < $1.0 }.map { (t: $0.0, s: $0.1) }
-    }
-}
-
-struct LyricsSheet: View {
-    @EnvironmentObject var app: AppState
-    @EnvironmentObject var player: PlayerController
-    @State private var text = "Lade Songtext…"
-    var body: some View {
-        ZStack {
-            Theme.bg.ignoresSafeArea()
-            ScrollView {
-                Text(text).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
-            }.scrollContentBackground(.hidden)
-        }
-        .presentationDetents([.large])
-        .task {
-            guard let t = player.current else { text = "Kein Song"; return }
-            if let ly = try? await app.api.lyrics(title: t.name, artist: t.artist, duration: Int(t.durationSec)) {
-                text = (ly.lyrics?.isEmpty == false) ? (ly.lyrics ?? "") :
-                       (ly.instrumental == true ? "Instrumental" : "Kein Songtext gefunden")
-            } else { text = "Kein Songtext gefunden" }
-        }
     }
 }
 
