@@ -2444,9 +2444,9 @@ struct SearchView: View {
         LazyVStack(spacing: 0) { ForEach(Array(list.enumerated()), id: \.offset) { i, t in
             Button { tapTrack(t, in: list, at: i, context: "Suche") } label: {
                 HStack(spacing: 12) {
-                    Artwork(url: t.image, size: 48, corner: Ecke.klein)
+                    Artwork(url: t.image, size: 52, corner: Ecke.klein)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(t.name).font(.system(size: 16, weight: .semibold))
+                        Text(t.name).font(.system(size: 16))
                             .foregroundStyle(now.track?.id == t.id ? Theme.accent : Theme.text).lineLimit(1)
                         HStack(spacing: 6) {
                             Text((i < arten.count ? arten[i] : "Video").uppercased())
@@ -2454,7 +2454,7 @@ struct SearchView: View {
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(Theme.input).clipShape(Capsule())
                             Text(t.artist + (t.durationSec > 0 ? " · " + String(format: "%d:%02d", Int(t.durationSec) / 60, Int(t.durationSec) % 60) : ""))
-                                .font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
+                                .font(.system(size: 14)).foregroundStyle(Theme.sub).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 0)
