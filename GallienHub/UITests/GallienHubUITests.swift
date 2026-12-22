@@ -44,6 +44,18 @@ final class GallienHubUITests: XCTestCase {
     }
 
     @MainActor
+    func testDateiLoeschenBietetRueckgaengig() {
+        let app = starte("ordner")
+        let knopf = app.buttons["Aktionen für Mietvertrag.pdf"].firstMatch
+        XCTAssertTrue(knopf.waitForExistence(timeout: 15), "Datei fehlt im Ordner")
+        knopf.tap()
+        let loeschen = app.buttons["Löschen"].firstMatch
+        XCTAssertTrue(loeschen.waitForExistence(timeout: 5), "Menü öffnet sich nicht")
+        loeschen.tap()
+        XCTAssertTrue(app.buttons["Rückgängig"].waitForExistence(timeout: 5), "Rückgängig fehlt")
+    }
+
+    @MainActor
     func testStatuskarteReagiert() {
         let app = starte()
         let karte = app.buttons["statuskarte"]

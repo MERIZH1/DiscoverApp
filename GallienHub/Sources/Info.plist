@@ -114,6 +114,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Damit du Bilder und Videos vom Server in deine Fotos sichern kannst.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID schützt die Root-Konsole des Servers.</string>
 </dict>

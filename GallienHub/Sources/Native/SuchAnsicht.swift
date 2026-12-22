@@ -38,6 +38,7 @@ struct SuchAnsicht: View {
             Ziel(id: "qualitaet", titel: "Qualität", symbol: "sparkles.tv") { $0.medienAbschnitt = 2; $0.bereich = .medien },
             Ziel(id: "appstore", titel: "App-Store", symbol: "bag") { $0.diensteAbschnitt = 1; $0.bereich = .dienste },
             Ziel(id: "updates", titel: "Updates", symbol: "arrow.triangle.2.circlepath") { $0.diensteAbschnitt = 2; $0.bereich = .dienste },
+            Ziel(id: "dateien", titel: "Dateien", symbol: "folder") { $0.vorfuehren("dateien") },
             Ziel(id: "server", titel: "Hardware", symbol: "cpu") { $0.bereich = .server },
         ]
         guard !begriff.isEmpty else { return alle }

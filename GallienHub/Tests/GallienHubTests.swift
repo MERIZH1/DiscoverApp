@@ -200,6 +200,53 @@ struct VorfuehrTests {
         _ = try await laden("/api/resilience", als: Sicherungen.self)
         _ = try await laden("/api/updates", als: Aktualisierungen.self)
         _ = try await laden("/api/catalog", als: Katalog.self)
+        let orte = try await laden(DateiWeg.api("", ["path": ""]), als: DateiOrdner.self)
+        #expect(orte.entries.first?.main == true)
+        let ordner = try await laden(DateiWeg.api("", ["path": DateiWeg.eigene]), als: DateiOrdner.self)
+        #expect(ordner.writable == true && ordner.entries.contains { !$0.folder })
+        let korb = try await laden("/api/files/trash", als: PapierkorbAnsicht.Stand.self)
+        #expect(korb.entries.first?.daysLeft == 29)
+    }
+}
+
+// MARK: - Dateien
+
+@Suite("Dateien")
+struct DateiTests {
+    private func eintrag(_ pfad: String, art: String = "datei", ordner: Bool = false, groesse: Int64? = nil, zeit: Int? = nil) -> DateiEintrag {
+        DateiEintrag(path: pfad, name: String(pfad.split(separator: "/").last ?? ""), title: nil, folder: ordner, size: groesse,
+                     modified: zeit, kind: art, locked: false, main: nil, writable: nil)
+    }
+
+    @Test func sonderzeichenKommenHeilAn() {
+        #expect(DateiWeg.api("/content", ["path": "musik/A & B + C #1.mp3"]) == "/api/files/content?path=musik/A%20%26%20B%20%2B%20C%20%231.mp3")
+        #expect(DateiWeg.api("/search", ["q": "Öl", "path": ""]) == "/api/files/search?q=%C3%96l&path=")
+    }
+
+    @Test func ordnerStehenImmerOben() {
+        let liste = [eintrag("a/Datei 10.txt", groesse: 5, zeit: 3), eintrag("a/Datei 2.txt", groesse: 9, zeit: 1),
+                     eintrag("a/Zebra", art: "ordner", ordner: true)]
+        #expect(DateiSortierung.name.sortiert(liste).map(\.name) == ["Zebra", "Datei 2.txt", "Datei 10.txt"])
+        #expect(DateiSortierung.neueste.sortiert(liste).map(\.name) == ["Zebra", "Datei 10.txt", "Datei 2.txt"])
+        #expect(DateiSortierung.groesste.sortiert(liste).map(\.name) == ["Zebra", "Datei 2.txt", "Datei 10.txt"])
+    }
+
+    @Test func oeffnetNurWasDasIPhoneKann() {
+        #expect(eintrag("a/film.MP4", art: "video").oeffnung == .abspielen)
+        #expect(eintrag("a/film.mkv", art: "video").oeffnung == .keine)
+        #expect(eintrag("a/foto.heic", art: "bild").oeffnung == .vorschau)
+        #expect(eintrag("a/brief.docx").oeffnung == .vorschau)
+        #expect(eintrag("a/paket.zip", art: "archiv").oeffnung == .keine)
+    }
+
+    @Test func textBekommtEineLesbareEndung() throws {
+        let ort = try DateiAblage.neu().appendingPathComponent("film.nfo")
+        try Data("x".utf8).write(to: ort)
+        let lesbar = DateiAblage.lesbar(ort, text: true)
+        #expect(lesbar.lastPathComponent == "film.nfo.txt")
+        #expect(FileManager.default.fileExists(atPath: lesbar.path))
+        DateiAblage.weg(lesbar)
+        #expect(!FileManager.default.fileExists(atPath: lesbar.path))
     }
 }
 

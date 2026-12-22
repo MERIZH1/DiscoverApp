@@ -5,6 +5,7 @@ struct ServerAnsicht: View {
     @Environment(HubStore.self) private var hub
 
     var body: some View {
+        @Bindable var hub = hub
         let werte = hub.messwerte
         NavigationStack {
             List {
@@ -68,6 +69,9 @@ struct ServerAnsicht: View {
 
                 Section("Verwaltung") {
                     if hub.istAdmin {
+                        NavigationLink { DateienAnsicht() } label: {
+                            VerwaltungsZeile(symbol: "folder.fill", farbe: HubFarbe.akzent, titel: "Dateien", unter: "")
+                        }
                         NavigationLink { ServerVerwaltung() } label: {
                             VerwaltungsZeile(symbol: "wrench.and.screwdriver.fill", farbe: HubFarbe.rot, titel: "Server-Verwaltung", unter: "")
                         }
@@ -117,6 +121,13 @@ struct ServerAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Server")
+            .navigationDestination(item: $hub.dateienZiel) { ziel in
+                if ziel == DateiWeg.papierkorb {
+                    PapierkorbAnsicht()
+                } else {
+                    DateienAnsicht(pfad: ziel, titel: ziel.isEmpty ? "Dateien" : ziel)
+                }
+            }
             .refreshable {
                 await hub.ladeMesswerte()
                 await hub.ladeVerlauf()

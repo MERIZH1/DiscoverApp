@@ -71,7 +71,7 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/GallienHub.app
           mkdir -p shots
-          for ansicht in start medien downloads qualitaet dienste appstore updates server suche zentrale neustart anmeldung; do
+          for ansicht in start medien downloads qualitaet dienste appstore updates server dateien ordner papierkorb suche zentrale neustart anmeldung; do
             xcrun simctl terminate "$UDID" com.gallien.hub >/dev/null 2>&1 || true
             xcrun simctl launch "$UDID" com.gallien.hub -screen "$ansicht" -AppleLanguages "(de)" -AppleLocale de_DE -demo YES
             sleep 7

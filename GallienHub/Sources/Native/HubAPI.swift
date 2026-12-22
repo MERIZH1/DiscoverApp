@@ -32,7 +32,29 @@ struct Meldung: Decodable {
 /// Überträgt Anfragen an den Hub. Im Vorführmodus (Screenshots, Tests)
 /// ersetzt `DemoTransport` den echten Server.
 protocol HubTransport: Sendable {
-    func senden(_ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data
+    func senden(_ methode: String, _ pfad: String, body: Data?, typ: String, csrf: String?) async throws -> Data
+    /// Lädt eine Datei in den temporären Ordner und meldet den Anteil (0…1).
+    func herunterladen(_ pfad: String, als name: String, melden: @escaping @Sendable (Double) -> Void) async throws -> URL
+}
+
+extension HubTransport {
+    func senden(_ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
+        try await senden(methode, pfad, body: body, typ: "application/json", csrf: csrf)
+    }
+}
+
+/// Meldet den Fortschritt eines Downloads. Die async-Fassung von URLSession
+/// ruft die üblichen Download-Rückmeldungen nicht auf, `progress` stimmt aber.
+private final class LadeFortschritt: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let melden: @Sendable (Double) -> Void
+    private var beobachter: NSKeyValueObservation?
+
+    init(_ melden: @escaping @Sendable (Double) -> Void) { self.melden = melden }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        let melden = melden
+        beobachter = task.progress.observe(\.fractionCompleted) { stand, _ in melden(stand.fractionCompleted) }
+    }
 }
 
 /// Spricht mit dem Hub über Tailscale und, wenn das nicht geht, direkt im
@@ -130,11 +152,10 @@ struct NetzTransport: HubTransport {
         Tresor.loeschen("widget-stand")
     }
 
-    func senden(_ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
-        let reihenfolge = [Self.bevorzugt] + Self.wege.indices.filter { $0 != Self.bevorzugt }
-        for index in reihenfolge {
+    func senden(_ methode: String, _ pfad: String, body: Data?, typ: String, csrf: String?) async throws -> Data {
+        for index in Self.reihenfolge {
             do {
-                let daten = try await senden(an: Self.wege[index], methode, pfad, body: body, csrf: csrf)
+                let daten = try await senden(an: Self.wege[index], methode, pfad, body: body, typ: typ, csrf: csrf)
                 Self.bevorzugt = index
                 return daten
             } catch HubFehler.offline {
@@ -144,18 +165,73 @@ struct NetzTransport: HubTransport {
         throw HubFehler.offline
     }
 
-    private func senden(an basis: URL, _ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
+    func herunterladen(_ pfad: String, als name: String, melden: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        for index in Self.reihenfolge {
+            do {
+                let ort = try await herunterladen(von: Self.wege[index], pfad, als: name, melden: melden)
+                Self.bevorzugt = index
+                return ort
+            } catch HubFehler.offline {
+                continue
+            }
+        }
+        throw HubFehler.offline
+    }
+
+    private static var reihenfolge: [Int] {
+        let zuerst = bevorzugt
+        return [zuerst] + wege.indices.filter { $0 != zuerst }
+    }
+
+    private static func anfrage(an basis: URL, _ methode: String, _ pfad: String) throws -> URLRequest {
         guard let url = URL(string: pfad, relativeTo: basis) else { throw HubFehler.unerwartet }
-        _ = Self.einmalHergestellt
-        Self.spiegleSitzung(nach: basis)
+        _ = einmalHergestellt
+        spiegleSitzung(nach: basis)
         var anfrage = URLRequest(url: url)
         anfrage.httpMethod = methode
-        // Das Heimnetz ist entweder sofort da oder gar nicht.
-        anfrage.timeoutInterval = basis == HubAdresse.lanBasis ? 5 : 20
+        let daheim = basis == HubAdresse.lanBasis
+        // Das Heimnetz ist entweder sofort da oder gar nicht. Nur die Datenplatte
+        // schläft manchmal und braucht gut zehn Sekunden zum Anlaufen.
+        anfrage.timeoutInterval = pfad.hasPrefix("/api/files") ? (daheim ? 20 : 60) : (daheim ? 5 : 20)
         anfrage.setValue("application/json", forHTTPHeaderField: "Accept")
+        return anfrage
+    }
+
+    @discardableResult
+    private static func pruefe(_ antwort: URLResponse, _ inhalt: () -> Data) throws -> HTTPURLResponse {
+        guard let http = antwort as? HTTPURLResponse else { throw HubFehler.unerwartet }
+        if http.statusCode == 401 { throw HubFehler.abgemeldet }
+        guard (200..<300).contains(http.statusCode) else {
+            if let fehler = try? JSONDecoder().decode(FehlerAntwort.self, from: inhalt()),
+               let text = fehler.error ?? fehler.message {
+                throw HubFehler.server(text)
+            }
+            throw HubFehler.server("Der Server meldet Fehler \(http.statusCode).")
+        }
+        return http
+    }
+
+    private func herunterladen(von basis: URL, _ pfad: String, als name: String, melden: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let anfrage = try Self.anfrage(an: basis, "GET", pfad)
+        let ort: URL
+        let antwort: URLResponse
+        do {
+            (ort, antwort) = try await Self.sitzung.download(for: anfrage, delegate: LadeFortschritt(melden))
+        } catch let fehler as URLError where fehler.code != .cancelled {
+            throw HubFehler.offline
+        }
+        defer { try? FileManager.default.removeItem(at: ort) }
+        try Self.pruefe(antwort) { (try? Data(contentsOf: ort)) ?? Data() }
+        let ziel = try DateiAblage.neu().appendingPathComponent(name)
+        try FileManager.default.moveItem(at: ort, to: ziel)
+        return ziel
+    }
+
+    private func senden(an basis: URL, _ methode: String, _ pfad: String, body: Data?, typ: String, csrf: String?) async throws -> Data {
+        var anfrage = try Self.anfrage(an: basis, methode, pfad)
         if let body {
             anfrage.httpBody = body
-            anfrage.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            anfrage.setValue(typ, forHTTPHeaderField: "Content-Type")
         }
         if methode != "GET", let csrf {
             anfrage.setValue(csrf, forHTTPHeaderField: "X-CSRF-Token")
@@ -169,18 +245,10 @@ struct NetzTransport: HubTransport {
             throw HubFehler.offline
         }
 
-        guard let http = antwort as? HTTPURLResponse else { throw HubFehler.unerwartet }
-        if http.statusCode == 401 { throw HubFehler.abgemeldet }
-        guard (200..<300).contains(http.statusCode) else {
-            if let fehler = try? JSONDecoder().decode(FehlerAntwort.self, from: daten),
-               let text = fehler.error ?? fehler.message {
-                throw HubFehler.server(text)
-            }
-            throw HubFehler.server("Der Server meldet Fehler \(http.statusCode).")
-        }
+        let http = try Self.pruefe(antwort) { daten }
         // Eine HTML-Seite statt JSON heißt fast immer: Anmeldung verlangt.
-        let typ = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-        if !typ.contains("json"), daten.first == UInt8(ascii: "<") {
+        let art = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+        if !art.contains("json"), daten.first == UInt8(ascii: "<") {
             throw HubFehler.abgemeldet
         }
         Self.merkeSitzung()

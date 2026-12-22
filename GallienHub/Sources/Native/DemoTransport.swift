@@ -4,7 +4,14 @@ import Foundation
 /// Daten. Startet mit `-demo` (Screenshots im Simulator, Vorschau ohne
 /// Server). Enthält bewusst keine echten Daten.
 struct DemoTransport: HubTransport {
-    func senden(_ methode: String, _ pfad: String, body: Data?, csrf: String?) async throws -> Data {
+    func herunterladen(_ pfad: String, als name: String, melden: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let ort = try DateiAblage.neu().appendingPathComponent(name)
+        try Data("Beispiel".utf8).write(to: ort)
+        melden(1)
+        return ort
+    }
+
+    func senden(_ methode: String, _ pfad: String, body: Data?, typ: String, csrf: String?) async throws -> Data {
         try await Task.sleep(for: .milliseconds(120))
         let teile = pfad.split(separator: "?", maxSplits: 1).map(String.init)
         let weg = teile[0]
@@ -59,6 +66,15 @@ struct DemoTransport: HubTransport {
                                ["name": "Authentik", "container": "authentik", "bytes": 910_000_000]],
                     "summary": ["cpu_avg": 14.2, "cpu_max": 63.0, "memory_avg": 41.0, "memory_max": 44.0, "temperature_avg": 47.0, "temperature_max": 58.0]]
         case "/api/integrations/sabnzbd": return downloads()
+        case "/api/files": return dateien(abfrage["path"] ?? "")
+        case "/api/files/search":
+            return ["entries": [Self.datei("Meine Dateien/Rezepte/Pizzateig.pdf", 240_000, "pdf", vor: 9)], "truncated": false]
+        case "/api/files/trash":
+            return ["size": 5_400_000,
+                    "entries": [["id": "a1", "name": "Alte Notizen.txt", "from": "Meine Dateien/Alte Notizen.txt", "folder": false,
+                                 "size": 1_200, "deleted": jetzt - 86_400, "days_left": 29, "kind": "text"],
+                                ["id": "a2", "name": "Entwürfe", "from": "Meine Dateien/Entwürfe", "folder": true,
+                                 "size": 5_400_000, "deleted": jetzt - 20 * 86_400, "days_left": 10, "kind": "ordner"]]]
         case "/api/control/events": return ereignisse()
         case "/api/control/autopilot": return autopilot()
         case "/api/control/commands": return ["groups": []]
@@ -188,6 +204,7 @@ struct DemoTransport: HubTransport {
         if weg.hasSuffix("/prepare") {
             return ["kind": "action", "title": "Bazarr neu starten", "detail": "Startet den Untertitel-Dienst neu.", "token": "demo", "confirm_label": "Neu starten"]
         }
+        if weg == "/api/files/delete" { return ["ids": ["a1"], "message": "„\(((eingabe["paths"] as? [String])?.first ?? "").split(separator: "/").last ?? "Datei")“ gelöscht"] }
         if weg.hasSuffix("/preflight") { return ["ok": true, "message": "Alles bereit."] }
         if weg == "/api/host/console" { return ["ok": true, "id": "demo"] }
         if weg == "/api/accounts" {
@@ -208,6 +225,36 @@ struct DemoTransport: HubTransport {
         ]
         let text = meldungen.first { weg.hasSuffix($0.0) }?.1 ?? "Erledigt."
         return ["ok": true, "message": text]
+    }
+
+    // MARK: - Dateien
+
+    private static func datei(_ pfad: String, _ groesse: Int, _ art: String, vor tagen: Int) -> [String: Any] {
+        ["path": pfad, "name": String(pfad.split(separator: "/").last ?? ""), "folder": false, "size": groesse,
+         "modified": Int(Date().timeIntervalSince1970) - tagen * 86_400, "kind": art, "locked": false]
+    }
+
+    private static func ordner(_ pfad: String, _ titel: String? = nil, haupt: Bool? = nil, fest: Bool = false) -> [String: Any] {
+        let name = String(pfad.split(separator: "/").last ?? "")
+        var werte: [String: Any] = ["path": pfad, "name": name, "title": titel ?? name, "folder": true, "kind": "ordner",
+                                    "modified": Int(Date().timeIntervalSince1970) - 86_400, "locked": fest]
+        if let haupt { werte["main"] = haupt; werte["writable"] = haupt }
+        return werte
+    }
+
+    private func dateien(_ pfad: String) -> [String: Any] {
+        guard !pfad.isEmpty else {
+            return ["path": "", "title": "Dateien", "writable": false, "free": 1_250_000_000_000, "total": 2_000_000_000_000, "trash": 2,
+                    "entries": [Self.ordner("Meine Dateien", haupt: true, fest: true), Self.ordner("Filme", haupt: true, fest: true),
+                                Self.ordner("serien", "Serien", haupt: true, fest: true), Self.ordner("musik", "Musik", haupt: true, fest: true),
+                                Self.ordner("downloads", "Downloads", haupt: true, fest: true), Self.ordner("backups", haupt: false, fest: true)]]
+        }
+        return ["path": pfad, "title": pfad, "writable": true,
+                "entries": [Self.ordner("\(pfad)/Rezepte"), Self.ordner("\(pfad)/Urlaub"),
+                            Self.datei("\(pfad)/Einkaufsliste.txt", 640, "text", vor: 0),
+                            Self.datei("\(pfad)/Mietvertrag.pdf", 1_840_000, "pdf", vor: 40),
+                            Self.datei("\(pfad)/Strand.mov", 184_000_000, "video", vor: 120),
+                            Self.datei("\(pfad)/Wanderkarte.zip", 22_500_000, "archiv", vor: 200)]]
     }
 
     // MARK: - Dienste

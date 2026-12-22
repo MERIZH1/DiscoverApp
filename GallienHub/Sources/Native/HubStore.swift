@@ -243,6 +243,40 @@ final class HubStore {
         }
     }
 
+    // MARK: - Dateien
+
+    /// Seite unter „Dateien“, die gleich aufgehen soll ("" = Übersicht).
+    var dateienZiel: String?
+
+    private func mitAnmeldung<T>(_ arbeit: () async throws -> T) async throws -> T {
+        do {
+            return try await arbeit()
+        } catch HubFehler.abgemeldet {
+            if anmeldung == .bereit { anmeldung = .abgemeldet }
+            throw HubFehler.abgemeldet
+        }
+    }
+
+    func rohdaten(_ pfad: String) async throws -> Data {
+        try await anfrage("GET", pfad)
+    }
+
+    func herunterladen(_ pfad: String, als name: String, melden: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        try await mitAnmeldung { try await transport.herunterladen(pfad, als: name, melden: melden) }
+    }
+
+    /// Schickt ein Stück einer Datei.
+    func stueck<T: Decodable>(_ pfad: String, _ daten: Data, als typ: T.Type = T.self) async throws -> T {
+        let antwort = try await mitAnmeldung {
+            try await transport.senden("PUT", pfad, body: daten, typ: "application/octet-stream", csrf: bootstrap?.csrfToken)
+        }
+        do {
+            return try HubJSON.decoder.decode(T.self, from: antwort)
+        } catch {
+            throw HubFehler.unerwartet
+        }
+    }
+
     func zeige(_ text: String, fehler: Bool = false) {
         withAnimation(.snappy) { hinweis = Hinweis(text: text, fehler: fehler) }
     }
@@ -629,6 +663,9 @@ final class HubStore {
         case "updates": bereich = .dienste; diensteAbschnitt = 2
         case "server": bereich = .server
         case "suche": bereich = .suche
+        case "dateien": bereich = .server; dateienZiel = ""
+        case "ordner": bereich = .server; dateienZiel = DateiWeg.eigene
+        case "papierkorb": bereich = .server; dateienZiel = DateiWeg.papierkorb
         case "zentrale": zentraleOffen = true
         case "neustart": neustartSeit = .now.addingTimeInterval(-47); neustartPhase = .hoch
         case "anmeldung": anmeldung = .abgemeldet
