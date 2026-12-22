@@ -1353,7 +1353,7 @@ final class PlayerController: ObservableObject {
         let kr = klangraumAn
         if preset.isFlat && !kr {
             item.audioMix = nil
-            if thenResume { resume() }
+            if thenResume, wantPlay { resume() }     // Pause während des Ladens gilt
             return
         }
         // Mix VOR dem Start setzen, sonst spielt der Song kurz "dry" und der
@@ -1363,7 +1363,9 @@ final class PlayerController: ObservableObject {
             let mix = await makeEQAudioMix(for: item, preset: preset, klangraum: kr)
             await MainActor.run {
                 item.audioMix = mix
-                if thenResume { resume() }
+                // Der Mix braucht einen Moment. Inzwischen gescheitert, angehalten oder weitergeschaltet:
+                // nicht wieder anwerfen, sonst lädt der Player ewig (toter Song) oder spielt trotz Pause.
+                if thenResume, wantPlay, player.currentItem === item, item.status != .failed { resume() }
             }
         }
     }

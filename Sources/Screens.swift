@@ -3318,6 +3318,50 @@ struct RadioSearchSheet: View {
 
 // MARK: - Artist-Seite
 // MARK: - Track-Liste (Playlist/Album-Detail)
+/// Farbverlauf hinter dem Kopf einer Playlist, reicht bis hinter die Statusleiste. Er scrollt mit dem Kopf weg,
+/// sonst lägen die Songzeilen auf hellen Covern unlesbar darauf. Eigener Zustand: Beim Scrollen zeichnet sich
+/// nur der Verlauf neu, nicht die ganze Liste.
+struct KopfVerlauf: ViewModifier {
+    let farbe: Color
+    @State private var weg: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) { min(700, max(0, $0.contentOffset.y + $0.contentInsets.top)) } action: { _, v in
+                weg = v
+            }
+            .background(
+                ZStack {
+                    Theme.bg
+                    LinearGradient(stops: [
+                        .init(color: farbe, location: 0),
+                        .init(color: farbe, location: 0.16),
+                        .init(color: farbe.opacity(0.32), location: 0.34),
+                        .init(color: Theme.bg, location: 0.52)],
+                        startPoint: .top, endPoint: .bottom)
+                        .offset(y: -weg)
+                }.ignoresSafeArea()
+            )
+    }
+}
+
+/// Ist der große Name im Kopf weggescrollt, steht er klein oben in der Leiste (wie bei Künstlern).
+struct KopfTitel: ViewModifier {
+    let titel: String
+    @State private var oben = false
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 290 } action: { _, v in
+                oben = v
+            }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(titel).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                        .opacity(oben ? 1 : 0).animation(.easeOut(duration: 0.18), value: oben)
+                }
+            }
+    }
+}
+
 struct TrackListView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.playerRef) private var playerRef
@@ -3677,17 +3721,7 @@ struct TrackListView: View {
         .onReceive(NotificationCenter.default.publisher(for: .init("discoverPlaylistsChanged"))) { _ in
             Task { await refreshAll() }   // z.B. nach Umbenennen/Aenderung -> offene Playlist auffrischen
         }
-        .background(
-            // Gradient als ScrollView-Hintergrund: bleedet hinter die Notch (kein Clipping);
-            // Cover bleibt korrekt unter der Toolbar, da die ScrollView die Safe-Area respektiert.
-            LinearGradient(stops: [
-                .init(color: hero, location: 0),
-                .init(color: hero, location: 0.16),
-                .init(color: hero.opacity(0.32), location: 0.34),
-                .init(color: Theme.bg, location: 0.52)],
-                startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-        )
+        .modifier(KopfVerlauf(farbe: hero)).modifier(KopfTitel(titel: title))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -4085,15 +4119,7 @@ struct PodcastView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(
-            LinearGradient(stops: [
-                .init(color: hero, location: 0),
-                .init(color: hero, location: 0.16),
-                .init(color: hero.opacity(0.32), location: 0.34),
-                .init(color: Theme.bg, location: 0.52)],
-                startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-        )
+        .modifier(KopfVerlauf(farbe: hero)).modifier(KopfTitel(titel: showName))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .overlay {
             if loading { LoadingView() } else if resp == nil { LoadFailedView { retry += 1 } }

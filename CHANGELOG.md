@@ -8,6 +8,8 @@ Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 - Die Suche nutzt Apples eigenes Suchfeld, die Filter schweben darunter.
 - Titelleisten, Zurück-Knopf und Fenster sind Apples eigene. Der Inhalt läuft unter den Leisten durch.
 - Glas gibt es nur noch für Knöpfe und Leisten, die über dem Inhalt schweben. Play, Zurück und Weiter im Player sind groß und ohne Rahmen.
+- Beim Scrollen in Playlists läuft der Farbverlauf mit weg, der Name steht dann oben in der Leiste.
+- Behoben: Fand ein Song keinen Ton, lud der Player endlos. Und wer während des Ladens auf Pause drückte, hörte den Song trotzdem.
 - Ecken haben überall dieselben drei Stufen. Alben in der Suche haben eckige statt runde Cover.
 - Der Schalter „iOS 26.5 Design“ in den Einstellungen entfällt.
 

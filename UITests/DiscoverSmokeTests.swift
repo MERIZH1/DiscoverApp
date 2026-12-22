@@ -248,7 +248,7 @@ final class DiscoverSmokeTests: XCTestCase {
         let vorn = zaehler()["POST /api/sync/state"] ?? 0
         XCTAssertGreaterThan(vorn, 0, "Stand kommt im Vordergrund nicht an")
         XCUIDevice.shared.press(.home)
-        sleep(12)                                       // die kurze Anfrage aus dem Vordergrund läuft noch aus
+        sleep(26)   // sparsam wird sie nach der ersten langen Antwort, der Testserver lässt sich dafür 20 s Zeit
         let a = zaehler()
         sleep(20)
         let b = zaehler()
