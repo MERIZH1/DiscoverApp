@@ -3,6 +3,11 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.71 — Weniger Akku im Hintergrund
+- Läuft Musik bei gesperrtem Handy, meldet die App deinem Server nur noch, wenn sich etwas ändert (vorher etwa 24 Anfragen je Minute). Steuern vom PC geht weiter sofort.
+- Der Sperrbildschirm bekommt Titel und Stelle nur noch bei Änderungen statt zweimal je Sekunde.
+- Die App notiert, wie viel Akku sie im Hintergrund braucht.
+
 ## v1.1.70 — Mehr Rohdaten für „Für dich“
 - Zu jedem Song merkt sich dein Server jetzt auch die Lautstärke beim Start und worüber du hörst (Kopfhörer, Auto, Lautsprecher). Auch sofort Weitergedrücktes wird notiert, zählt aber nicht als gehört.
 

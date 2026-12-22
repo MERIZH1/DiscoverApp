@@ -11,6 +11,7 @@ LIKED = set()   # Herz im Player: gelikte Songs
 REMOTE = {}     # Test „anderes Gerät spielt“: Stand, den /api/sync/wait meldet
 SPECIAL = {}    # Test Sonderdesign: was /api/special meldet
 ANHANG = {}     # Test Sonderdesign: Anhang der Playlist (Nachricht, Video)
+ZAEHLER = {}    # Test „sparsam im Hintergrund“: Aufrufe je Weg
 REIHENFOLGE = {}  # Test Ziehen und Ablegen: Playlist-URI -> Song-Nummern in der aktuellen Reihenfolge
 
 
@@ -158,9 +159,15 @@ def route(path, q):
                 "color": "#3d5474", "bio": "Erfundene Bio fuer den Test. " * 8, "about_image": "/cover/2.png",
                 "related": rel, "discog_popular": rels[:4], "discog_albums": rels[:3], "discog_singles": rels[3:],
                 "top_tracks": [track(i) for i in range(1, 8)], "albums": rels}
+    if path == "/test/zaehler":
+        return dict(ZAEHLER)
+    if path == "/api/sync/wait" and q.get("hinten"):
+        # wie der Server: im Hintergrund lange warten, den Stand schreibt er selbst fort
+        time.sleep(min(20, float(q.get("timeout", ["20"])[0])))
+        return {"commands": [], "state": None, "wait": True, "herz": True}
     if path in ("/api/sync/wait", "/api/sync/state"):
         if not REMOTE:
-            return {"commands": [], "state": None, "wait": False}
+            return {"commands": [], "state": None, "wait": False, "herz": True}
         now = time.time() * 1000
         return {"commands": [], "state": {**REMOTE, "owner_seen_at": now, "updated_at": now}, "wait": False}
     if path == "/api/special":
@@ -218,12 +225,16 @@ class H(BaseHTTPRequestHandler):
                 return self.send(AUDIO[a:b + 1], "audio/wav", 206, {
                     "Accept-Ranges": "bytes", "Content-Range": f"bytes {a}-{b}/{len(AUDIO)}"})
             return self.send(AUDIO, "audio/wav", extra={"Accept-Ranges": "bytes"})
+        k = u.path + ("?hinten" if "hinten=1" in u.query else "")
+        ZAEHLER[k] = ZAEHLER.get(k, 0) + 1
         self.send(json.dumps(route(unquote(u.path), parse_qs(u.query))).encode())
 
     do_HEAD = do_GET
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        k = "POST " + urlparse(self.path).path
+        ZAEHLER[k] = ZAEHLER.get(k, 0) + 1
         if urlparse(self.path).path == "/api/bglog":
             print("BGLOG", f"{time.time():.3f}", body[:220].decode("utf-8", "replace"), flush=True)
         if urlparse(self.path).path == "/test/special":

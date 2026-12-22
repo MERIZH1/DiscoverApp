@@ -74,6 +74,15 @@ final class SyncManager: ObservableObject {
     private var loop: Task<Void, Never>?
     private var waiter: Task<Void, Never>?
     private var since: Double = 0
+    // Strom sparen im Hintergrund (22.12.2026): Beim Hören gingen je Minute 19 Meldungen mit der ganzen
+    // Warteschlange raus. Ist die App nicht sichtbar, meldet sie nur noch Änderungen, dazwischen schreibt der
+    // Server den Stand selbst fort, solange die wartende Anfrage offen ist.
+    private var serverKann = false       // Server versteht „hinten“ und hatte einen Warteplatz frei
+    private var warteHinten = false      // die offene Anfrage läuft im Hintergrund-Modus
+    private var letztesZeichen = ""
+    private var letztePos = 0.0
+    private var vornObs: NSObjectProtocol?
+    private var hinten: Bool { UIApplication.shared.applicationState == .background }
 
     init(api: APIClient, player: PlayerController) {
         self.api = api
@@ -97,6 +106,20 @@ final class SyncManager: ObservableObject {
             }
         }
         Task { [weak self] in await self?.loadMultiDevice() }
+        starteWarter()
+        // Wieder sichtbar: nicht auf das Ende der langen Anfrage warten, sonst fehlt das andere Gerät bis zu 50 s
+        vornObs = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                                         object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.warteHinten else { return }
+                self.since = 0
+                self.starteWarter()
+            }
+        }
+    }
+    private func starteWarter() {
+        waiter?.cancel()
+        warteHinten = false
         waiter = Task { [weak self] in
             var fails: UInt64 = 0
             while !Task.isCancelled {
@@ -120,6 +143,7 @@ final class SyncManager: ObservableObject {
     func stop() {
         loop?.cancel(); loop = nil
         waiter?.cancel(); waiter = nil
+        if let o = vornObs { NotificationCenter.default.removeObserver(o); vornObs = nil }
     }
 
     private var wasOwner = false
@@ -133,9 +157,10 @@ final class SyncManager: ObservableObject {
         guard let p = player else { return slow }
         let now = Date().timeIntervalSince1970
         if p.isPlaying && p.current != nil {
-            if now - lastPush >= 2.4 {
-                if let snap = snapshot(p) { await api.syncPushState(snap); lastPush = now }
-            }
+            // Im Hintergrund kommt der Stand anderer Geräte nicht mehr an: beim Losspielen einmal nachsehen
+            if !wasOwner && hinten && !multiDevice { await anderesAnhalten() }
+            let ruhig = hinten && serverKann && warteHinten
+            if now - lastPush >= 2.4, !ruhig || now - lastPush >= 120 || geaendert(p, now) { await melden(p) }
             wasOwner = true
             if let r = remote {
                 // Wie bei Spotify spielt immer nur ein Geraet: Startet hier der Ton, stoppt das andere.
@@ -148,13 +173,33 @@ final class SyncManager: ObservableObject {
         } else {
             // Play -> Pause-Wechsel: finalen State sofort pushen.
             if wasOwner {
-                if let snap = snapshot(p) { await api.syncPushState(snap); lastPush = now }
+                await melden(p)
                 wasOwner = false
             }
             // Meldet sich das andere Gerät nicht mehr, verschwindet das Banner trotzdem.
             if let r = remote { applyRemote(r) }
         }
-        return (p.isPlaying || remote != nil) ? fast : slow
+        return (p.isPlaying || remote != nil) && !hinten ? fast : slow
+    }
+
+    private func melden(_ p: PlayerController) async {
+        guard let snap = snapshot(p) else { return }
+        letztesZeichen = zeichen(p)
+        letztePos = p.currentTime
+        lastPush = Date().timeIntervalSince1970
+        await api.syncPushState(snap)
+    }
+    private func zeichen(_ p: PlayerController) -> String {
+        "\(p.current?.uri ?? "")|\(p.isPlaying)|\(p.shuffle)|\(p.repeatMode)|\(p.index)|\(p.queue.count)|\(p.queue.last?.uri ?? "")|\(p.ctxURI)|\(p.playbackRate)"
+    }
+    /// Anderer Song, Modus, Warteschlange, oder die Stelle weicht von dem ab, was der Server gerade weiterzählt (gespult, gestockt).
+    private func geaendert(_ p: PlayerController, _ now: Double) -> Bool {
+        zeichen(p) != letztesZeichen || abs(p.currentTime - (letztePos + (now - lastPush) * p.playbackRate)) > 3
+    }
+    private func anderesAnhalten() async {
+        guard let s = await api.syncGetState(), let id = s.device_id, id != deviceID, s.playing == true,
+              let seen = s.owner_seen_at, Date().timeIntervalSince1970 * 1000 - seen < 6000 else { return }
+        await api.syncSendCommand("pause", value: nil, target: id, fromID: deviceID)
     }
 
     /// Push statt Abfragen (02.11.2026): Der Server antwortet erst, wenn ein Befehl für
@@ -162,10 +207,15 @@ final class SyncManager: ObservableObject {
     /// Vorher fragte die App jede Sekunde nach Befehlen und alle 1,4 s nach dem Stand.
     /// false bei Netzfehler, dann wartet die Schleife etwas länger.
     private func waitOnce() async -> Bool {
-        guard let r = await api.syncWait(deviceID: deviceID, name: deviceName, since: since) else { return false }
+        let h = hinten
+        warteHinten = h
+        let r0 = await api.syncWait(deviceID: deviceID, name: deviceName, since: since, hinten: h)
+        if !Task.isCancelled { warteHinten = false }     // abgelöst: der neue Warter führt den Merker schon
+        guard let r = r0 else { return false }
+        serverKann = r.herz && r.wait
         if let p = player, !r.commands.isEmpty {
             await execute(r.commands, p)
-            if let snap = snapshot(p) { await api.syncPushState(snap); lastPush = Date().timeIntervalSince1970 }
+            await melden(p)
         }
         if let s = r.state {
             if let u = s.updated_at { since = u }
@@ -197,7 +247,7 @@ final class SyncManager: ObservableObject {
         return [
             "device_id": deviceID, "device_name": deviceName,
             "track": enc(t),
-            "position": p.currentTime, "duration": p.duration, "playing": p.isPlaying,
+            "position": p.currentTime, "duration": p.duration, "playing": p.isPlaying, "rate": p.playbackRate,
             "shuffle": p.shuffle ? "on" : "off",
             "repeat": p.repeatMode == .one ? "one" : (p.repeatMode == .all ? "all" : "off"),
             "queue_idx": p.index, "queue_len": p.queue.count,

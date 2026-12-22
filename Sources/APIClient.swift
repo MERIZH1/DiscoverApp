@@ -29,6 +29,7 @@ final class APIClient: ObservableObject {
     @Published var baseURL: String { didSet { ImageBase.url = ImageBase.normalize(baseURL) } }
     var profileId: String?
     private let session: URLSession
+    private let warteSession: URLSession
 
     init(baseURL: String = "") {
         self.baseURL = baseURL
@@ -38,6 +39,10 @@ final class APIClient: ObservableObject {
         cfg.timeoutIntervalForResource = 30
         cfg.waitsForConnectivity = false   // offline sofort scheitern statt endlos warten
         self.session = URLSession(configuration: cfg)
+        let lang = URLSessionConfiguration.default
+        lang.timeoutIntervalForResource = 90   // die wartende Sync-Anfrage läuft bis 50 s, sonst wäre nach 30 s Schluss
+        lang.waitsForConnectivity = false
+        self.warteSession = URLSession(configuration: lang)
     }
 
     private var base: String {
@@ -308,16 +313,21 @@ final class APIClient: ObservableObject {
         let state: RemoteState?
         /// false: Der Server hatte keinen Warteplatz frei und hat sofort geantwortet.
         let wait: Bool
+        /// Der Server schreibt den Stand im Hintergrund selbst fort (ab 22.12.2026).
+        let herz: Bool
     }
     /// Wartet bis zu 12 s auf Befehle oder einen neuen Stand eines anderen Geräts.
     /// `since` ist updated_at des zuletzt gesehenen Stands. nil bei Netzfehler.
-    func syncWait(deviceID: String, name: String, since: Double) async -> SyncWaitResult? {
-        let path = "/api/sync/wait?device_id=\(enc(deviceID))&name=\(enc(name))&since=\(Int64(since))&timeout=12"
+    /// `hinten`: App nicht sichtbar. Dann wartet die Anfrage 50 statt 12 s, und nur Befehle beenden sie früher.
+    func syncWait(deviceID: String, name: String, since: Double, hinten: Bool) async -> SyncWaitResult? {
+        let sek = hinten ? 50 : 12
+        let path = "/api/sync/wait?device_id=\(enc(deviceID))&name=\(enc(name))&since=\(Int64(since))&timeout=\(sek)&einer=1"
+            + (hinten ? "&hinten=1" : "")
         guard let url = URL(string: base + path) else { return nil }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 25   // die Sitzung bricht sonst nach 15 s Stille ab
+        req.timeoutInterval = Double(sek) + 13   // die Sitzung bricht sonst nach 15 s Stille ab
         if let pid = profileId { req.setValue(pid, forHTTPHeaderField: "X-Profile-Id") }
-        guard let res = try? await session.data(for: req),
+        guard let res = try? await warteSession.data(for: req),
               (res.1 as? HTTPURLResponse)?.statusCode == 200,
               let obj = (try? JSONSerialization.jsonObject(with: res.0)) as? [String: Any] else { return nil }
         var state: RemoteState?
@@ -325,7 +335,7 @@ final class APIClient: ObservableObject {
             state = try? JSONDecoder().decode(RemoteState.self, from: sd)
         }
         return SyncWaitResult(commands: obj["commands"] as? [[String: Any]] ?? [],
-                              state: state, wait: obj["wait"] as? Bool ?? false)
+                              state: state, wait: obj["wait"] as? Bool ?? false, herz: obj["herz"] as? Bool ?? false)
     }
 
     /// Gerät umbenennen. Leerer Name = Standardname.

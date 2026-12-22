@@ -15,7 +15,13 @@ struct PlayerSnapshot: Codable { let tracks: [Track]; let index: Int; let origin
 /// rendern — nur der Player-Screen beobachtet diese Uhr.
 @MainActor
 final class PlaybackClock: ObservableObject {
-    @Published var time: Double = 0
+    /// App nicht sichtbar: die Zeit läuft weiter, aber niemand rechnet Ansichten neu (22.12.2026, Akku)
+    var still = false { didSet { if oldValue && !still { objectWillChange.send() } } }
+    private var zeit = 0.0
+    var time: Double {
+        get { zeit }
+        set { if !still { objectWillChange.send() }; zeit = newValue }
+    }
     @Published var duration: Double = 0
 }
 
@@ -330,7 +336,10 @@ final class PlayerController: ObservableObject {
         for (name, sichtbar) in [(UIApplication.didEnterBackgroundNotification, 0), (UIApplication.willEnterForegroundNotification, 1)] {
             sessionObs.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, self.statSpur != nil else { return }
+                    guard let self else { return }
+                    self.clock.still = sichtbar == 0
+                    if sichtbar == 0 { AkkuMess.shared.hinten() } else if let z = AkkuMess.shared.vorn() { self.diag("akku", z) }
+                    guard self.statSpur != nil else { return }
                     self.spurEv(["b", self.spurRel, Self.r1(self.currentTime), sichtbar])
                 }
             })
@@ -2096,6 +2105,7 @@ final class PlayerController: ObservableObject {
                     self.updateElapsed()
                     self.checkLiveWindow(c)
                 }
+                AkkuMess.shared.ton += 0.5
                 self.savePodcastProgress()
                 self.spurTick()
                 self.syncDuration()
@@ -2139,6 +2149,7 @@ final class PlayerController: ObservableObject {
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? playbackRate : 0.0
         info[MPNowPlayingInfoPropertyIsLiveStream] = live
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        npStand.pos = -1
         // Ohne expliziten playbackState bleibt der Zustand auf .unknown -> iOS
         // wertet die App als "spielt nicht mehr" und raeumt die Now-Playing-Kachel
         // (Lock-Screen/Control-Center) beim Pausieren viel zu frueh weg.
@@ -2153,11 +2164,19 @@ final class PlayerController: ObservableObject {
                     var i = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
                     i[MPMediaItemPropertyArtwork] = art
                     MPNowPlayingInfoCenter.default().nowPlayingInfo = i
+                    Task { @MainActor [weak self] in self?.npStand.pos = -1 }   // Stelle beim nächsten Tick nachreichen
                 }
             }.resume()
         }
     }
+    /// Was der Sperrbildschirm zuletzt bekam. Er zählt selbst weiter, darum nur melden, wenn es nicht mehr stimmt.
+    /// Bis 1.1.70 ging der ganze Eintrag samt Cover zweimal je Sekunde an iOS, auch bei gesperrtem Handy.
+    private var npStand = (pos: -1.0, zeit: Date.distantPast, rate: 0.0, dauer: 0.0)
     private func updateElapsed() {
+        let rate = isPlaying ? playbackRate : 0.0
+        let soll = npStand.pos + Date().timeIntervalSince(npStand.zeit) * npStand.rate
+        if npStand.pos >= 0, npStand.rate == rate, npStand.dauer == duration, abs(currentTime - soll) < 1 { return }
+        npStand = (currentTime, Date(), rate, duration)
         var i = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
         i[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
         if duration > 0 { i[MPMediaItemPropertyPlaybackDuration] = duration }
@@ -2167,6 +2186,10 @@ final class PlayerController: ObservableObject {
     private func updateRate() {
         var i = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
         i[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? playbackRate : 0.0
+        if npStand.pos >= 0 {      // Stelle dieses Songs ist schon gemeldet: mitschicken, sonst zählt iOS ab der alten weiter
+            i[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
+            npStand = (currentTime, Date(), isPlaying ? playbackRate : 0.0, npStand.dauer)
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = i
         // Zustand mitfuehren -> Kachel bleibt bei Pause erhalten (siehe updateNowPlaying).
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused

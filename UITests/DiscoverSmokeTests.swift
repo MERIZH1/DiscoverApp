@@ -134,6 +134,49 @@ final class DiscoverSmokeTests: XCTestCase {
         }
     }
 
+    private func zaehler() -> [String: Int] {
+        var out: [String: Int] = [:]
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8765/test/zaehler")!) { d, _, _ in
+            if let d, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Int] { out = o }
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 5)
+        return out
+    }
+
+    /// Musik läuft, App im Hintergrund: Der Stand geht nur noch bei Änderungen raus, und es läuft trotzdem weiter
+    /// (Akku, 22.12.2026). Vorher waren es rund 19 Meldungen je Minute.
+    func testHintergrundSparsam() {
+        tab("Bibliothek")
+        let liste = app.staticTexts["Playlist 2"].firstMatch
+        XCTAssertTrue(liste.waitForExistence(timeout: 20))
+        liste.tap()
+        let song = app.staticTexts["Song 2"].firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 10))
+        song.tap()
+        sleep(6)
+        let vorn = zaehler()["POST /api/sync/state"] ?? 0
+        XCTAssertGreaterThan(vorn, 0, "Stand kommt im Vordergrund nicht an")
+        XCUIDevice.shared.press(.home)
+        sleep(12)                                       // die kurze Anfrage aus dem Vordergrund läuft noch aus
+        let a = zaehler()
+        sleep(20)
+        let b = zaehler()
+        let meldungen = (b["POST /api/sync/state"] ?? 0) - (a["POST /api/sync/state"] ?? 0)
+        print("HINTERGRUND: \(meldungen) Meldungen in 20 s, lange Anfragen \(b["/api/sync/wait?hinten"] ?? 0)")
+        XCTAssertGreaterThan(b["/api/sync/wait?hinten"] ?? 0, 0, "App fragt im Hintergrund nicht mehr")
+        XCTAssertLessThanOrEqual(meldungen, 2, "zu viele Meldungen im Hintergrund")
+        app.activate()
+        sleep(5)
+        XCTAssertGreaterThan(zaehler()["POST /api/sync/state"] ?? 0, b["POST /api/sync/state"] ?? 0, "Vordergrund meldet nicht mehr")
+        app.staticTexts["Song 2"].firstMatch.tap()
+        let play = app.buttons["player.play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertEqual(play.value as? String, "spielt")
+        shot("24-nach-hintergrund")
+    }
+
     /// Spielt ein anderes Gerät, geht der eigene Player trotzdem auf. Das andere Gerät steht dort oben.
     func testAnderesGeraet() {
         defer { setRemote(nil) }
