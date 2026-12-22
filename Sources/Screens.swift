@@ -51,44 +51,10 @@ enum Haptics {
     }
 }
 
-// MARK: - Appearance
-func configureAppearance(glass: Bool = false) {
-    let nav = UINavigationBarAppearance()
-    if glass {
-        nav.configureWithTransparentBackground()
-        nav.backgroundColor = .clear
-    } else {
-        nav.configureWithOpaqueBackground()
-        nav.backgroundColor = .black
-    }
-    nav.shadowColor = .clear
-    nav.titleTextAttributes = [.foregroundColor: UIColor.white]
-    nav.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
-    // Zurueck-Button: nur Pfeil, kein Text (wie PWA)
-    let back = UIBarButtonItemAppearance(style: .plain)
-    back.normal.titleTextAttributes = [.foregroundColor: UIColor.clear]
-    back.highlighted.titleTextAttributes = [.foregroundColor: UIColor.clear]
-    back.focused.titleTextAttributes = [.foregroundColor: UIColor.clear]
-    back.disabled.titleTextAttributes = [.foregroundColor: UIColor.clear]
-    nav.backButtonAppearance = back
-    UINavigationBar.appearance().tintColor = .white
-    UINavigationBar.appearance().standardAppearance = nav
-    UINavigationBar.appearance().scrollEdgeAppearance = nav
-    UINavigationBar.appearance().compactAppearance = nav
-    // Tab-Bar: bei Liquid Glass NICHT anfassen -> iOS 26 rendert die native
-    // Liquid-Glass-Tab-Bar (durchscheinend). Nur ohne Glas opakes Schwarz erzwingen.
-    if !glass {
-        let tab = UITabBarAppearance()
-        tab.configureWithOpaqueBackground()
-        tab.backgroundColor = .black; tab.shadowColor = .clear
-        UITabBar.appearance().standardAppearance = tab
-        UITabBar.appearance().scrollEdgeAppearance = tab
-    }
-}
-
+/// Symbolknopf. Mit `glas: false` nur das Symbol, für Leisten, die selbst schon aus Glas sind, und die großen Knöpfe im Player.
 struct GlassSymbolButton: View {
-    @Environment(\.liquidGlass) private var glass
     let systemName: String
+    var glas = true
     var active = false
     var size: CGFloat = 44
     var symbolSize: CGFloat = 18
@@ -110,8 +76,7 @@ struct GlassSymbolButton: View {
                 }
                 .animation(Motion.quick, value: systemName)
                 .animation(Motion.spring, value: active)
-                .glassButton(glass, shape: Circle(), fallback: Theme.input.opacity(0.92),
-                             tint: active ? Theme.accent.opacity(0.22) : nil)
+                .glassEffect(glas ? .regular.tint(active ? Theme.accent.opacity(0.22) : nil).interactive() : .identity, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.pressable)
@@ -151,6 +116,8 @@ struct TrackTarget: Hashable {
     @Published var library = NavigationPath()
     @Published var radio = NavigationPath()
     @Published var playerOpen = false
+    @Published var geraeteOffen = false      // Blätter des Mini-Players hängen hier: Er baut sich beim Einklappen neu auf
+    @Published var schlangeOffen = false
 
     func open(_ target: TrackTarget) {
         if playerOpen {
@@ -225,7 +192,6 @@ struct MainView: View {
     @EnvironmentObject var sync: SyncManager
     @EnvironmentObject var app: AppState
     @StateObject private var router = TabRouter()
-    @State private var keyboardVisible = false
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var special = SpecialTheme.shared
     @State private var resumeAfterVideo = false
@@ -234,32 +200,21 @@ struct MainView: View {
     @Namespace private var playerZoom
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            TabView(selection: $router.tab) {
-                HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(TabRouter.Tab.home)
-                SearchView().tabItem { Label("Suchen", systemImage: "magnifyingglass") }.tag(TabRouter.Tab.search)
-                LibraryView().tabItem { Label("Bibliothek", systemImage: "books.vertical.fill") }.tag(TabRouter.Tab.library)
-                RadioView().tabItem { Label("Radio", systemImage: "antenna.radiowaves.left.and.right") }.tag(TabRouter.Tab.radio)
-            }
-            .tint(Theme.text)
-            VStack(spacing: 8) {
-                // EIN Player — zeigt lokal ODER das Remote-Geraet (kein doppelter Banner mehr)
-                if (now.hasContent || sync.remote?.track != nil) && !keyboardVisible {
-                    NowPlayingBar(showPlayer: $router.playerOpen)
-                        .environment(\.zoomNS, playerZoom)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(Motion.spring, value: now.hasContent)
-            .padding(.horizontal, app.liquidGlass ? 14 : 8)
-            .padding(.bottom, app.liquidGlass ? 58 : 50)
-            .ignoresSafeArea(.keyboard, edges: .bottom)
-            .animation(.easeInOut(duration: 0.18), value: keyboardVisible)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { updateKeyboard($0) }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { updateKeyboard($0) }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in keyboardVisible = false }
+        TabView(selection: $router.tab) {
+            Tab("Home", systemImage: "house.fill", value: TabRouter.Tab.home) { HomeView() }
+            Tab("Bibliothek", systemImage: "books.vertical.fill", value: TabRouter.Tab.library) { LibraryView() }
+            Tab("Radio", systemImage: "antenna.radiowaves.left.and.right", value: TabRouter.Tab.radio) { RadioView() }
+            Tab("Suchen", systemImage: "magnifyingglass", value: TabRouter.Tab.search, role: .search) { SearchView() }
         }
+        .tint(Theme.text)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        // EIN Player — zeigt lokal ODER das Remote-Geraet (kein doppelter Banner mehr)
+        .miniPlayer(an: now.hasContent || sync.remote?.track != nil) {
+            NowPlayingBar(showPlayer: $router.playerOpen, showDevices: $router.geraeteOffen, showQueue: $router.schlangeOffen)
+                .environment(\.zoomNS, playerZoom)
+        }
+        .sheet(isPresented: $router.geraeteOffen) { DevicePickerSheet().environmentObject(sync) }
+        .sheet(isPresented: $router.schlangeOffen) { MiniQueueSheet().environmentObject(player) }
         .overlay { SpecialLayer(rain: true).ignoresSafeArea() }
         // Sonderdesign: Einblendung ab Uhrzeit, Nachricht
         .overlay(alignment: .top) {
@@ -321,11 +276,7 @@ struct MainView: View {
         }
         .overlay(alignment: .top) {
             if !sync.injectToast.isEmpty {
-                Text(sync.injectToast)
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(Theme.accent).clipShape(Capsule())
-                    .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
+                Text(sync.injectToast).meldung()
                     .padding(.top, 6)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -333,26 +284,17 @@ struct MainView: View {
         .animation(Motion.spring, value: sync.injectToast)
         .overlay(alignment: .bottom) {
             if !app.toast.isEmpty {
-                Text(app.toast)
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(Theme.accent).clipShape(Capsule())
-                    .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
-                    .padding(.bottom, 96)
+                Text(app.toast).meldung()
+                    .padding(.bottom, 126)          // über Tab-Leiste und Mini-Player
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(Motion.spring, value: app.toast)
-        .onAppear { configureAppearance(glass: app.liquidGlass) }
         .task { SpecialTheme.shared.start(api: app.api) }
         .onChange(of: router.playerOpen) { _, open in
-            if open { dismissKeyboard(); keyboardVisible = false }
+            if open { dismissKeyboard() }
         }
         .onChange(of: scenePhase) { _, phase in
-            // Sperren/Entsperren feuert Keyboard-Notifications mit unsinnigen Frames
-            // (mid-animation / off-screen) -> keyboardVisible haengt und der Mini-Player
-            // landet "in der Luft". Beim Hintergrund Keyboard schliessen, und in JEDEM
-            // Phasenwechsel den Keyboard-Status sauber zuruecksetzen.
             if phase == .background {
                 dismissKeyboard()
                 // Nur ZWISCHENSTAND: die App spielt im Hintergrund weiter, der
@@ -364,7 +306,6 @@ struct MainView: View {
                 app.refreshPlaylistsIfStale()
                 Task { await SpecialTheme.shared.refresh(app.api) }
             }
-            keyboardVisible = false
         }
         .sheet(isPresented: $router.playerOpen) {
             PlayerView().environmentObject(router).environment(\.tabRouter, router)
@@ -405,13 +346,6 @@ struct MainView: View {
         }
     }
 
-    private func updateKeyboard(_ note: Notification) {
-        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        let screen = UIScreen.main.bounds
-        let overlap = max(0, screen.maxY - frame.minY)
-        keyboardVisible = overlap > 80 && frame.minY < screen.maxY
-    }
-
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
@@ -421,10 +355,9 @@ struct MainView: View {
 struct Pill: View {
     let text: String
     let active: Bool
-    var activeBg: Color = .white
+    var schwebt = false          // über dem Inhalt festgehalten: dann aus Glas
     var icon: String? = nil
     let tap: () -> Void
-    @Environment(\.liquidGlass) private var glass
     var body: some View {
         Button(action: tap) {
             HStack(spacing: 5) {
@@ -432,9 +365,10 @@ struct Pill: View {
                 Text(text).font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(active ? .black : Theme.text)
-            .padding(.horizontal, 14).padding(.vertical, 7)
-            .glassSurface(active ? false : glass, shape: Capsule(), fallback: active ? activeBg : Theme.input)
-            .clipShape(Capsule())
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background { if active || !schwebt { Capsule().fill(.white.opacity(active ? 1 : 0.11)) } }
+            .glassEffect(schwebt && !active ? .regular.interactive() : .identity, in: Capsule())
+            .contentShape(Capsule())
             .animation(Motion.quick, value: active)
         }.buttonStyle(.pressable)
     }
@@ -463,11 +397,11 @@ struct SkeletonRows: View {
         VStack(spacing: 14) {
             ForEach(0..<rows, id: \.self) { i in
                 HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 4).fill(Theme.card).frame(width: 50, height: 50)
+                    RoundedRectangle(cornerRadius: Ecke.klein).fill(Theme.card).frame(width: 50, height: 50)
                     VStack(alignment: .leading, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 3).fill(Theme.card)
+                        RoundedRectangle(cornerRadius: Ecke.klein).fill(Theme.card)
                             .frame(width: CGFloat(150 + (i * 47) % 90), height: 12)
-                        RoundedRectangle(cornerRadius: 3).fill(Theme.card)
+                        RoundedRectangle(cornerRadius: Ecke.klein).fill(Theme.card)
                             .frame(width: CGFloat(90 + (i * 31) % 60), height: 10)
                     }
                     Spacer()
@@ -996,7 +930,7 @@ struct YTMatchSheet: View {
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub) }
                     }
-                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8)).padding(.horizontal)
+                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel)).padding(.horizontal)
 
                 if loading {
                     Spacer(); LoadingView(); Spacer()
@@ -1024,9 +958,8 @@ struct YTMatchSheet: View {
                     }
                 }
             }
-            .background(Theme.bg)
             .navigationTitle("Match von Hand fixen").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
         }
         .task { laden(sofort: true) }
         .onDisappear {
@@ -1049,7 +982,7 @@ struct YTMatchSheet: View {
 
     @ViewBuilder private func row(_ c: YTFixKandidat, istAktuell: Bool) -> some View {
         HStack(spacing: 10) {
-            Artwork(url: c.thumb, size: 48, corner: 4).opacity(c.schwach ? 0.55 : 1)
+            Artwork(url: c.thumb, size: 48, corner: Ecke.klein).opacity(c.schwach ? 0.55 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text(c.title ?? c.videoId).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1)
                 Text([c.kanal ?? "", (c.dauer ?? 0) > 0 ? durStr(c.dauer ?? 0) : ""].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -1218,16 +1151,6 @@ struct HomeView: View {
         NavigationStack(path: $router.home) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    // Header
-                    HStack(alignment: .center) {
-                        Text(greetingText).font(Theme.seitentitel)
-                            .foregroundStyle(Theme.text).lineLimit(2)
-                        Spacer(minLength: 8)
-                        Button { showAccount = true } label: {
-                            AvatarCircle(name: app.profile?.name ?? "?", color: app.profile?.color)
-                        }.buttonStyle(.pressable)
-                    }.padding(.horizontal).padding(.top, 8)
-
                     // Filter-Pills
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -1334,7 +1257,7 @@ struct HomeView: View {
                                         Spacer(minLength: 0)
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56, alignment: .leading)
-                                    .background(Color.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .background(Color.white.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: Ecke.klein))
                                 }.buttonStyle(.pressable)
                             }
                         }.padding(.horizontal)
@@ -1358,7 +1281,7 @@ struct HomeView: View {
                             HomeRow(title: sec.title, subtitle: sec.subtitle, items: items)
                         }
                     }
-                }.padding(.bottom, 130)
+                }.padding(.top, 6).padding(.bottom, 24)
                 .animation(.easeOut(duration: 0.25), value: home == nil)
                 .animation(Motion.quick, value: filter)
             }
@@ -1372,7 +1295,14 @@ struct HomeView: View {
                         startPoint: .top, endPoint: .bottom)
                 }.ignoresSafeArea()
             )
-            .navigationBarHidden(true)
+            .navigationTitle(greetingText).toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAccount = true } label: {
+                        AvatarCircle(name: app.profile?.name ?? "?", color: app.profile?.color, size: 36)
+                    }.buttonStyle(.pressable).accessibilityLabel("Account")
+                }.sharedBackgroundVisibility(.hidden)
+            }
             .trackTargetDestination()
             .navigationDestination(for: HomeItem.self) { item in
                 Group {
@@ -1513,9 +1443,9 @@ struct LaufKarte: View {
             .padding(.leading, 14)
             .frame(height: 112)
             .background(hintergrund)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Ecke.mittel, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Ecke.mittel, style: .continuous)
                     .strokeBorder(laeuft ? AnyShapeStyle((akzent ? gruen : .white).opacity(0.45))
                                          : AnyShapeStyle(LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)],
                                                                         startPoint: .top, endPoint: .bottom)), lineWidth: 1)
@@ -1544,11 +1474,11 @@ struct LaufKarte: View {
             let lage: [(x: CGFloat, dreh: Double, dunkel: Double)] = [(0, -12, 0), (18, -1, 0.14), (42, 13, 0.28)]
             ZStack(alignment: .topLeading) {
                 ForEach(Array(Array(covers.prefix(3).enumerated()).reversed()), id: \.offset) { i, u in
-                    Artwork(url: u, size: 74, corner: 5)
-                        .overlay(Color.black.opacity(lage[i].dunkel).clipShape(RoundedRectangle(cornerRadius: 5)))
+                    Artwork(url: u, size: 74, corner: Ecke.klein)
+                        .overlay(Color.black.opacity(lage[i].dunkel).clipShape(RoundedRectangle(cornerRadius: Ecke.klein)))
                         .overlay(LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .topLeading, endPoint: UnitPoint(x: 0.5, y: 0.45))
-                            .clipShape(RoundedRectangle(cornerRadius: 5)))
-                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.10), lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: Ecke.klein)))
+                        .overlay(RoundedRectangle(cornerRadius: Ecke.klein).strokeBorder(.white.opacity(0.10), lineWidth: 1))
                         .shadow(color: .black.opacity(0.45 + 0.05 * Double(2 - i)), radius: 8 + 3 * CGFloat(2 - i), y: 5 + 2 * CGFloat(2 - i))
                         .rotationEffect(.degrees(lage[i].dreh))
                         .offset(x: lage[i].x, y: 8)
@@ -1745,8 +1675,8 @@ struct AppUpdateCard: View {
                         Image(systemName: "arrow.down.circle.fill")
                         Text("Neue Version v\(l.version) installieren").font(.system(size: 15, weight: .semibold))
                         Spacer()
-                    }.foregroundStyle(.black).padding(.vertical, 11).padding(.horizontal, 14)
-                        .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 10))
+                    }.padding(.vertical, 11).padding(.horizontal, 14)
+                        .glasHaupt()
                 }.buttonStyle(.pressable).padding(.horizontal)
             } else if updater.loaded {
                 Text("Du bist auf dem neuesten Stand.").font(.caption2).foregroundStyle(Theme.mute).padding(.horizontal)
@@ -1761,7 +1691,7 @@ struct AppUpdateCard: View {
                                 Spacer()
                                 Text("installieren").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
                             }.padding(.vertical, 9).padding(.horizontal, 12)
-                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 9))
+                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                         }.buttonStyle(.pressable).padding(.horizontal)
                     }
                 }
@@ -1860,10 +1790,10 @@ struct AccountSheet: View {
                         .frame(maxWidth: .infinity).padding(.top, 24)
                 }.padding(.bottom, 30)
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) {
-                Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent)
+                Button(role: .close) { dismiss() }
             } }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -1971,14 +1901,14 @@ struct SettingsView: View {
             Text(text).foregroundStyle(Theme.text)
             Spacer()
             Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.sub)
-        }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+        }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    SettingsGroup("PROFIL") {
+                    SettingsGroup("Profil") {
                         SettingsField(label: "Name", text: $name) { saveProfile() }
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Farbe").font(.system(size: 15)).foregroundStyle(Theme.text)
@@ -2017,7 +1947,7 @@ struct SettingsView: View {
                             .tint(Theme.accent).onChange(of: hideForeign) { _ in if loaded { saveProfile() } }
                     }
 
-                    SettingsGroup("KLANG") {
+                    SettingsGroup("Klang") {
                         Toggle(isOn: $normalize) { zeile("Lautstärke normalisieren", "Laute Songs leiser ziehen") }
                             .tint(Theme.accent).onChange(of: normalize) { _ in if loaded { saveSettings() } }
                         Toggle(isOn: Binding(get: { player.klangraumAn }, set: { player.klangraumSetzen($0) })) {
@@ -2036,7 +1966,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    SettingsGroup("WIEDERGABE") {
+                    SettingsGroup("Wiedergabe") {
                         VStack(alignment: .leading, spacing: 6) {
                             zeile("Übergang zwischen Songs", "Gilt auch am PC")
                             Menu {
@@ -2079,7 +2009,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    SettingsGroup("DARSTELLUNG") {
+                    SettingsGroup("Darstellung") {
                         VStack(alignment: .leading, spacing: 10) {
                             zeile("App-Logo")
                             // je Profil, dieselbe Auswahl wie in der PWA und im Programm
@@ -2089,18 +2019,14 @@ struct SettingsView: View {
                                 Task { await app.api.saveSettings(["app_logo": id]) }
                             }
                         }
-                        Toggle(isOn: $app.liquidGlass) {
-                            zeile("iOS 26.5 Design", "Liquid Glass. Aus = klassischer Discover-Look")
-                        }.tint(Theme.accent)
-                        .onChange(of: app.liquidGlass) { _ in configureAppearance(glass: app.liquidGlass) }
                     }
 
-                    SettingsGroup("DIESES GERÄT") {
+                    SettingsGroup("Dieses Gerät") {
                         VStack(alignment: .leading, spacing: 6) {
                             zeile("Geräte-Name", "So erscheint das iPhone bei anderen Geräten")
                             TextField(UIDevice.current.name, text: $syncDeviceName)
                                 .foregroundStyle(Theme.text).padding(10)
-                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             zeile("Nach Pause erreichbar", "So lange lässt sich die Wiedergabe vom PC aufs gesperrte iPhone holen")
@@ -2119,14 +2045,14 @@ struct SettingsView: View {
                     }
 
                     if isAdmin {
-                        SettingsGroup("ADMIN") {
+                        SettingsGroup("Admin") {
                             VStack(alignment: .leading, spacing: 8) {
                                 zeile("Spotify-Cookie (sp_dc)", app.profile?.has_spotify_cookie == true ? "Gesetzt" : "Fehlt oder abgelaufen")
                                 HStack(spacing: 8) {
                                     TextField("sp_dc-Wert einfügen", text: $cookie)
                                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                                         .foregroundStyle(Theme.text).padding(10)
-                                        .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                                     Button {
                                         guard let id = app.profile?.id, !cookie.trimmingCharacters(in: .whitespaces).isEmpty else { return }
                                         Task {
@@ -2135,9 +2061,9 @@ struct SettingsView: View {
                                             if ok { cookie = ""; if let p = try? await app.api.profiles().first(where: { $0.id == id }) { app.profile = p } }
                                         }
                                     } label: {
-                                        Text("Speichern").font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                                        Text("Speichern").font(.system(size: 14, weight: .semibold))
                                             .padding(.horizontal, 12).padding(.vertical, 10)
-                                            .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 8))
+                                            .glasHaupt()
                                     }
                                 }
                                 if !cookieMsg.isEmpty { Text(cookieMsg).font(.caption).foregroundStyle(Theme.sub) }
@@ -2152,10 +2078,10 @@ struct SettingsView: View {
                     }
                 }.padding(.vertical, 16)
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Einstellungen").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) {
-                Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent)
+                Button(role: .close) { dismiss() }
             } }
         }
         .task {
@@ -2218,7 +2144,7 @@ struct SCField: View {
             Text(label).font(.system(size: 13)).foregroundStyle(Theme.sub)
             TextField("0", value: $value, format: .number)
                 .keyboardType(.numberPad).foregroundStyle(Theme.text).padding(10)
-                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
         }
         .onChange(of: value) { _ in commit() }
     }
@@ -2233,7 +2159,7 @@ struct SettingsGroup<Content: View>: View {
             content
         }
         .padding(16)
-        .background(Theme.elev).clipShape(RoundedRectangle(cornerRadius: 12))
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: Ecke.gross))
         .padding(.horizontal)
     }
 }
@@ -2289,7 +2215,6 @@ struct SearchView: View {
     @AppStorage("recentSearches") private var recentRaw = ""
     @AppStorage("recentSearchItems") private var recentItemsRaw = ""
     @FocusState private var searchFocused: Bool
-    @Environment(\.liquidGlass) private var glass
     @State private var selecting = false
     @State private var selected: Set<String> = []
     @State private var showMultiAdd = false
@@ -2332,7 +2257,7 @@ struct SearchView: View {
                 Button { searchFocused = false; query = g.1; runSearch() } label: {
                     Text(g.0).font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
-                        .padding(14).background(Color(hex6: g.2)).clipShape(RoundedRectangle(cornerRadius: 12))
+                        .padding(14).background(Color(hex6: g.2)).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                 }.buttonStyle(.pressable)
             }
         }.padding(.horizontal).padding(.top, 6)
@@ -2351,91 +2276,67 @@ struct SearchView: View {
 
     var body: some View {
         NavigationStack(path: $router.search) {
-            VStack(spacing: 12) {
-                Seitentitel("Suchen") {
-                    if res != nil {
-                        Button { selecting.toggle(); if !selecting { selected = [] }; searchFocused = false } label: {
-                            Image(systemName: selecting ? "xmark" : "checklist")
-                                .font(.system(size: 16, weight: .semibold)).foregroundStyle(selecting ? Theme.accent : Theme.text)
-                                .glassIconCircle(glass)
-                        }.buttonStyle(.pressable).accessibilityLabel(selecting ? "Auswahl beenden" : "Mehrere auswählen")
-                    }
-                }
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(glass ? Theme.text : .black).font(.system(size: 18, weight: .semibold))
-                    TextField("", text: $query, prompt: Text("Songs, Künstler suchen…").foregroundColor(glass ? Theme.sub : Color.black.opacity(0.55)))
-                        .foregroundStyle(glass ? Theme.text : .black).tint(glass ? Theme.accent : .black)
-                        .textInputAutocapitalization(.never)
-                        .submitLabel(.search)
-                        .focused($searchFocused)
-                        .onSubmit { dismissSearchKeyboard(); runSearch(); saveRecent() }
-                        .onChange(of: query) { _ in debounceSearch() }
-                    if !query.isEmpty {
-                        Button { query = ""; res = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(glass ? Theme.sub : .black.opacity(0.5)) }
-                    }
-                }
-                .padding(.horizontal, 14).padding(.vertical, 13)
-                .glassSurface(glass, shape: RoundedRectangle(cornerRadius: 10), fallback: .white)
-                .padding(.horizontal)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(["all","tracks","playlists","albums","artists","shows","lokal"], id: \.self) { s in
-                            Pill(text: label(s), active: scope == s) { dismissSearchKeyboard(); scope = s }
-                        }
-                    }.padding(.horizontal)
-                }
-
-                ScrollView {
-                    if let r = res {
-                        searchResults(r)
-                    } else if busy {
-                        SkeletonRows()
-                    } else if searchFailed {
-                        LoadFailedView(text: "Suche gerade nicht erreichbar") { runSearch() }
-                    } else if !recentItems.isEmpty {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            HStack {
-                                Text("Letzte Suchanfragen").font(Theme.rubrik).foregroundStyle(Theme.text)
-                                Spacer()
-                                Button("Löschen") { recentItemsRaw = "" }.font(.system(size: 14)).foregroundStyle(Theme.sub)
-                            }.padding(.horizontal).padding(.top, 8).padding(.bottom, 4)
-                            ForEach(recentItems) { it in
-                                Button { searchFocused = false; query = it.name; runSearch() } label: {
-                                    HStack(spacing: 12) {
-                                        Artwork(url: it.image, size: 48, corner: 4)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(it.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                                            if !it.sub.isEmpty {
-                                                Text(it.sub).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
-                                            }
+            ScrollView {
+                if let r = res {
+                    searchResults(r)
+                } else if busy {
+                    SkeletonRows()
+                } else if searchFailed {
+                    LoadFailedView(text: "Suche gerade nicht erreichbar") { runSearch() }
+                } else if !recentItems.isEmpty {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text("Letzte Suchanfragen").font(Theme.rubrik).foregroundStyle(Theme.text)
+                            Spacer()
+                            Button("Löschen") { recentItemsRaw = "" }.font(.system(size: 14)).foregroundStyle(Theme.sub)
+                        }.padding(.horizontal).padding(.top, 8).padding(.bottom, 4)
+                        ForEach(recentItems) { it in
+                            Button { searchFocused = false; query = it.name; runSearch() } label: {
+                                HStack(spacing: 12) {
+                                    Artwork(url: it.image, size: 48, corner: Ecke.klein)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(it.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                        if !it.sub.isEmpty {
+                                            Text(it.sub).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
                                         }
-                                        Spacer()
-                                        Image(systemName: "arrow.up.backward").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.mute).frame(width: 30, height: 30)
-                                    }.padding(.vertical, 6).padding(.horizontal).contentShape(Rectangle())
-                                }.buttonStyle(.pressable)
-                            }
-                            genreTiles
-                        }.padding(.top, 6)
-                    } else {
-                        LazyVStack(alignment: .leading, spacing: 0) { genreTiles }.padding(.top, 4)
-                    }
+                                    }
+                                    Spacer()
+                                    Image(systemName: "arrow.up.backward").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.mute).frame(width: 30, height: 30)
+                                }.padding(.vertical, 6).padding(.horizontal).contentShape(Rectangle())
+                            }.buttonStyle(.pressable)
+                        }
+                        genreTiles
+                    }.padding(.top, 6)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 0) { genreTiles }.padding(.top, 4)
                 }
-                .scrollContentBackground(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .animation(.easeOut(duration: 0.2), value: res == nil)
-                .simultaneousGesture(TapGesture().onEnded { dismissSearchKeyboard() })
-                .safeAreaInset(edge: .bottom) { artistStrip }
             }
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .animation(.easeOut(duration: 0.2), value: res == nil)
+            .simultaneousGesture(TapGesture().onEnded { dismissSearchKeyboard() })
+            // Leisten am Rand: Der Inhalt läuft darunter durch und wird dort weich
+            .safeAreaBar(edge: .top) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    GlassEffectContainer(spacing: 4) {
+                        HStack(spacing: 8) {
+                            ForEach(["all","tracks","playlists","albums","artists","shows","lokal"], id: \.self) { s in
+                                Pill(text: label(s), active: scope == s, schwebt: true) { dismissSearchKeyboard(); scope = s }
+                            }
+                        }
+                    }.padding(.horizontal).padding(.vertical, 6)
+                }
+            }
+            .safeAreaBar(edge: .bottom) { artistStrip }
             .background(Theme.bg)
             .onDisappear { dismissSearchKeyboard() }
-            .navigationBarHidden(true)
+            .navigationTitle("Suchen").toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button { searchFocused = false } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                            .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
+                if res != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { selecting.toggle(); if !selecting { selected = [] }; searchFocused = false } label: {
+                            Image(systemName: selecting ? "xmark" : "checklist")
+                        }.accessibilityLabel(selecting ? "Auswahl beenden" : "Mehrere auswählen")
                     }
                 }
             }
@@ -2443,11 +2344,9 @@ struct SearchView: View {
                 if selecting && !selected.isEmpty {
                     Button { showMultiAdd = true } label: {
                         Label("Zu Playlist hinzufügen (\(selected.count))", systemImage: "plus.circle.fill")
-                            .font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
-                            .padding(.horizontal, 22).padding(.vertical, 14)
-                            .background(Theme.accent).clipShape(Capsule())
-                            .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
-                    }.padding(.bottom, 100)
+                            .font(.system(size: 16, weight: .semibold))
+                            .padding(.horizontal, 22).padding(.vertical, 14).glasHaupt()
+                    }.padding(.bottom, 16)
                 }
             }
             .sheet(isPresented: $showMultiAdd, onDismiss: { selecting = false; selected = [] }) {
@@ -2471,6 +2370,12 @@ struct SearchView: View {
                 }
             }
         }
+        // Apples Suchfeld: sitzt unten in der Tab-Leiste und rückt mit der Tastatur hoch
+        .searchable(text: $query, prompt: "Songs, Künstler suchen…")
+        .searchFocused($searchFocused)
+        .textInputAutocapitalization(.never)
+        .onSubmit(of: .search) { dismissSearchKeyboard(); runSearch(); saveRecent() }
+        .onChange(of: query) { debounceSearch() }
         .environment(\.zoomNS, zoom)
     }
     /// Komplette Ergebnis-Liste — ausgelagert, damit die body-ViewBuilder
@@ -2490,25 +2395,25 @@ struct SearchView: View {
                 ytRows(ytFassungen, arten: ytArten)
             }
             if scope == "all" || scope == "playlists", let pls = r.playlists, !pls.isEmpty {
-                SectionHeader("Playlists"); CardRows(cards: pls, isAlbum: false)
+                SectionHeader("Playlists"); CardRows(cards: pls)
             }
             if scope == "all" || scope == "albums", let als = r.albums, !als.isEmpty {
-                SectionHeader("Alben"); CardRows(cards: als, isAlbum: true)
+                SectionHeader("Alben"); CardRows(cards: als)
             }
             if scope == "all" || scope == "artists", let ars = r.artists, !ars.isEmpty {
-                SectionHeader("Künstler"); CardRows(cards: ars, isAlbum: false)
+                SectionHeader("Künstler"); CardRows(cards: ars)
             }
             if scope == "all" || scope == "shows", let shs = r.shows, !shs.isEmpty {
-                SectionHeader("Podcasts"); CardRows(cards: shs, isAlbum: false)
+                SectionHeader("Podcasts"); CardRows(cards: shs)
             }
             if scope == "all" || scope == "lokal", let loc = r.local, !loc.isEmpty {
                 SectionHeader("Auf dem Server")
                 songRows(loc, context: "Server", limit: scope == "lokal" ? 50 : 6)
             }
             if scope == "all" || scope == "lokal", let la = r.local_albums, !la.isEmpty {
-                SectionHeader("Alben auf dem Server"); CardRows(cards: la, isAlbum: true)
+                SectionHeader("Alben auf dem Server"); CardRows(cards: la)
             }
-        }.padding(.bottom, 130).padding(.top, 4)
+        }.padding(.bottom, 24).padding(.top, 4)
     }
     @ViewBuilder private func songRows(_ list: [Track], context: String, limit: Int) -> some View {
         LazyVStack(spacing: 0) {       // eigene Spalte: Die 18 pt Abstand gelten zwischen den Abschnitten, nicht zwischen Songs
@@ -2525,7 +2430,7 @@ struct SearchView: View {
         ForEach(Array(list.enumerated()), id: \.offset) { i, t in
             Button { tapTrack(t, in: list, at: i, context: "Suche") } label: {
                 HStack(spacing: 12) {
-                    Artwork(url: t.image, size: 48, corner: 4)
+                    Artwork(url: t.image, size: 48, corner: Ecke.klein)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(t.name).font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(now.track?.id == t.id ? Theme.accent : Theme.text).lineLimit(1)
@@ -2583,13 +2488,11 @@ struct SearchView: View {
                                     .foregroundStyle(Theme.text).lineLimit(1)
                             }
                             .padding(.leading, 4).padding(.trailing, 12).padding(.vertical, 4)
-                            .glassSurface(glass, shape: Capsule(), fallback: Theme.input)
+                            .glasKnopf(Capsule())
                         }.buttonStyle(.pressable)
                     }
                 }.padding(.horizontal).padding(.vertical, 6)
             }
-            .padding(.trailing, 60)   // rechts sitzt der Knopf zum Einklappen der Tastatur
-            .background(Theme.bg.opacity(0.94))
         }
     }
 
@@ -2723,18 +2626,18 @@ struct TopHitCard: View {
             Spacer(minLength: 0)
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.elev).clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(Theme.elev).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
         .padding(.horizontal)
     }
 }
 
 struct CardRows: View {
-    let cards: [Card]; let isAlbum: Bool
+    let cards: [Card]
     var body: some View {
         ForEach(cards) { c in
             NavigationLink(value: c) {
                 HStack(spacing: 12) {
-                    Artwork(url: c.image, size: 50, corner: isAlbum || c.uri.contains(":artist:") ? 25 : 4)
+                    Artwork(url: c.image, size: 50, corner: c.uri.contains(":artist:") ? 25 : Ecke.klein)
                         .zoomQuelle(c.uri)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.name).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1)
@@ -2866,7 +2769,7 @@ struct SendToUserSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Artwork(url: track.image, size: 44, corner: 4)
+                    Artwork(url: track.image, size: 44, corner: Ecke.klein)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
                         Text(track.artist).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
@@ -2900,14 +2803,11 @@ struct SendToUserSheet: View {
                 }
                 Spacer()
             }
-            .background(Theme.bg)
             .navigationTitle("An Nutzer senden").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Abbrechen") { dismiss() }.foregroundStyle(Theme.accent) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
             .overlay(alignment: .bottom) {
                 if !status.isEmpty {
-                    Text(status).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(Theme.accent).clipShape(Capsule()).padding(.bottom, 30)
+                    Text(status).meldung().padding(.bottom, 30)
                 }
             }
         }
@@ -2961,7 +2861,7 @@ struct AddToPlaylistSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Artwork(url: first.image, size: 44, corner: 4)
+                    Artwork(url: first.image, size: 44, corner: Ecke.klein)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tracks.count > 1 ? "\(tracks.count) Songs" : first.name)
                             .font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
@@ -2973,12 +2873,12 @@ struct AddToPlaylistSheet: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.mute)
                     TextField("Playlist suchen…", text: $filter).foregroundStyle(Theme.text)
-                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8)).padding(.horizontal)
+                }.padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel)).padding(.horizontal)
                 Button { newName = ""; showNew = true } label: {
                     HStack(spacing: 14) {
                         Image(systemName: "plus").font(.system(size: 18, weight: .semibold))
                             .frame(width: 44, height: 44).background(Theme.input)
-                            .clipShape(RoundedRectangle(cornerRadius: 6)).foregroundStyle(Theme.text)
+                            .clipShape(RoundedRectangle(cornerRadius: Ecke.klein)).foregroundStyle(Theme.text)
                         Text("Neue Playlist").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
                         Spacer()
                     }.padding(.horizontal).padding(.vertical, 8).contentShape(Rectangle())
@@ -2988,7 +2888,7 @@ struct AddToPlaylistSheet: View {
                         ForEach(shown) { pl in
                             Button { Task { await doAdd(pl.uri, pl.name) } } label: {
                                 HStack(spacing: 12) {
-                                    Artwork(url: pl.image, size: 44, corner: 4)
+                                    Artwork(url: pl.image, size: 44, corner: Ecke.klein)
                                     Text(pl.name).font(.system(size: 16)).foregroundStyle(Theme.text).lineLimit(1)
                                     if pl.uri == app.player.ctxURI {
                                         Text("· läuft").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
@@ -3000,9 +2900,8 @@ struct AddToPlaylistSheet: View {
                     }.padding(.top, 4)
                 }
             }
-            .background(Theme.bg)
             .navigationTitle("Zu Playlist hinzufügen").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Abbrechen") { dismiss() }.foregroundStyle(Theme.accent) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
             .alert("Neue Playlist", isPresented: $showNew) {
                 TextField("Name", text: $newName)
                 Button("Erstellen") { createAndAdd() }
@@ -3010,9 +2909,7 @@ struct AddToPlaylistSheet: View {
             }
             .overlay(alignment: .bottom) {
                 if !status.isEmpty {
-                    Text(status).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(Theme.accent).clipShape(Capsule()).padding(.bottom, 30)
+                    Text(status).meldung().padding(.bottom, 30)
                 }
             }
         }
@@ -3050,7 +2947,6 @@ struct LibraryView: View {
     private var player: PlayerController { playerRef! }
     @EnvironmentObject var now: NowPlayingState
     @EnvironmentObject var downloads: DownloadManager
-    @Environment(\.liquidGlass) private var glass
     @State private var playlists: [Playlist] = []
     @State private var subs: Set<String> = []
     @State private var subSync: [String: String] = [:]
@@ -3091,23 +2987,6 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $router.library) {
             ScrollView {
-                Seitentitel("Meine Bibliothek") { EmptyView() }
-
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.mute)
-                    TextField("In Bibliothek suchen", text: $filter).foregroundStyle(Theme.text)
-                }.padding(.horizontal, 14).padding(.vertical, 12)
-                    .glassSurface(glass, shape: RoundedRectangle(cornerRadius: 8), fallback: Theme.input)
-                    .padding(.horizontal).padding(.top, 10)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(tabs, id: \.0) { f in
-                            Pill(text: f.1, active: tab == f.0) { tab = f.0 }
-                        }
-                    }.padding(.horizontal)
-                }.padding(.top, 10)
-
                 LazyVStack(spacing: 2) {
                     if tab == "radios" {
                         ForEach(radioPlaylists) { pl in
@@ -3159,13 +3038,25 @@ struct LibraryView: View {
                             .contextMenu { PlaylistMenu(uri: pl.uri, name: pl.name).equatable() }
                         }
                     }
-                }.padding(.top, 10).padding(.bottom, 130)
+                }.padding(.top, 4).padding(.bottom, 24)
                 .animation(Motion.quick, value: tab)
             }
+            .safeAreaBar(edge: .top) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    GlassEffectContainer(spacing: 4) {
+                        HStack(spacing: 8) {
+                            ForEach(tabs, id: \.0) { f in
+                                Pill(text: f.1, active: tab == f.0, schwebt: true) { tab = f.0 }
+                            }
+                        }
+                    }.padding(.horizontal).padding(.vertical, 6)
+                }
+            }
+            .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "In Bibliothek suchen")
             .scrollContentBackground(.hidden).background(Theme.bg)
             .overlay { if !loaded && playlists.isEmpty && tab != "offline" { SkeletonRows() } }   // Offline-Tab nie blockieren
             .animation(.easeOut(duration: 0.25), value: loaded)
-            .navigationBarHidden(true)
+            .navigationTitle("Meine Bibliothek").toolbarTitleDisplayMode(.inlineLarge)
             .trackTargetDestination()
             .navigationDestination(for: Playlist.self) { pl in
                 TrackListView(uri: pl.uri, title: pl.name, image: pl.image, isAlbum: false)
@@ -3245,7 +3136,7 @@ struct LibraryRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack(alignment: .bottomLeading) {
-                Artwork(url: pl.image, size: 56, corner: 4)
+                Artwork(url: pl.image, size: 56, corner: Ecke.klein)
                     .zoomQuelle(pl.uri)
                 if subscribed {
                     Image(systemName: "bell.fill").font(.system(size: 10)).foregroundStyle(.black)
@@ -3304,7 +3195,7 @@ struct RadioRow: View {
     let station: RadioStation
     var body: some View {
         HStack(spacing: 12) {
-            Artwork(url: station.favicon, size: 50, corner: 8)
+            Artwork(url: station.favicon, size: 50, corner: Ecke.klein)
             VStack(alignment: .leading, spacing: 2) {
                 Text(station.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(station.country ?? "Live-Radio").font(.system(size: 13)).foregroundStyle(Theme.sub)
@@ -3325,22 +3216,15 @@ struct RadioView: View {
     @State private var stations: [RadioStation] = []
     @State private var loaded = false
     @State private var showSearch = false
-    @Environment(\.liquidGlass) private var glass
 
     var body: some View {
         NavigationStack(path: $router.radio) {
             ScrollView {
-                Seitentitel("Live-Radio") {
-                    Button { showSearch = true } label: {
-                        Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
-                            .glassIconCircle(glass)
-                    }.buttonStyle(.pressable).accessibilityLabel("Sender hinzufügen")
-                }
                 LazyVStack(spacing: 4) {
                     ForEach(stations) { st in
                         Button { player.playRadio(st) } label: { RadioRow(station: st) }.buttonStyle(.pressable)
                     }
-                }.padding(.top, 10).padding(.bottom, 130)
+                }.padding(.top, 4).padding(.bottom, 24)
                 if loaded && stations.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 34)).foregroundStyle(Theme.sub)
@@ -3350,7 +3234,12 @@ struct RadioView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationBarHidden(true)
+            .navigationTitle("Live-Radio").toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Sender hinzufügen", systemImage: "plus") { showSearch = true }
+                }
+            }
             .trackTargetDestination()
             .overlay { if !loaded { LoadingView() } }
             .animation(.easeOut(duration: 0.25), value: loaded)
@@ -3368,7 +3257,6 @@ struct RadioView: View {
 struct RadioSearchSheet: View {
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.liquidGlass) private var glass
     var onAdded: () async -> Void
     @State private var query = ""
     @State private var results: [RadioStation] = []
@@ -3388,14 +3276,14 @@ struct RadioSearchSheet: View {
                         Button { query = ""; results = [] } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub) }
                     }
                 }
-                .padding(10).glassSurface(glass, shape: RoundedRectangle(cornerRadius: 10), fallback: Theme.input).padding()
+                .padding(.horizontal, 14).padding(.vertical, 12).background(.white.opacity(0.11), in: Capsule()).padding()
                 List {
                     if searching {
                         HStack { Spacer(); ProgressView().tint(Theme.accent); Spacer() }.listRowBackground(Color.clear)
                     }
                     ForEach(results) { st in
                         HStack(spacing: 12) {
-                            Artwork(url: st.favicon, size: 40, corner: 6)
+                            Artwork(url: st.favicon, size: 40, corner: Ecke.klein)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(st.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                                 if let c = st.country, !c.isEmpty {
@@ -3418,9 +3306,8 @@ struct RadioSearchSheet: View {
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
             }
-            .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Sender hinzufügen").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
         }
     }
     private func run() async {
@@ -3440,7 +3327,6 @@ struct TrackListView: View {
     private var player: PlayerController { playerRef! }
     @EnvironmentObject var now: NowPlayingState
     @EnvironmentObject var downloads: DownloadManager
-    @Environment(\.liquidGlass) private var glass
     @Environment(\.dismiss) private var dismiss
     let uri: String; let title: String; let image: String?; let isAlbum: Bool
     @State private var tracks: [Track] = []
@@ -3623,7 +3509,7 @@ struct TrackListView: View {
             VStack(spacing: 0) {
                 // Hero
                 VStack(spacing: 14) {
-                    Artwork(url: image, size: 210, corner: 6).shadow(color: .black.opacity(0.6), radius: 30, y: 8).padding(.top, 24)
+                    Artwork(url: image, size: 210, corner: Ecke.mittel).shadow(color: .black.opacity(0.6), radius: 30, y: 8).padding(.top, 24)
                     Text(title).font(.system(size: 26, weight: .black)).foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center).padding(.horizontal)
                     HStack(spacing: 5) {
@@ -3656,9 +3542,7 @@ struct TrackListView: View {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(Theme.text)
-                                .frame(width: 44, height: 44)
-                                .glassButton(glass, shape: Circle(), fallback: Theme.input.opacity(0.92))
-                                .contentShape(Circle())
+                                .glasKreis(44)
                         }.buttonStyle(.pressable)
                         Spacer()
                         GlassSymbolButton(systemName: "shuffle", size: 44, symbolSize: 20) {
@@ -3668,10 +3552,8 @@ struct TrackListView: View {
                             }
                         }
                         Button { if !tracks.isEmpty { player.play(tracks: tracks, startAt: 0, contextName: title, contextURI: uri) } } label: {
-                            Image(systemName: "play.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(.black)
-                                .frame(width: 58, height: 58)
-                                .background(Theme.accent, in: Circle())
-                                .shadow(color: Theme.accent.opacity(0.34), radius: 12, y: 3)
+                            Image(systemName: "play.fill").font(.system(size: 22, weight: .bold))
+                                .frame(width: 58, height: 58).glasHaupt(Circle())
                         }.buttonStyle(.pressable)
                     }.padding(.horizontal).padding(.top, 8)
                 }
@@ -3690,7 +3572,7 @@ struct TrackListView: View {
                             }
                         }
                         .padding(.horizontal, 12).padding(.vertical, 10)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Ecke.mittel))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
@@ -3737,9 +3619,8 @@ struct TrackListView: View {
                         Text("Konnte nicht geladen werden").foregroundStyle(Theme.sub)
                         Button { reload += 1 } label: {
                             Label("Erneut versuchen", systemImage: "arrow.clockwise")
-                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
-                                .padding(.horizontal, 20).padding(.vertical, 10)
-                                .background(Theme.accent).clipShape(Capsule())
+                                .font(.system(size: 15, weight: .semibold))
+                                .padding(.horizontal, 20).padding(.vertical, 10).glasHaupt()
                         }
                     }.frame(maxWidth: .infinity).padding(.top, 40)
                 }
@@ -3790,7 +3671,7 @@ struct TrackListView: View {
                         }
                     }.padding(.top, 14)
                 }
-                Color.clear.frame(height: 130)
+                Color.clear.frame(height: 24)
             }
         }
         .scrollContentBackground(.hidden)
@@ -3811,37 +3692,18 @@ struct TrackListView: View {
                 .ignoresSafeArea()
         )
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(hero.isLight ? .black : Theme.text)
-                }.accessibilityLabel("Zurück")
-            }
-            if !isAlbum {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { toggleSub() } label: {
-                        Image(systemName: isSubscribed ? "bell.fill" : "bell")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(isSubscribed ? Theme.accent : (hero.isLight ? .black : Theme.text))
-                    }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !isAlbum {
+                    Button(isSubscribed ? "Abo beenden" : "Abonnieren", systemImage: isSubscribed ? "bell.fill" : "bell") { toggleSub() }
+                        .tint(isSubscribed ? Theme.accent : nil)
                 }
-            }
-            if canSortTracks && !selecting {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSortieren = true } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 16, weight: .semibold)).foregroundStyle(hero.isLight ? .black : Theme.text)
-                    }
-                    .accessibilityLabel("Reihenfolge ändern")
-                    .accessibilityIdentifier("playlist.sortieren")
+                if canSortTracks && !selecting {
+                    Button("Reihenfolge ändern", systemImage: "arrow.up.arrow.down") { showSortieren = true }
+                        .accessibilityIdentifier("playlist.sortieren")
                 }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { selecting.toggle(); if !selecting { selected = [] } } label: {
-                    Image(systemName: selecting ? "xmark.circle" : "checklist")
-                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(selecting ? Theme.accent : (hero.isLight ? .black : Theme.text))
+                Button(selecting ? "Auswahl beenden" : "Mehrere auswählen", systemImage: selecting ? "xmark" : "checklist") {
+                    selecting.toggle(); if !selecting { selected = [] }
                 }
             }
         }
@@ -3849,11 +3711,9 @@ struct TrackListView: View {
             if selecting && !selected.isEmpty {
                 Button { showMultiAdd = true } label: {
                     Label("Zu Playlist hinzufügen (\(selected.count))", systemImage: "plus.circle.fill")
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
-                        .padding(.horizontal, 22).padding(.vertical, 14)
-                        .background(Theme.accent).clipShape(Capsule())
-                        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
-                }.padding(.bottom, 150)
+                        .font(.system(size: 16, weight: .semibold))
+                        .padding(.horizontal, 22).padding(.vertical, 14).glasHaupt()
+                }.padding(.bottom, 16)
             }
         }
         .sheet(isPresented: $showMultiAdd, onDismiss: { selecting = false; selected = [] }) {
@@ -3884,9 +3744,7 @@ struct TrackListView: View {
         }
         .overlay(alignment: .bottom) {
             if !copyMsg.isEmpty {
-                Text(copyMsg).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(Theme.accent).clipShape(Capsule()).padding(.bottom, 150)
+                Text(copyMsg).meldung().padding(.bottom, 16)
             }
         }
         .confirmationDialog("Playlist löschen?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
@@ -3975,7 +3833,7 @@ struct ZuordnungKlaerenSheet: View {
                         ForEach(liste, id: \.id) { t in
                             Button { fix = t } label: {
                                 HStack(spacing: 12) {
-                                    Artwork(url: t.image, size: 40, corner: 4)
+                                    Artwork(url: t.image, size: 40, corner: Ecke.klein)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(t.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                                         Text(t.artist).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
@@ -3991,10 +3849,9 @@ struct ZuordnungKlaerenSheet: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Theme.bg)
             .navigationTitle("Zuordnung klären").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
             .sheet(item: $fix) { t in YTMatchSheet(track: t).environmentObject(app).environmentObject(player) }
         }
@@ -4053,15 +3910,15 @@ struct YouTubePlaylistExportSheet: View {
                             .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                         Button { openAuth() } label: {
                             Label("Google-Login öffnen", systemImage: "link")
-                                .font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
+                                .font(.system(size: 16, weight: .semibold))
                                 .frame(maxWidth: .infinity).padding(.vertical, 13)
-                                .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 8))
+                                .glasHaupt()
                         }
                         Button { copyAuth() } label: {
                             Label("Login-Link kopieren", systemImage: "doc.on.doc")
                                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                                 .frame(maxWidth: .infinity).padding(.vertical, 11)
-                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                         }
                     }
                 } else {
@@ -4070,9 +3927,9 @@ struct YouTubePlaylistExportSheet: View {
                             if busy { ProgressView().tint(.black) }
                             Text(busy ? "Erstelle Playlist..." : "YouTube-Playlist erstellen")
                         }
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(.black)
+                        .font(.system(size: 16, weight: .semibold))
                         .frame(maxWidth: .infinity).padding(.vertical, 13)
-                        .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 8))
+                        .glasHaupt()
                     }.disabled(busy)
                 }
 
@@ -4093,9 +3950,8 @@ struct YouTubePlaylistExportSheet: View {
                 Spacer()
             }
             .padding()
-            .background(Theme.bg)
             .navigationTitle("YouTube Export").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -4201,9 +4057,8 @@ struct PodcastView: View {
                             .multilineTextAlignment(.center).padding(.horizontal, 32).padding(.top, 8)
                         if let id = uri.split(separator: ":").last, let url = URL(string: "https://open.spotify.com/show/\(id)") {
                             Link("Auf Spotify öffnen", destination: url)
-                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                                .padding(.horizontal, 18).padding(.vertical, 10)
-                                .background(Theme.accent).clipShape(Capsule()).padding(.top, 6)
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(.horizontal, 18).padding(.vertical, 10).glasHaupt().padding(.top, 6)
                         }
                     } else if resp != nil {
                     Button {
@@ -4229,7 +4084,7 @@ struct PodcastView: View {
                         }
                     }
                 }.padding(.top, 6)
-                Color.clear.frame(height: 130)
+                Color.clear.frame(height: 24)
             }
         }
         .scrollContentBackground(.hidden)
@@ -4243,12 +4098,6 @@ struct PodcastView: View {
                 .ignoresSafeArea()
         )
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar { ToolbarItem(placement: .topBarLeading) {
-            Button { dismiss() } label: { Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(hero.isLight ? .black : Theme.text) }
-                .accessibilityLabel("Zurück")
-        } }
         .overlay {
             if loading { LoadingView() } else if resp == nil { LoadFailedView { retry += 1 } }
         }
@@ -4275,7 +4124,7 @@ struct PodcastFlipCard: View {
 
     var body: some View {
         ZStack {
-            Artwork(url: image, size: side, corner: 12)
+            Artwork(url: image, size: side, corner: Ecke.mittel)
                 .opacity(flipped ? 0 : 1)
             back
                 .opacity(flipped ? 1 : 0)
@@ -4295,7 +4144,7 @@ struct PodcastFlipCard: View {
         }
         .frame(width: side, height: side)
         .background(LinearGradient(colors: [hero.opacity(0.95), Theme.elev], startPoint: .top, endPoint: .bottom))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
     }
 }
 
@@ -4317,7 +4166,7 @@ struct EpisodeRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
-                Artwork(url: ep.image, size: 56, corner: 6)
+                Artwork(url: ep.image, size: 56, corner: Ecke.klein)
                 VStack(alignment: .leading, spacing: 4) {
                     if !dateText.isEmpty {
                         Text(dateText).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.sub)
@@ -4364,7 +4213,7 @@ struct OfflineFolderRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
-                Artwork(url: cover ?? collection.image, size: 52, corner: 6)
+                Artwork(url: cover ?? collection.image, size: 52, corner: Ecke.klein)
                 Image(systemName: collection.kind == "podcast" ? "mic.fill" : "folder.fill")
                     .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
                     .padding(4).background(Theme.accent).clipShape(Circle())
@@ -4396,7 +4245,7 @@ struct OfflineCollectionView: View {
         ScrollView {
             VStack(spacing: 0) {
                 VStack(spacing: 12) {
-                    Artwork(url: items.first?.image ?? collection.image, size: 190, corner: 8)
+                    Artwork(url: items.first?.image ?? collection.image, size: 190, corner: Ecke.mittel)
                         .shadow(color: .black.opacity(0.5), radius: 24, y: 8).padding(.top, 24)
                     Text(collection.name).font(.system(size: 22, weight: .black)).foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center).padding(.horizontal)
@@ -4407,13 +4256,13 @@ struct OfflineCollectionView: View {
                         } label: {
                             Label("Abspielen", systemImage: "play.fill")
                                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                                .padding(.horizontal, 22).padding(.vertical, 10).background(Theme.accent).clipShape(Capsule())
+                                .padding(.horizontal, 22).padding(.vertical, 10).glasHaupt()
                         }
                         Button {
                             if !items.isEmpty { player.shuffle = true; player.play(tracks: items.shuffled(), contextName: collection.name, contextURI: collection.id) }
                         } label: {
                             Image(systemName: "shuffle").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
-                                .frame(width: 44, height: 44).background(Theme.input).clipShape(Circle())
+                                .glasKreis(44)
                         }
                     }.padding(.top, 4)
                 }.frame(maxWidth: .infinity).padding(.bottom, 16)
@@ -4425,7 +4274,7 @@ struct OfflineCollectionView: View {
                         }
                     }
                 }
-                Color.clear.frame(height: 130)
+                Color.clear.frame(height: 24)
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
@@ -4455,7 +4304,7 @@ struct NumberedTrackRow: View {
                     .lineLimit(1)
                     .frame(width: n >= 1000 ? 42 : (n >= 100 ? 33 : 24), alignment: .trailing)
             }
-            if showCover { Artwork(url: track.image, size: 50, corner: 4) }
+            if showCover { Artwork(url: track.image, size: 50, corner: Ecke.klein) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name).font(.system(size: 16, weight: .regular))
                     .foregroundStyle(playing ? Theme.accent : Theme.text).lineLimit(1)
@@ -4495,7 +4344,7 @@ struct RecRow: View {
                     .font(.system(size: 22)).foregroundStyle(selected ? Theme.accent : Theme.mute)
                     .contentTransition(.symbolEffect(.replace))
             }
-            Artwork(url: track.image, size: 50, corner: 4)
+            Artwork(url: track.image, size: 50, corner: Ecke.klein)
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name).font(.system(size: 15)).foregroundStyle(playing ? Theme.accent : Theme.text).lineLimit(1)
                 Text(track.artist).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
@@ -4523,7 +4372,7 @@ struct YTBadge: View {
         Text("YT")
             .font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
             .padding(.horizontal, 4).padding(.vertical, 1)
-            .background(Color(hex6: 0xFF0000)).clipShape(RoundedRectangle(cornerRadius: 3))
+            .background(Color(hex6: 0xFF0000)).clipShape(RoundedRectangle(cornerRadius: Ecke.klein))
     }
 }
 
@@ -4544,7 +4393,7 @@ struct TrackRow: View {
                     .font(.system(size: 22)).foregroundStyle(selected ? Theme.accent : Theme.mute)
                     .contentTransition(.symbolEffect(.replace))
             }
-            Artwork(url: track.image, size: 52, corner: 4)
+            Artwork(url: track.image, size: 52, corner: Ecke.klein)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(track.name).font(.system(size: 16))
@@ -4574,21 +4423,6 @@ struct TrackRow: View {
     }
 }
 
-/// Titelzeile einer Hauptseite: überall gleiche Höhe, Größe und gleicher Rand, rechts optional ein Knopf.
-struct Seitentitel<Knopf: View>: View {
-    let text: String
-    let knopf: Knopf
-    init(_ text: String, @ViewBuilder knopf: () -> Knopf) { self.text = text; self.knopf = knopf() }
-    var body: some View {
-        HStack(alignment: .center) {
-            Text(text).font(Theme.seitentitel).foregroundStyle(Theme.text).lineLimit(1)
-            Spacer(minLength: 8)
-            knopf
-        }
-        .frame(minHeight: 40).padding(.horizontal).padding(.top, 8)
-    }
-}
-
 struct SectionHeader: View {
     let t: String; init(_ t: String) { self.t = t }
     var body: some View {
@@ -4600,12 +4434,14 @@ struct SectionHeader: View {
 struct NowPlayingBar: View {
     @EnvironmentObject var player: PlayerController
     @EnvironmentObject var clock: PlaybackClock
-    @Environment(\.liquidGlass) private var glass
-    @Binding var showPlayer: Bool
     @EnvironmentObject var sync: SyncManager
-    @State private var showDevices = false
-    @State private var showQueue = false
+    @Environment(\.tabViewBottomAccessoryPlacement) private var platz
+    @Binding var showPlayer: Bool
+    @Binding var showDevices: Bool
+    @Binding var showQueue: Bool
     @State private var miniPlayCenter: CGPoint?
+    /// Beim Scrollen rutscht die Leiste zwischen die Tab-Knöpfe, dort ist nur Platz für Cover, Titel und Play.
+    private var schmal: Bool { platz == .inline }
     private var remote: RemoteState? { sync.remote }
     /// Spielt ein anderes Gerät, zeigt die Leiste dessen Song. Bei „Gleichzeitig auf mehreren
     /// Geräten“ geht der eigene Song vor, sobald hier einer geladen ist.
@@ -4620,11 +4456,11 @@ struct NowPlayingBar: View {
     }
     private var bufferLabel: String {
         switch player.source {
-        case "youtube":   return "Laedt von YouTube..."
-        case "navidrome": return "Laedt aus Bibliothek..."
-        case "offline":   return "Laedt offline..."
-        case "buffer":    return "Laedt aus Buffer..."
-        default:           return "Laedt..."
+        case "youtube":   return "Lädt von YouTube…"
+        case "navidrome": return "Lädt aus der Bibliothek…"
+        case "offline":   return "Lädt vom iPhone…"
+        case "buffer":    return "Lädt aus dem Puffer…"
+        default:           return "Lädt…"
         }
     }
     private var sourceIcon: (name: String, color: Color) {
@@ -4638,8 +4474,8 @@ struct NowPlayingBar: View {
     }
     var body: some View {
         if showRemote || player.hasContent {
-            HStack(spacing: 12) {
-                Artwork(url: showRemote ? remote?.track?.image : player.displayImage, size: 44, corner: 9)
+            HStack(spacing: 10) {
+                Artwork(url: showRemote ? remote?.track?.image : player.displayImage, size: schmal ? 28 : 34, corner: Ecke.klein)
                     .zoomQuelle("player")
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
@@ -4647,6 +4483,7 @@ struct NowPlayingBar: View {
                         Text(showRemote ? (remote?.track?.name ?? "") : player.displayTitle)
                             .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
                     }
+                    if !schmal {
                     HStack(spacing: 5) {
                         if showRemote {
                             Image(systemName: "wifi").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent)
@@ -4665,48 +4502,47 @@ struct NowPlayingBar: View {
                             Text(player.displayArtist).font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
                         }
                     }
-                }
-                Spacer()
-                GlassCluster(on: glass, spacing: 7) {
-                    HStack(spacing: 7) {
-                        if !showRemote { HerzAngebotKnopf() }
-                        GlassSymbolButton(systemName: "hifispeaker.2.fill", active: showRemote, size: 38, symbolSize: 15) {
-                            showDevices = true
-                        }
-                        Button {
-                            if showRemote { sync.remotePlayPause() } else {
-                                if !player.isPlaying { SpecialTheme.shared.celebrate(at: miniPlayCenter) }
-                                player.toggle()
-                            }
-                        } label: {
-                            Image(systemName: (showRemote ? (remote?.playing == true) : player.isPlaying) ? "pause.fill" : "play.fill")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(glass ? Theme.text : .black)
-                                .contentTransition(.symbolEffect(.replace))
-                                .frame(width: 42, height: 42)
-                                .glassButton(glass, shape: Circle(), fallback: .white)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.pressable)
-                        .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { miniPlayCenter = $0 }
                     }
                 }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .glassSurface(glass, shape: RoundedRectangle(cornerRadius: 22), fallback: Color(hex6: 0x282828), tint: .black.opacity(0.55))   // sonst scheint die Liste durch den Titel
-            .overlay(alignment: .bottomLeading) {
-                GeometryReader { geo in
-                    Capsule().fill(glass ? Theme.text.opacity(0.82) : Color.white)
-                        .frame(width: max(0, (geo.size.width - 28) * CGFloat(progress)), height: 2)
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 3)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
+                Spacer(minLength: 4)
+                // Die Leiste ist schon Glas, darum stehen die Symbole ohne eigene Fläche
+                if !schmal {
+                    if !showRemote { HerzAngebotKnopf() }
+                    GlassSymbolButton(systemName: "hifispeaker.2.fill", glas: false, active: showRemote, size: 38, symbolSize: 15) {
+                        showDevices = true
+                    }
+                    .accessibilityLabel("Wiedergabe-Gerät")
                 }
-                .allowsHitTesting(false)
+                Button {
+                    if showRemote { sync.remotePlayPause() } else {
+                        if !player.isPlaying { SpecialTheme.shared.celebrate(at: miniPlayCenter) }
+                        player.toggle()
+                    }
+                } label: {
+                    Image(systemName: (showRemote ? (remote?.playing == true) : player.isPlaying) ? "pause.fill" : "play.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 34, height: 34)
+                        .overlay {                     // Fortschritt als Ring um Play
+                            if progress > 0 {
+                                Circle().stroke(.white.opacity(0.16), lineWidth: 2)
+                                Circle().trim(from: 0, to: CGFloat(progress))
+                                    .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                            }
+                        }
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityIdentifier("mini.play")
+                .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { miniPlayCenter = $0 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .shadow(color: .black.opacity(glass ? 0.32 : 0.5), radius: glass ? 18 : 12, y: glass ? 8 : 4)
-            .contentShape(RoundedRectangle(cornerRadius: 22))
+            .padding(.leading, schmal ? 10 : 12).padding(.trailing, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("mini.player")
             // Der eigene Player geht immer auf, auch wenn gerade ein anderes Gerät spielt.
             // Dort steht das andere Gerät oben mit eigenen Knöpfen. Ohne eigenen Song: Geräteauswahl.
             .onTapGesture { if player.hasContent { showPlayer = true } else { showDevices = true } }
@@ -4735,8 +4571,8 @@ struct NowPlayingBar: View {
                         Haptics.tap(.medium)
                     }
             )
-            .sheet(isPresented: $showDevices) { DevicePickerSheet().environmentObject(sync) }
-            .sheet(isPresented: $showQueue) { MiniQueueSheet().environmentObject(player) }
+        } else {
+            Text("Keine Wiedergabe").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.sub)
         }
     }
 }
@@ -4747,8 +4583,7 @@ struct MiniQueueSheet: View {
     var body: some View {
         NavigationStack {
             QueuePage(page: .constant(1))
-                .background(Theme.bg)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent) } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -4776,7 +4611,6 @@ struct PlayerView: View {
     @EnvironmentObject var sync: SyncManager
     @EnvironmentObject var downloads: DownloadManager
     @EnvironmentObject var clock: PlaybackClock   // Live-Position (haengt nur hier, nicht an Listen)
-    @Environment(\.liquidGlass) private var glass
     @Environment(\.dismiss) private var dismiss
     @State private var scrub: Double = 0
     @State private var scrubbing = false
@@ -4806,7 +4640,7 @@ struct PlayerView: View {
         return max(150, min(breite, hoehe))
     }
     private func coverGross(_ mass: CGFloat) -> some View {
-        Artwork(url: player.displayImage, size: mass, corner: 16)
+        Artwork(url: player.displayImage, size: mass, corner: Ecke.mittel)
             .shadow(color: .black.opacity(0.45), radius: 26, y: 12)
             .scaleEffect(player.isPlaying ? 1 : 0.9)
             .animation(Motion.spring, value: player.isPlaying)
@@ -4821,7 +4655,7 @@ struct PlayerView: View {
     /// Über dem Songtext: kleines Cover, Titel und Herz. Antippen bringt das große Cover zurück.
     private var songtextKopf: some View {
         HStack(spacing: 12) {
-            Artwork(url: player.displayImage, size: 52, corner: 8)
+            Artwork(url: player.displayImage, size: 52, corner: Ecke.klein)
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.displayTitle).font(.system(size: 17, weight: .bold)).foregroundStyle(.white).lineLimit(1)
                 Text(player.displayArtist).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
@@ -4835,9 +4669,8 @@ struct PlayerView: View {
     }
     /// Nur an besonderen Tagen: Dort liegen bewegte Muster hinter Titel und Künstler
     private var heroTextPanel: some View {
-        RoundedRectangle(cornerRadius: 18)
+        RoundedRectangle(cornerRadius: Ecke.gross)
             .fill(Color.black.opacity(0.48))
-            .glassSurface(glass, shape: RoundedRectangle(cornerRadius: 18), fallback: Color.black.opacity(0.48))
     }
 
     var body: some View {
@@ -4854,7 +4687,7 @@ struct PlayerView: View {
                 HStack {
                     Button { dismiss() } label: {
                         Image(systemName: "chevron.down").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
-                            .glassIconCircle(glass)
+                            .glasKreis()
                     }
                     .accessibilityIdentifier("player.close")
                     Spacer()
@@ -4864,10 +4697,8 @@ struct PlayerView: View {
                         Text(kopfzeile).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     }
                     Spacer()
-                    // Rechte Icon-Gruppe: auf iOS 26 verschmelzen die Glas-Kreise
-                    // zu einer fluessigen Flaeche (GlassEffectContainer).
-                    GlassCluster(on: glass, spacing: 6) {
-                      HStack(spacing: 6) {
+                    // Rechte Gruppe wie in einer Titelleiste: eine gemeinsame Kapsel aus Glas
+                      HStack(spacing: 0) {
                         Menu {
                             Section("Sleep-Timer") {
                                 Button("15 Minuten") { p.setSleep(minutes: 15) }
@@ -4888,18 +4719,18 @@ struct PlayerView: View {
                             Image(systemName: (p.sleepRemaining > 0 || p.sleepAtEnd) ? "moon.fill" : "moon")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle((p.sleepRemaining > 0 || p.sleepAtEnd) ? Theme.accent : Theme.text)
-                                .glassIconCircle(glass)
+                                .frame(width: 38, height: 40).contentShape(Rectangle())
                         }
                         Button { showNoise = true } label: {
                             Image(systemName: noise.activeId != nil ? "speaker.wave.2.fill" : "speaker.wave.2")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(noise.activeId != nil ? Theme.accent : Theme.text)
-                                .glassIconCircle(glass)
+                                .frame(width: 38, height: 40).contentShape(Rectangle())
                         }
                         Button { showDevices = true } label: {
                             Image(systemName: "hifispeaker.2.fill")
                                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
-                                .glassIconCircle(glass)
+                                .frame(width: 38, height: 40).contentShape(Rectangle())
                         }
                         Menu {
                             if p.laufSitzung != nil, let t = p.current, t.uri.hasPrefix("spotify:track:") {
@@ -4916,10 +4747,11 @@ struct PlayerView: View {
                             }
                         } label: {
                             Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
-                                .glassIconCircle(glass)
+                                .frame(width: 38, height: 40).contentShape(Rectangle())
                         }.buttonStyle(.pressable).disabled(p.current == nil)
                       }
-                    }
+                      .padding(.horizontal, 5)
+                      .glasKnopf(Capsule())
                 }.padding(.horizontal, 4).padding(.top, 8)
                 // Spielt gerade ein anderes Gerät: oben mit eigenen Knöpfen, Tippen öffnet die Geräteauswahl
                 if fremd {
@@ -5023,33 +4855,29 @@ struct PlayerView: View {
                         }
                     }.padding(.horizontal, 12)
                     if p.isEpisode {
-                        GlassCluster(on: glass, spacing: 12) {
                         HStack(spacing: 0) {
-                            GlassSymbolButton(systemName: "gobackward.10", size: 48, symbolSize: 20) { p.skip(-10) }
+                            GlassSymbolButton(systemName: "gobackward.10", glas: false, size: 48, symbolSize: 24) { p.skip(-10) }
                                 .frame(maxWidth: .infinity)
-                            GlassSymbolButton(systemName: "backward.fill", size: 48, symbolSize: 20) { p.prev() }
+                            GlassSymbolButton(systemName: "backward.fill", glas: false, size: 56, symbolSize: 28) { p.prev() }
                                 .frame(maxWidth: .infinity)
                             Button { p.toggle() } label: {
                                 Image(systemName: p.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 30, weight: .bold))
+                                    .font(.system(size: 46, weight: .bold))
                                     .foregroundStyle(Theme.text)
                                     .contentTransition(.symbolEffect(.replace))
                                     .animation(Motion.quick, value: p.isPlaying)
-                                    .frame(width: 78, height: 78)
-                                    .glassButton(glass, shape: Circle(), fallback: Theme.accent.opacity(0.95))
+                                    .frame(width: 82, height: 82).contentShape(Circle())
                             }
                             .buttonStyle(.pressable)
                             .frame(maxWidth: .infinity)
-                            GlassSymbolButton(systemName: "forward.fill", size: 48, symbolSize: 20) { p.next() }
+                            GlassSymbolButton(systemName: "forward.fill", glas: false, size: 56, symbolSize: 28) { p.next() }
                                 .frame(maxWidth: .infinity)
-                            GlassSymbolButton(systemName: "goforward.10", size: 48, symbolSize: 20) { p.skip(10) }
+                            GlassSymbolButton(systemName: "goforward.10", glas: false, size: 48, symbolSize: 24) { p.skip(10) }
                                 .frame(maxWidth: .infinity)
                         }.foregroundStyle(Theme.text).padding(.horizontal, 2)
-                        }
                     } else {
-                        GlassCluster(on: glass, spacing: 12) {
                         HStack(spacing: 0) {
-                            GlassSymbolButton(systemName: "shuffle", active: p.shuffle, size: 48, symbolSize: 19) {
+                            GlassSymbolButton(systemName: "shuffle", glas: false, active: p.shuffle, size: 48, symbolSize: 19) {
                                 Haptics.tap()
                                 p.toggleShuffle()
                                 sync.forwardModes(p)
@@ -5057,7 +4885,7 @@ struct PlayerView: View {
                             }
                                 .accessibilityIdentifier("player.shuffle")
                                 .frame(maxWidth: .infinity)
-                            GlassSymbolButton(systemName: "backward.fill", size: 52, symbolSize: 24) { p.prev() }
+                            GlassSymbolButton(systemName: "backward.fill", glas: false, size: 60, symbolSize: 32) { p.prev() }
                                 .frame(maxWidth: .infinity)
                             Button {
                                 if !p.isPlaying { SpecialTheme.shared.celebrate(at: playCenter) }
@@ -5065,27 +4893,26 @@ struct PlayerView: View {
                             } label: {
                                 Group {
                                     if p.isPlaying && (p.loading || p.buffering) {
-                                        ProgressView().controlSize(.large).tint(glass ? Theme.text : .black)
+                                        ProgressView().controlSize(.large).tint(Theme.text)
                                     } else {
                                         Image(systemName: p.isPlaying ? "pause.fill" : "play.fill")
-                                            .font(.system(size: 32, weight: .bold))
-                                            .foregroundStyle(glass ? Theme.text : .black)
+                                            .font(.system(size: 50, weight: .bold))
+                                            .foregroundStyle(Theme.text)
                                             .contentTransition(.symbolEffect(.replace))
                                             .animation(Motion.quick, value: p.isPlaying)
                                     }
                                 }
-                                .frame(width: 82, height: 82)
-                                .glassButton(glass, shape: Circle(), fallback: Theme.accent)
+                                .frame(width: 82, height: 82).contentShape(Circle())
                             }
                             .buttonStyle(.pressable)
                             .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { playCenter = $0 }
                             .accessibilityIdentifier("player.play")
                             .accessibilityValue(p.isPlaying ? "spielt" : "angehalten")
                             .frame(maxWidth: .infinity)
-                            GlassSymbolButton(systemName: "forward.fill", size: 52, symbolSize: 24) { p.next() }
+                            GlassSymbolButton(systemName: "forward.fill", glas: false, size: 60, symbolSize: 32) { p.next() }
                                 .accessibilityIdentifier("player.next")
                                 .frame(maxWidth: .infinity)
-                            GlassSymbolButton(systemName: p.repeatMode == .one ? "repeat.1" : "repeat", active: p.repeatMode != .off, size: 48, symbolSize: 19) {
+                            GlassSymbolButton(systemName: p.repeatMode == .one ? "repeat.1" : "repeat", glas: false, active: p.repeatMode != .off, size: 48, symbolSize: 19) {
                                 Haptics.tap()
                                 p.cycleRepeat()
                                 sync.forwardModes(p)
@@ -5095,14 +4922,13 @@ struct PlayerView: View {
                                 .accessibilityValue(repeatLabel(p.repeatMode))
                                 .frame(maxWidth: .infinity)
                         }.foregroundStyle(Theme.text).padding(.horizontal, 2)
-                        }
                         .overlay(alignment: .top) {
                             if !modeHint.isEmpty {
                                 Text(modeHint)
                                     .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 12).padding(.vertical, 5)
-                                    .background(Theme.accent, in: Capsule())
+                                    .foregroundStyle(Theme.text)
+                                    .padding(.horizontal, 14).padding(.vertical, 7)
+                                    .glassEffect(.regular, in: Capsule())
                                     .offset(y: -30)
                                     .transition(.opacity)
                                     .allowsHitTesting(false)
@@ -5111,15 +4937,21 @@ struct PlayerView: View {
                     }
                     HStack(spacing: 0) {
                         Button { Haptics.tap(); withAnimation(Motion.spring) { songtext.toggle() } } label: {
-                            Label("Songtext", systemImage: mitText ? "quote.bubble.fill" : "quote.bubble").font(.system(size: 15, weight: .semibold))
+                            Image(systemName: mitText ? "quote.bubble.fill" : "quote.bubble").font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(.white.opacity(mitText ? 1 : 0.75))
+                                .frame(width: 48, height: 44).contentShape(Rectangle())
                         }
+                            .accessibilityLabel("Songtext")
                             .accessibilityIdentifier("player.songtext")
                             .accessibilityValue(mitText ? "an" : "aus")
                             .disabled(p.isEpisode)
                             .frame(maxWidth: .infinity)
                         AirPlayButton().frame(width: 28, height: 28)
-                        Button { withAnimation { page = 1 } } label: { Label("Warteschlange", systemImage: "list.bullet").font(.system(size: 15, weight: .semibold)) }
+                        Button { withAnimation { page = 1 } } label: {
+                            Image(systemName: "list.bullet").font(.system(size: 20, weight: .semibold))
+                                .frame(width: 48, height: 44).contentShape(Rectangle())
+                        }
+                            .accessibilityLabel("Warteschlange").accessibilityIdentifier("player.queue")
                             .frame(maxWidth: .infinity)
                     }.foregroundStyle(.white.opacity(0.75)).padding(.top, 4).padding(.horizontal, 8)
                 } else {
@@ -5228,7 +5060,7 @@ struct QueueRow: View {
     let track: Track; let playing: Bool
     var body: some View {
         HStack(spacing: 12) {
-            Artwork(url: track.image, size: 48, corner: 4)
+            Artwork(url: track.image, size: 48, corner: Ecke.klein)
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name).font(.system(size: 16)).foregroundStyle(playing ? Theme.accent : Theme.text).lineLimit(1)
                 Text(track.artist).font(.system(size: 14)).foregroundStyle(Theme.sub).lineLimit(1)
@@ -5484,7 +5316,7 @@ struct PlaylistSortierenSheet: View {
             List {
                 ForEach(tracks) { t in
                     HStack(spacing: 12) {
-                        Artwork(url: t.image, size: 44, corner: 4)
+                        Artwork(url: t.image, size: 44, corner: Ecke.klein)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.name).font(.system(size: 16)).foregroundStyle(Theme.text).lineLimit(1)
                             Text(t.artist).font(.system(size: 14)).foregroundStyle(Theme.sub).lineLimit(1)

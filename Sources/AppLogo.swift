@@ -144,8 +144,8 @@ struct AppLogoPicker: View {
                         .resizable().scaledToFit()
                         .padding(9)
                         .frame(width: 56, height: 56)
-                        .background(Color.white.opacity(on ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .background(Color.white.opacity(on ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: Ecke.mittel, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Ecke.mittel, style: .continuous)
                             .strokeBorder(on ? Theme.accent : .clear, lineWidth: 2.5).padding(-4))
                         .contentShape(Rectangle())
                         .onTapGesture { Haptics.tap(); pick(logo.id) }

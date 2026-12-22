@@ -43,7 +43,6 @@ struct ContentView: View {
         .environmentObject(app.downloads)
         .environmentObject(app.player.clock)
         .environmentObject(app.sync)
-        .environment(\.liquidGlass, app.liquidGlass)
         .task {
             DiscoverServices.app = app   // fuer Siri/Kurzbefehle
             await app.restore()
@@ -133,7 +132,7 @@ struct TailscaleWarningBanner: View {
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(hex6: 0xD32F2F))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Ecke.mittel, style: .continuous))
     }
 }
 
@@ -176,8 +175,7 @@ struct ServerSetupView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
-                .padding().background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding().background(.white.opacity(0.11), in: Capsule())
                 .padding(.horizontal)
             if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             Button {
@@ -189,8 +187,7 @@ struct ServerSetupView: View {
             } label: {
                 Text(busy ? "Verbinde…" : "Verbinden")
                     .frame(maxWidth: .infinity).padding()
-                    .background(.green).foregroundStyle(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .glasHaupt()
             }
             .disabled(input.isEmpty || busy)
             .padding(.horizontal)

@@ -269,8 +269,8 @@ struct NoiseSheet: View {
             }
             .frame(maxWidth: .infinity).padding(.vertical, 16)
             .background(on ? Theme.accent.opacity(0.22) : Theme.input)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Theme.accent : .clear, lineWidth: 2))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: Ecke.mittel).stroke(on ? Theme.accent : .clear, lineWidth: 2))
+            .clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
             .foregroundStyle(on ? Theme.accent : Theme.text)
         }.buttonStyle(.plain)
     }
@@ -323,10 +323,9 @@ struct NoiseSheet: View {
                     }
                 }.padding(.vertical, 16)
             }
-            .background(Theme.bg)
             .navigationTitle("Hintergrund-Sound").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) {
-                Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent) } }
+                Button(role: .close) { dismiss() } } }
             .onAppear { noise.loadAmbient() }
         }
         .presentationDetents([.medium, .large])

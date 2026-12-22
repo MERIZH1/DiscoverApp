@@ -110,7 +110,7 @@ def route(path, q):
         more = off + lim < len(alle)
         return {"items": items, "next_offset": off + lim if more else None, "has_more": more}
     if path == "/api/home":
-        return {"greeting": "Guten Abend", "user_name": "Test", "country": "DE",
+        return {"greeting": "Guten Abend", "user_name": "Maximilian", "country": "DE",
                 "quick": [item(i) for i in range(1, 7)],
                 "sections": [{"title": f"Rubrik {s}", "subtitle": None, "uri": None,
                               "items": [item(s * 20 + i) for i in range(12)]} for s in range(1, 7)]}

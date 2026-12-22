@@ -449,11 +449,11 @@ struct DevicePickerSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Wiedergabe-Gerät")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
         }
+        .presentationDetents([.medium, .large])
         .task {
             loading = true
             devices = await sync.devices()
@@ -481,7 +481,7 @@ struct SyncBanner: View {
     var body: some View {
         if let r = sync.remote, let t = r.track {
             HStack(spacing: 12) {
-                Artwork(url: t.image, size: 44, corner: 5)
+                Artwork(url: t.image, size: 44, corner: Ecke.klein)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         Image(systemName: "wifi").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.accent)
@@ -497,18 +497,16 @@ struct SyncBanner: View {
                         .frame(width: 34, height: 34).contentShape(Rectangle())
                 }
                 Button { sync.remotePlayPause() } label: {
-                    Image(systemName: (r.playing == true) ? "pause.fill" : "play.fill").font(.title3).foregroundStyle(.black)
-                        .frame(width: 38, height: 38).background(.white).clipShape(Circle())
+                    Image(systemName: (r.playing == true) ? "pause.fill" : "play.fill").font(.title3).foregroundStyle(Theme.text)
+                        .frame(width: 38, height: 38).contentShape(Rectangle())
                 }
                 Button { sync.remoteNext() } label: {
                     Image(systemName: "forward.fill").font(.system(size: 16)).foregroundStyle(Theme.text)
                         .frame(width: 34, height: 34).contentShape(Rectangle())
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex6: 0x1E2A24))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.accent.opacity(0.4), lineWidth: 1)))
-            .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Ecke.gross))
         }
     }
 }

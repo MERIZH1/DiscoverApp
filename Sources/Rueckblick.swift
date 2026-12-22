@@ -71,7 +71,7 @@ struct RueckblickKarte: View {
     var body: some View {
         Button(action: oeffnen) {
             HStack(spacing: 14) {
-                Artwork(url: bild, size: 92, corner: 10)
+                Artwork(url: bild, size: 92, corner: Ecke.mittel)
                     .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("DEIN JAHR \(d.jahrText)").font(.system(size: 11, weight: .bold)).tracking(1)
@@ -89,7 +89,7 @@ struct RueckblickKarte: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(LinearGradient(colors: [RB.gold.opacity(0.30), RB.gold.opacity(0.08)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 14))
+                        in: RoundedRectangle(cornerRadius: Ecke.mittel))
         }
         .buttonStyle(.pressable)
         .accessibilityIdentifier("home.rueckblick")
@@ -185,7 +185,7 @@ struct RueckblickSheet: View {
             Text(einheit).font(.system(size: 12)).foregroundStyle(Theme.sub).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 12)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Ecke.mittel))
     }
 
     private func ueberschrift(_ t: String) -> some View {

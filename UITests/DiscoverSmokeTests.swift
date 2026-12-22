@@ -55,8 +55,68 @@ final class DiscoverSmokeTests: XCTestCase {
 
     private func tab(_ name: String) {
         let b = app.tabBars.buttons[name]
-        XCTAssertTrue(b.waitForExistence(timeout: 20), "Tab fehlt: \(name)")
+        // Beim Scrollen klappt die Leiste ein, und bei offener Suche steht das Suchfeld an ihrer Stelle
+        for _ in 0..<3 where !(b.waitForExistence(timeout: 8) && b.isHittable) {
+            for n in ["Close", "Schließen", "Cancel", "Abbrechen"] {
+                let x = app.buttons[n].firstMatch
+                if x.exists && x.isHittable { x.tap(); break }
+            }
+            app.swipeDown()
+            sleep(1)
+            let erster = app.tabBars.buttons.firstMatch
+            if !b.isHittable, erster.exists, erster.isHittable { erster.tap(); sleep(1) }
+        }
+        XCTAssertTrue(b.exists && b.isHittable, "Tab fehlt: \(name)\n\(app.tabBars.firstMatch.debugDescription)")
         b.tap()
+    }
+
+    /// Der Mini-Player an der Tab-Leiste, Antippen öffnet den großen Player.
+    private func playerOeffnen() {
+        let mini = app.descendants(matching: .any).matching(identifier: "mini.player").firstMatch
+        XCTAssertTrue(mini.waitForExistence(timeout: 15), "Mini-Player fehlt")
+        mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["player.close"].firstMatch.waitForExistence(timeout: 8), "Player geht nicht auf")
+    }
+
+    private func zurueck() {
+        let b = app.navigationBars.buttons["BackButton"].firstMatch
+        (b.exists ? b : app.navigationBars.buttons.firstMatch).tap()
+    }
+
+    /// Bilder der Seiten, die sonst kein Test zeigt: Account, Einstellungen, Gerätewahl, eingeklappte Leiste.
+    func testAnsichten() {
+        tab("Bibliothek")
+        let liste = app.staticTexts["Playlist 2"].firstMatch
+        XCTAssertTrue(liste.waitForExistence(timeout: 20))
+        liste.tap()
+        let song = app.staticTexts["Song 2"].firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 10))
+        song.tap()
+        sleep(3)
+        app.swipeUp()
+        shot("70-leiste-eingeklappt")
+        app.swipeDown()
+        sleep(1)
+        let geraete = app.buttons["Wiedergabe-Gerät"].firstMatch
+        XCTAssertTrue(geraete.waitForExistence(timeout: 5), "Geräte-Knopf fehlt")
+        geraete.tap()
+        shot("71-geraete")
+        app.navigationBars["Wiedergabe-Gerät"].buttons.firstMatch.tap()
+        sleep(1)
+        playerOeffnen()
+        app.buttons["player.queue"].firstMatch.tap()
+        shot("72-warteschlange")
+        app.swipeRight()
+        sleep(1)
+        app.buttons["player.close"].firstMatch.tap()
+        sleep(1)
+        tab("Home")
+        app.buttons["Account"].firstMatch.tap()
+        shot("73-account")
+        app.staticTexts["Einstellungen"].firstMatch.tap()
+        shot("74-einstellungen")
+        app.swipeUp()
+        shot("75-einstellungen-unten")
     }
 
     func testHauptwege() {
@@ -92,7 +152,7 @@ final class DiscoverSmokeTests: XCTestCase {
             if song.waitForExistence(timeout: 8) {
                 song.tap()
                 shot("08-minispieler")
-                app.staticTexts["Song 2"].firstMatch.tap()
+                playerOeffnen()
                 shot("09-player")
             }
         }
@@ -108,7 +168,7 @@ final class DiscoverSmokeTests: XCTestCase {
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
         shot("20-spielt")
-        app.staticTexts["Song 2"].firstMatch.tap()
+        playerOeffnen()
         shot("21-player")
         // Herz: liken und wieder entfernen, der Testserver merkt sich den Stand
         let herz = app.buttons["player.like"].firstMatch
@@ -181,7 +241,7 @@ final class DiscoverSmokeTests: XCTestCase {
         app.activate()
         sleep(5)
         XCTAssertGreaterThan(zaehler()["POST /api/sync/state"] ?? 0, b["POST /api/sync/state"] ?? 0, "Vordergrund meldet nicht mehr")
-        app.staticTexts["Song 2"].firstMatch.tap()
+        playerOeffnen()
         let play = app.buttons["player.play"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         XCTAssertEqual(play.value as? String, "spielt")
@@ -198,9 +258,7 @@ final class DiscoverSmokeTests: XCTestCase {
         let song = app.staticTexts["Song 2"].firstMatch
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
-        let leisteEigen = app.staticTexts["Song 2"].firstMatch
-        XCTAssertTrue(leisteEigen.waitForExistence(timeout: 15))
-        leisteEigen.tap()
+        playerOeffnen()
         let play = app.buttons["player.play"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 15))
         sleep(2)
@@ -294,7 +352,7 @@ final class DiscoverSmokeTests: XCTestCase {
         let song = app.staticTexts["Song 2"].firstMatch
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
-        app.staticTexts["Song 2"].firstMatch.tap()
+        playerOeffnen()
         let liken = app.buttons["player.like"].firstMatch
         XCTAssertTrue(liken.waitForExistence(timeout: 8), "Player geht nicht auf")
         sleep(2)
@@ -471,7 +529,7 @@ final class DiscoverSmokeTests: XCTestCase {
         sleep(8)
         shot("30-toter-song")
         let play = app.buttons["player.play"].firstMatch
-        if !play.exists { app.staticTexts["Toter Song"].firstMatch.tap() }
+        if !play.exists { playerOeffnen() }
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         // Auf einem langsamen Runner dauert es länger, bis die App aufgibt: bis zu 25 s warten
         let steht = expectation(for: NSPredicate(format: "value == %@", "angehalten"), evaluatedWith: play)
@@ -497,7 +555,7 @@ final class DiscoverSmokeTests: XCTestCase {
         // Echte Seite im Such-Tab, die Tab-Leiste bleibt sichtbar
         XCTAssertTrue(app.tabBars.firstMatch.exists)
         shot("41-kuenstler-lokal")
-        app.buttons["Zurück"].firstMatch.tap()
+        zurueck()
         sleep(1)
 
         XCTAssertTrue(song.waitForExistence(timeout: 10))

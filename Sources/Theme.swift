@@ -10,8 +10,7 @@ enum Theme {
     static let text   = Color.white
     static let sub    = Color(hex6: 0xB3B3B3)
     static let mute   = Color(hex6: 0x7A7A7A)
-    // Ein Schriftschnitt je Zweck, auf allen Seiten gleich
-    static let seitentitel = Font.system(size: 28, weight: .heavy)
+    // Überschriften im Inhalt, auf allen Seiten gleich
     static let rubrik = Font.system(size: 22, weight: .heavy)
     /// Sonderdesign (Special.swift) kann die Akzentfarbe für einen Tag ersetzen.
     static var accentOverride: Color?

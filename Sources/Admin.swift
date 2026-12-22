@@ -80,13 +80,13 @@ struct SleepConsoleView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    SettingsGroup("NEUE SCHLAFEN-PLAYLIST") {
+                    SettingsGroup("Neue Schlafen-Playlist") {
                         TextField("YouTube-Playlist-Link", text: $url)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                            .padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                             .foregroundStyle(Theme.text)
                         TextField("Name (z. B. PietSmiet - DayZ)", text: $name)
-                            .padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 8))
+                            .padding(10).background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                             .foregroundStyle(Theme.text)
                         Button {
                             Task {
@@ -105,13 +105,13 @@ struct SleepConsoleView: View {
                                 if busy { ProgressView().tint(.black) } else { Image(systemName: "moon.stars.fill") }
                                 Text("Zur „Schlafen\"-Rubrik hinzufügen").font(.system(size: 15, weight: .semibold))
                                 Spacer()
-                            }.foregroundStyle(.black).padding(.vertical, 11).padding(.horizontal, 14)
-                                .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 10))
+                            }.padding(.vertical, 11).padding(.horizontal, 14)
+                                .glasHaupt()
                         }.buttonStyle(.plain).disabled(busy || url.isEmpty)
                         Text("Erscheint im Home unter „Schlafen\" (Position 2) für alle Profile. Audio lädt im Hintergrund; abspielbar ist die Playlist sofort.")
                             .font(.caption2).foregroundStyle(Theme.mute)
                     }
-                    SettingsGroup("VORHANDEN") {
+                    SettingsGroup("Vorhanden") {
                         if items.isEmpty {
                             Text("Noch keine Schlafen-Playlists.").font(.system(size: 14)).foregroundStyle(Theme.mute)
                         }
@@ -131,18 +131,15 @@ struct SleepConsoleView: View {
                     }
                 }.padding(.vertical, 16)
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Schlafen-Playlists").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { Task { items = await app.api.sleepPlaylists() } } label: { Image(systemName: "arrow.clockwise") }.foregroundStyle(Theme.accent) }
-                ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent) }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
             .overlay(alignment: .bottom) {
                 if !toast.isEmpty {
-                    Text(toast).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(Theme.accent).clipShape(Capsule()).padding(.bottom, 24)
-                        .multilineTextAlignment(.center)
+                    Text(toast).meldung().padding(.bottom, 24)
                 }
             }
         }
@@ -180,7 +177,7 @@ struct AdminConsoleView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     // Dienst-Status
-                    SettingsGroup("STATUS") {
+                    SettingsGroup("Status") {
                         if let s = status {
                             statusRow("Spotify", "spotify", s.spotify)
                             statusRow("Navidrome", "navidrome", s.navidrome)
@@ -193,7 +190,7 @@ struct AdminConsoleView: View {
                     }
 
                     // Befehle
-                    SettingsGroup("BEFEHLE") {
+                    SettingsGroup("Befehle") {
                         Button {
                             Task {
                                 busy = true
@@ -209,15 +206,15 @@ struct AdminConsoleView: View {
                                 else { Image(systemName: "key.horizontal") }
                                 Text("Spotify-Cookie erneuern").font(.system(size: 15, weight: .semibold))
                                 Spacer()
-                            }.foregroundStyle(.black).padding(.vertical, 11).padding(.horizontal, 14)
-                                .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 10))
+                            }.padding(.vertical, 11).padding(.horizontal, 14)
+                                .glasHaupt()
                         }.buttonStyle(.plain).disabled(busy)
                         Text("Stößt die sp_dc-Erneuerung auf DIESEM Server an (cookie-keeper).")
                             .font(.caption2).foregroundStyle(Theme.mute)
                     }
 
                     // App-Updates / Rollback (eigener Signier-Server)
-                    SettingsGroup("APP-VERSION") {
+                    SettingsGroup("App-Version") {
                         HStack {
                             Text("Installiert").font(.system(size: 14)).foregroundStyle(Theme.text)
                             Spacer()
@@ -229,8 +226,8 @@ struct AdminConsoleView: View {
                                     Image(systemName: "arrow.down.circle.fill")
                                     Text("Neue Version v\(l.version) installieren").font(.system(size: 15, weight: .semibold))
                                     Spacer()
-                                }.foregroundStyle(.black).padding(.vertical, 11).padding(.horizontal, 14)
-                                    .background(Theme.accent).clipShape(RoundedRectangle(cornerRadius: 10))
+                                }.padding(.vertical, 11).padding(.horizontal, 14)
+                                    .glasHaupt()
                             }.buttonStyle(.plain)
                         } else if updater.loaded {
                             Text("Du bist auf dem neuesten Stand.").font(.caption2).foregroundStyle(Theme.mute)
@@ -245,7 +242,7 @@ struct AdminConsoleView: View {
                                             Spacer()
                                             Text("installieren").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
                                         }.padding(.vertical, 9).padding(.horizontal, 12)
-                                            .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 9))
+                                            .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                                     }.buttonStyle(.plain)
                                 }
                             }
@@ -255,7 +252,7 @@ struct AdminConsoleView: View {
                     }
 
                     // Debug / Wartung
-                    SettingsGroup("DEBUG / WARTUNG") {
+                    SettingsGroup("Debug und Wartung") {
                         debugButton("Discover-Server neustarten", icon: "arrow.clockwise.circle") { await doRestart("gallien-discover") }
                         debugButton("Caches leeren", icon: "trash") { await doClearCache() }
                         Menu {
@@ -268,19 +265,19 @@ struct AdminConsoleView: View {
                                 Text("Anderen Dienst neustarten").font(.system(size: 15, weight: .semibold))
                                 Spacer()
                             }.foregroundStyle(Theme.text).padding(.vertical, 11).padding(.horizontal, 14)
-                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 10))
+                                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
                         }
                         Text("Bei Hängern hilft meist Discover neustarten. Caches leeren erzwingt frische Daten.")
                             .font(.caption2).foregroundStyle(Theme.mute)
                     }
 
-                    SettingsGroup("SERVER-LOGS") {
+                    SettingsGroup("Server-Logs") {
                         debugButton("Logs anzeigen (Klartext)", icon: "doc.text.magnifyingglass") { await loadAndShowLogs() }
                         Text("Was der Server gerade tut — verständlich aufbereitet.")
                             .font(.caption2).foregroundStyle(Theme.mute)
                     }
 
-                    SettingsGroup("SYNC & CACHE") {
+                    SettingsGroup("Sync und Cache") {
                         debugButton("Alle Playlists synchronisieren", icon: "arrow.triangle.2.circlepath") { await doSyncAll() }
                         Text("Einzelne Caches leeren:").font(.caption2).foregroundStyle(Theme.mute).padding(.top, 2)
                         HStack(spacing: 8) {
@@ -291,7 +288,7 @@ struct AdminConsoleView: View {
                     }
 
                     if !stats.isEmpty {
-                        SettingsGroup("STATISTIK") {
+                        SettingsGroup("Statistik") {
                             statRow("Abos (Playlists)", stats["abos"])
                             statRow("Radios", stats["radios"])
                             statRow("Navidrome-Songs", stats["navidrome_songs"])
@@ -301,7 +298,7 @@ struct AdminConsoleView: View {
                     }
 
                     if !resources.isEmpty {
-                        SettingsGroup("RESSOURCEN") {
+                        SettingsGroup("Ressourcen") {
                             ForEach(resources) { c in
                                 HStack {
                                     Text(c.name).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
@@ -314,7 +311,7 @@ struct AdminConsoleView: View {
                     }
 
                     if !tokens.isEmpty {
-                        SettingsGroup("LOGIN-DATEN (Alter)") {
+                        SettingsGroup("Login-Daten (Alter)") {
                             ForEach(tokens) { t in
                                 HStack {
                                     Text(t.name).font(.system(size: 14)).foregroundStyle(Theme.text)
@@ -328,7 +325,7 @@ struct AdminConsoleView: View {
                     }
 
                     if !disks.isEmpty {
-                        SettingsGroup("SPEICHER") {
+                        SettingsGroup("Speicher") {
                             ForEach(disks) { d in
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
@@ -349,13 +346,13 @@ struct AdminConsoleView: View {
                         }
                     }
 
-                    SettingsGroup("NOTFALL") {
+                    SettingsGroup("Notfall") {
                         debugButton("Alle Dienste neustarten", icon: "exclamationmark.arrow.circlepath") { await restartAll() }
                         Text("Startet navidrome, jellyfin, bot, sabnzbd + Discover neu.")
                             .font(.caption2).foregroundStyle(Theme.mute)
                     }
 
-                    SettingsGroup("BENACHRICHTIGUNGEN") {
+                    SettingsGroup("Benachrichtigungen") {
                         Toggle(isOn: $serverAlerts) {
                             Text("Bei Server-Problemen benachrichtigen")
                                 .font(.system(size: 15)).foregroundStyle(Theme.text)
@@ -371,7 +368,7 @@ struct AdminConsoleView: View {
                     }
 
                     if smartCacheLoaded {
-                        SettingsGroup("SMART-CACHE (Auto-Download)") {
+                        SettingsGroup("Smart-Cache (Auto-Download)") {
                             Toggle(isOn: Binding(get: { smartCache.enabled }, set: { smartCache.enabled = $0; saveSmartCache() })) {
                                 Text("Vielgehörte Songs automatisch speichern").font(.system(size: 15)).foregroundStyle(Theme.text)
                             }.tint(Theme.accent)
@@ -387,7 +384,7 @@ struct AdminConsoleView: View {
                     }
 
                     if let sc = serverConfig {
-                        SettingsGroup("SERVER-KONFIG (Info)") {
+                        SettingsGroup("Server-Konfig (Info)") {
                             cfgRow("Navidrome", sc.navidrome_url)
                             cfgRow("Navidrome-User", sc.navidrome_user)
                             cfgRow("Spotify-User", sc.spotify_user_id)
@@ -397,7 +394,7 @@ struct AdminConsoleView: View {
                     }
 
                     if !profiles.isEmpty {
-                        SettingsGroup("PROFILE") {
+                        SettingsGroup("Profile") {
                             ForEach(profiles) { p in
                                 HStack(spacing: 8) {
                                     Text(p.name).font(.system(size: 14)).foregroundStyle(Theme.text)
@@ -426,7 +423,7 @@ struct AdminConsoleView: View {
                     }
 
                     // Log (letzte Statusaenderungen)
-                    SettingsGroup("VERLAUF (letzte Änderungen)") {
+                    SettingsGroup("Verlauf (letzte Änderungen)") {
                         if logItems.isEmpty {
                             Text("Keine Einträge.").font(.system(size: 14)).foregroundStyle(Theme.mute)
                         } else {
@@ -449,17 +446,15 @@ struct AdminConsoleView: View {
                     }
                 }.padding(.vertical, 16)
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Konsole").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }.foregroundStyle(Theme.accent) }
-                ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent) }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
             .overlay(alignment: .bottom) {
                 if !toast.isEmpty {
-                    Text(toast).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(Theme.accent).clipShape(Capsule()).padding(.bottom, 24)
+                    Text(toast).meldung().padding(.bottom, 24)
                 }
             }
         }
@@ -618,7 +613,7 @@ struct AdminConsoleView: View {
                 Text(title).font(.system(size: 15, weight: .semibold))
                 Spacer()
             }.foregroundStyle(Theme.text).padding(.vertical, 11).padding(.horizontal, 14)
-                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: 10))
+                .background(Theme.input).clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
         }.buttonStyle(.plain).disabled(busy)
     }
     private func doRestart(_ svc: String) async {
@@ -716,7 +711,7 @@ struct LogsSheet: View {
                     }
                 }.padding(.vertical, 8)
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Server-Logs").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

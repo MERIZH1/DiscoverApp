@@ -10,8 +10,6 @@ struct ArtistView: View {
     @Environment(\.playerRef) private var playerRef
     private var player: PlayerController { playerRef! }
     @EnvironmentObject var now: NowPlayingState
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.liquidGlass) private var glass
     let uri: String; let name: String; let image: String?
     @State private var resp: ArtistResponse?
     @State private var retry = 0
@@ -60,18 +58,7 @@ struct ArtistView: View {
         .scrollEdgeEffectHidden(!collapsed, for: .top)
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbarBackground(collapsed ? .visible : .hidden, for: .navigationBar)
-        .toolbarBackground(tint.mix(with: .black, by: 0.45), for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .glassButton(glass, shape: Circle(), fallback: .black.opacity(0.42))
-                        .contentShape(Circle())
-                }.buttonStyle(.pressable).accessibilityLabel("Zurück")
-            }
             ToolbarItem(placement: .principal) {
                 Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(.white).lineLimit(1)
                     .opacity(collapsed ? 1 : 0).animation(.easeOut(duration: 0.18), value: collapsed)
@@ -143,10 +130,8 @@ struct ArtistView: View {
                 Button {
                     if !top.isEmpty { player.play(tracks: top, startAt: 0, contextName: title, contextURI: uri) }
                 } label: {
-                    Image(systemName: "play.fill").font(.system(size: 22, weight: .bold)).foregroundStyle(.black)
-                        .frame(width: 56, height: 56)
-                        .background(Theme.accent, in: Circle())
-                        .shadow(color: Theme.accent.opacity(0.34), radius: 12, y: 3)
+                    Image(systemName: "play.fill").font(.system(size: 22, weight: .bold))
+                        .frame(width: 58, height: 58).glasHaupt(Circle())
                 }.buttonStyle(.pressable).accessibilityLabel("Abspielen")
             }
             .padding(.horizontal).padding(.top, 14).padding(.bottom, 6)
@@ -177,7 +162,7 @@ struct ArtistView: View {
                     ForEach(popular.prefix(4)) { r in
                         NavigationLink { TrackListView(uri: r.uri, title: r.name, image: r.image, isAlbum: true) } label: {
                             HStack(spacing: 12) {
-                                Artwork(url: r.image, size: 64, corner: 4)
+                                Artwork(url: r.image, size: 64, corner: Ecke.klein)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(r.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                                     Text(r.subtitle).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
@@ -218,7 +203,7 @@ struct ArtistView: View {
                 SectionHeader("Über").padding(.top, 18)
                 aboutCard(r).padding(.horizontal).padding(.top, 8)
             }
-            Color.clear.frame(height: 130)
+            Color.clear.frame(height: 24)
         }
     }
 
@@ -231,7 +216,7 @@ struct ArtistView: View {
                     ForEach(items) { r in
                         NavigationLink { TrackListView(uri: r.uri, title: r.name, image: r.image, isAlbum: true) } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Artwork(url: r.image, size: 148, corner: 6)
+                                Artwork(url: r.image, size: 148, corner: Ecke.mittel)
                                 Text(r.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                                     .lineLimit(1).frame(width: 148, alignment: .leading)
                                 Text(r.subtitle).font(.system(size: 12)).foregroundStyle(Theme.sub)
@@ -264,7 +249,7 @@ struct ArtistView: View {
             }
             .frame(minHeight: bioOpen ? 0 : 280)
             .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: Ecke.mittel))
         }.buttonStyle(.pressable)
     }
 }
