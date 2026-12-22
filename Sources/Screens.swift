@@ -2987,6 +2987,14 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $router.library) {
             ScrollView {
+                // Teil der Liste, kein Glas: als safeAreaBar unter dem festen Suchfeld waren die Filter unsichtbar (iOS 27)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(tabs, id: \.0) { f in
+                            Pill(text: f.1, active: tab == f.0) { tab = f.0 }
+                        }
+                    }.padding(.horizontal)
+                }.padding(.top, 6)
                 LazyVStack(spacing: 2) {
                     if tab == "radios" {
                         ForEach(radioPlaylists) { pl in
@@ -3040,17 +3048,6 @@ struct LibraryView: View {
                     }
                 }.padding(.top, 4).padding(.bottom, 24)
                 .animation(Motion.quick, value: tab)
-            }
-            .safeAreaBar(edge: .top) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    GlassEffectContainer(spacing: 4) {
-                        HStack(spacing: 8) {
-                            ForEach(tabs, id: \.0) { f in
-                                Pill(text: f.1, active: tab == f.0, schwebt: true) { tab = f.0 }
-                            }
-                        }
-                    }.padding(.horizontal).padding(.vertical, 6)
-                }
             }
             .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "In Bibliothek suchen")
             .scrollContentBackground(.hidden).background(Theme.bg)

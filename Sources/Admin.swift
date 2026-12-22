@@ -720,7 +720,7 @@ struct LogsSheet: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Fertig") { dismiss() }.foregroundStyle(Theme.accent)
+                    Button(role: .close) { dismiss() }
                 }
             }
         }

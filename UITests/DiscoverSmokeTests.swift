@@ -156,22 +156,24 @@ final class DiscoverSmokeTests: XCTestCase {
 
         tab("Bibliothek")
         shot("05-bibliothek")
+        for f in ["Alle", "Radios", "Verlauf"] {
+            XCTAssertTrue(app.buttons[f].firstMatch.isHittable, "Filter fehlt in der Bibliothek: \(f)")
+        }
         app.swipeUp()
         shot("06-bibliothek-gescrollt")
         app.swipeDown()
+        sleep(2)   // rollt die Liste noch aus, hält das Antippen sie nur an
 
         let liste = app.staticTexts["Playlist 2"].firstMatch
-        if liste.waitForExistence(timeout: 8) {
-            liste.tap()
-            shot("07-playlist")
-            let song = zeile("Song 2")
-            if song.waitForExistence(timeout: 8) {
-                song.tap()
-                shot("08-minispieler")
-                playerOeffnen()
-                shot("09-player")
-            }
-        }
+        XCTAssertTrue(liste.waitForExistence(timeout: 8))
+        liste.tap()
+        shot("07-playlist")
+        let song = zeile("Song 2")
+        XCTAssertTrue(song.waitForExistence(timeout: 8), "Playlist geht nicht auf")
+        song.tap()
+        shot("08-minispieler")
+        playerOeffnen()
+        shot("09-player")
     }
 
     /// Der schnelle Lauf: nur Song starten und die Modus-Knoepfe pruefen.
