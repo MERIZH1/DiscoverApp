@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       nur:
-        description: 'Nur diesen Test, z.B. testWiedergabe. Leer = alle.'
+        description: 'Nur diese Tests, mit Leerzeichen getrennt, z.B. testWiedergabe. Leer = alle.'
         required: false
         default: ''
+      mac:
+        description: 'Mac-Typ. xcode-27 ist oft knapp, macos-26 testet unter iOS 26.'
+        required: false
+        default: 'xcode-27'
   push:
     branches: [ main, master ]
     paths:
@@ -18,7 +22,7 @@ on:
 
 jobs:
   test:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.mac || 'xcode-27' }}
     timeout-minutes: 40
     steps:
       - name: Checkout
@@ -58,7 +62,7 @@ jobs:
         run: |
           set -o pipefail
           ONLY=()
-          [ -n "$NUR" ] && ONLY=(-only-testing:"DiscoverUITests/DiscoverSmokeTests/$NUR")
+          for t in $NUR; do ONLY+=(-only-testing:"DiscoverUITests/DiscoverSmokeTests/$t"); done
           xcodebuild test \
             -project DiscoverApp.xcodeproj \
             -scheme DiscoverApp \
