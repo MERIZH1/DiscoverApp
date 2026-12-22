@@ -908,8 +908,9 @@ final class APIClient: ObservableObject {
     /// entschied nur anhand des Web-Players.
     func postPlayStats(videoId: String, track: Track, listened: Int, duration: Int,
                        completed: Bool, contextName: String = "", contextURI: String = "",
-                       source: String = "", partial: Bool = false, spur: [String: Any]? = nil, plan: String = "") async {
-        guard !videoId.isEmpty, listened > 2 else { return }
+                       source: String = "", partial: Bool = false, spur: [String: Any]? = nil, plan: String = "",
+                       laut: Double? = nil, ausgabe: String = "", kurz: Bool = false) async {
+        guard !videoId.isEmpty, listened > 2 || kurz else { return }
         // Kennung: videoId, "navi-<id>" (Navidrome) oder "-" (unbekannt, der Server schlaegt nach)
         var body: [String: Any] = [
             "listened_sec": listened, "duration_sec": duration,
@@ -924,6 +925,9 @@ final class APIClient: ObservableObject {
         ]
         if let spur { body["spur"] = spur }   // genaue Spur (Start, Spulen, Pausen, Lautstärke, Aktionen, Ende)
         if !plan.isEmpty { body["plan"] = plan }   // Auswahl von „Für dich“, verbindet Rohdaten und Ergebnis
+        if let laut { body["laut"] = laut }        // Lautstärke beim Start
+        if !ausgabe.isEmpty { body["ausgabe"] = ausgabe }   // Kopfhörer, Auto, Lautsprecher …
+        if kurz { body["kurz"] = true }            // unter 3 s weitergedrückt: eigenes Protokoll, keine Statistik
         _ = try? await data("/api/yt/stats/\(videoId)", method: "POST", json: body)
     }
 

@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.70 — Mehr Rohdaten für „Für dich“
+- Zu jedem Song merkt sich dein Server jetzt auch die Lautstärke beim Start und worüber du hörst (Kopfhörer, Auto, Lautsprecher). Auch sofort Weitergedrücktes wird notiert, zählt aber nicht als gehört.
+
 ## v1.1.69 — „Für dich“ versteht dich besser
 - „Für dich“ reagiert jetzt auch, wenn du einen Song erst später weiterdrückst („genug davon“), und deutet frühes Wegdrücken je nach Song anders.
 - Neu in den Einstellungen unter „Dieses Gerät“: „Wetter am Standort“. Ist es an, richtet sich „Für dich“ nach dem Wetter bei dir. Es geht nur der ungefähre Ort an deinen Server, und nur beim Öffnen der App.

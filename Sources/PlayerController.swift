@@ -475,6 +475,8 @@ final class PlayerController: ObservableObject {
     /// dazu die echte Hörzeit ohne Gespultes. Ausgewertet wird auf dem Server (Wiki `statistik`).
     private struct SpurRec { var start = Date(); var ev: [[Any]] = [["s", 0.0, 0.0]]; var gehoert = 0.0; var pos = 0.0 }
     private var statSpur: SpurRec?
+    private var statLaut: Double?                    // Umstände beim Start (22.12.2026): Lautstärke und Ausgabe
+    private var statAusgabe = ""
     private var statPlan = ""                         // Kennung der Auswahl („Für dich“), verbindet Plan und Ergebnis
     private var laufPlaene: [String: String] = [:]    // uri → plan aus den Antworten des Servers
     private var spurWechsel: (g: String, t: Date)?    // warum der Song wechselt: weiter / zurueck / auto / zu
@@ -566,6 +568,9 @@ final class PlayerController: ObservableObject {
         statSpur = SpurRec(ev: [["s", 0.0, 0.0, ["weiter", "zurueck", "auto"].contains(anlass) ? anlass : "wahl"]])
         spurWechsel = nil
         statPlan = laufSitzung != nil ? (laufPlaene[track.uri] ?? "") : ""
+        let sitzung = AVAudioSession.sharedInstance()
+        statLaut = (Double(sitzung.outputVolume) * 100).rounded() / 100
+        statAusgabe = sitzung.currentRoute.outputs.first.map { $0.portType.rawValue + ":" + $0.portName } ?? ""
     }
     private static func statKey(videoId: String?, navidromeId: String?) -> String {
         if let v = videoId, !v.isEmpty { return v }
@@ -1507,7 +1512,9 @@ final class PlayerController: ObservableObject {
         guard !statVid.isEmpty, let t = statTrack else { return }
         if !partial && statSent { return }
         let listened = Int(currentTime.isFinite ? max(0, currentTime) : 0)
-        guard listened > 2 else { return }
+        // Unter 3 s zählt nicht als gehört; weitergedrückt steht es im eigenen Protokoll (22.12.2026, wie Web)
+        let kurz = !partial && !completed && listened <= 2 && spurGrund == "weiter"
+        guard listened > 2 || kurz else { return }
         let dur = Int(duration.isFinite && duration > 0 ? duration : metaDur)
         let done = completed || (dur > 0 && listened >= dur - 3)
         var spur: [String: Any]?
@@ -1521,10 +1528,12 @@ final class PlayerController: ObservableObject {
         }
         if !partial { statSent = true }
         let vid = statVid, cn = statCtxName, cu = statCtxURI, src = statSource, plan = statPlan
+        let laut = statLaut, ausgabe = statAusgabe
         Task { await api.postPlayStats(videoId: vid, track: t, listened: listened,
                                        duration: dur, completed: done,
                                        contextName: cn, contextURI: cu, source: src,
-                                       partial: partial, spur: spur, plan: plan) }
+                                       partial: partial, spur: spur, plan: plan,
+                                       laut: laut, ausgabe: ausgabe, kurz: kurz) }
     }
 
     private var lastAutoAdvance = Date.distantPast   // Doppel-Advance-Schutz (EOF + Stall-Fallback)
