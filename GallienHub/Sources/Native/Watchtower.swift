@@ -138,9 +138,9 @@ struct WatchtowerAnsicht: View {
             } else if stand.running != true {
                 Text("Der Watchtower-Container läuft gerade nicht.")
             } else if stand.paused == true {
-                Text("Pausiert: Watchtower meldet neue Images nur noch, aktualisiert aber nichts.")
+                Text("Pausiert. Es wird nichts aktualisiert.")
             } else if let naechster = stand.next {
-                Text("Nächster Lauf \(Date(timeIntervalSince1970: TimeInterval(naechster)).formatted(date: .abbreviated, time: .shortened)). Mit „Alte Images behalten“ lässt sich ein Watchtower-Update unter Updates zurücknehmen; der Server räumt alte Images später selbst auf.")
+                Text("Nächster Lauf \(Date(timeIntervalSince1970: TimeInterval(naechster)).formatted(date: .abbreviated, time: .shortened)).")
             }
         }
         .disabled(arbeit != nil)
@@ -151,8 +151,6 @@ struct WatchtowerAnsicht: View {
                 Label("Jetzt ausführen", systemImage: "play.circle")
             }
             .disabled(arbeit != nil || uebernimmt || stand.running != true)
-        } footer: {
-            Text("Läuft auch, wenn Watchtower pausiert ist. Einzelne Container: unter Updates lange tippen.")
         }
         .glasZeile()
 
@@ -194,7 +192,7 @@ struct WatchtowerAnsicht: View {
         } header: {
             Text("Container")
         } footer: {
-            Text("Ausnehmen und aufnehmen: unter Updates lange tippen. Mit Label ausgenommene Dienste (Hub, Authentik …) regelt die Compose-Datei.")
+            Text("Ändern: unter Updates lange auf den Container tippen.")
         }
         .glasZeile()
     }

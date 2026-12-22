@@ -407,8 +407,6 @@ struct DienstEinstellungenAnsicht: View {
         } footer: {
             if stand.blockEditable != true, let grund = stand.blockReason {
                 Text(grund)
-            } else {
-                Text("YAML: alles, was Compose kann — Ordner, Netzwerke, Abhängigkeiten. Entfernen lässt Ordner und Volumes liegen und lässt sich zurücknehmen.")
             }
         }
         .glasZeile()
@@ -562,8 +560,6 @@ struct WiederherstellenAnsicht: View {
                         Label("Alles liegt doppelt: Datenplatte und SSD", systemImage: "externaldrive.fill.badge.checkmark")
                             .foregroundStyle(HubFarbe.gruen).font(.subheadline)
                     }
-                } footer: {
-                    Text("Die nächtlichen Sicherungen liegen zusätzlich auf der internen SSD (\(Format.bytes(spiegel.ssdBytes))), die Hub-Sicherungen zusätzlich auf der Datenplatte. Fällt eine Platte aus, bleibt die andere.")
                 }
                 .glasZeile()
             }
@@ -721,7 +717,7 @@ struct PlattenAnsicht: View {
                     }
                 } footer: {
                     if platte.smart != true {
-                        Text("Das USB-Gehäuse reicht keine SMART-Werte durch. Lesefehler und Dateisystemfehler zeigen Probleme trotzdem an.")
+                        Text("Mehr Werte gibt das USB-Gehäuse nicht her.")
                     }
                 }
                 .glasZeile()
@@ -889,7 +885,7 @@ struct ComposeAbschnittAnsicht: View {
                 } header: {
                     Text(stand?.file ?? "Compose")
                 } footer: {
-                    Text("Nur dieser Dienst. Vor dem Übernehmen prüft der Server die Datei, dass sich sonst nichts ändert, und ob Compose sie akzeptiert. Startet der Dienst nicht, kommt der alte Abschnitt zurück.")
+                    Text("Startet der Dienst damit nicht, kommt die alte Fassung zurück.")
                 }
                 .glasZeile()
             }
@@ -994,7 +990,7 @@ struct NeuerDienstAnsicht: View {
             } header: {
                 Text("Compose")
             } footer: {
-                Text("Wie in einer Compose-Datei, ganz links mit dem Namen beginnend. Ordner mit ./ liegen neben der Compose-Datei. Startet der Dienst nicht, wird er wieder entfernt.")
+                Text("Ganz links mit dem Namen beginnen. Startet der Dienst nicht, wird er wieder entfernt.")
             }
             .glasZeile()
         }
@@ -1180,8 +1176,6 @@ struct NachtwartungAnsicht: View {
                 } footer: {
                     if stand.enabled, let naechste = stand.next {
                         Text("Nächster Lauf \(Date(timeIntervalSince1970: TimeInterval(naechste)).formatted(date: .abbreviated, time: .shortened)).")
-                    } else {
-                        Text("Aus. Nichts passiert von selbst.")
                     }
                 }
                 .glasZeile()
@@ -1195,7 +1189,7 @@ struct NachtwartungAnsicht: View {
                 } header: {
                     Text("Was passiert")
                 } footer: {
-                    Text("Container aktualisiert Watchtower. Die Nachtwartung kümmert sich ums System — am besten nach Watchtower legen.")
+                    Text("Container aktualisiert Watchtower.")
                 }
                 .glasZeile()
                 .disabled(!stand.enabled)

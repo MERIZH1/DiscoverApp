@@ -246,7 +246,7 @@ struct DateienAnsicht: View {
 
     @ViewBuilder private func zeile(_ eintrag: DateiEintrag, unter: String) -> some View {
         if modus.isEditing {
-            DateiZeile(eintrag: eintrag, unter: unter)
+            DateiEintragZeile(eintrag: eintrag, unter: unter)
                 .selectionDisabled(eintrag.fest)
                 .opacity(eintrag.fest ? 0.4 : 1)
         } else {
@@ -254,14 +254,14 @@ struct DateienAnsicht: View {
                 if eintrag.folder {
                     NavigationLink { DateienAnsicht(pfad: eintrag.path, titel: eintrag.titel) } label: {
                         HStack(spacing: 8) {
-                            DateiZeile(eintrag: eintrag, unter: unter)
+                            DateiEintragZeile(eintrag: eintrag, unter: unter)
                             knopf(eintrag)
                         }
                     }
                 } else {
                     HStack(spacing: 8) {
                         Button { werk.oeffne(eintrag, hub) } label: {
-                            DateiZeile(eintrag: eintrag, unter: unter).contentShape(.rect)
+                            DateiEintragZeile(eintrag: eintrag, unter: unter).contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         knopf(eintrag)
@@ -456,7 +456,7 @@ struct DateienAnsicht: View {
 
 // MARK: - Bausteine
 
-struct DateiZeile: View {
+struct DateiEintragZeile: View {
     let eintrag: DateiEintrag
     let unter: String
 
@@ -688,7 +688,7 @@ private struct OrdnerWahlSeite: View {
                         NavigationLink {
                             OrdnerWahlSeite(pfad: ziel.path, titel: ziel.titel, eintraege: eintraege, schliessen: schliessen, bewegen: bewegen)
                         } label: {
-                            DateiZeile(eintrag: ziel, unter: "")
+                            DateiEintragZeile(eintrag: ziel, unter: "")
                         }
                     }
                 }

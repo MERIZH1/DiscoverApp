@@ -98,7 +98,7 @@ struct KontenAnsicht: View {
                     Text("\(aktiv.count) Konten")
                 } footer: {
                     if let dienste = stand.serviceAccounts, dienste > 0 {
-                        Text("\(dienste) Dienstkonten (Outposts, Hub) sind ausgeblendet.")
+                        Text("\(dienste) Dienstkonten ausgeblendet.")
                     }
                 }
                 .glasZeile()
@@ -246,7 +246,7 @@ struct KontoDetail: View {
                 } header: {
                     Text("Gruppen")
                 } footer: {
-                    Text("Gruppen mit Krone machen zum Verwalter von Authentik. Welche Gruppe welche App öffnen darf, regeln die Anwendungen in Authentik.")
+                    Text("Gruppen mit Krone machen zum Verwalter.")
                 }
                 .glasZeile()
 
@@ -436,7 +436,7 @@ struct NeuesKontoAnsicht: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             } footer: {
-                Text("Das Passwort erzeugt der Hub und zeigt es dir einmal.")
+                Text("Das Passwort siehst du nach dem Anlegen.")
             }
             Section("Gruppen") {
                 ForEach(gruppen) { gruppe in

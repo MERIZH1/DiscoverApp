@@ -374,8 +374,6 @@ struct ReleaseAuswahl: View {
                             Text("\(aufloesung)p").tag(aufloesung)
                         }
                     }
-                } footer: {
-                    Text("Die Filter gelten auch beim nächsten Mal und im Web.")
                 }
                 .glasZeile()
                 .onChange(of: [nurPassende ? "1" : "0", sprache, aufloesung]) { speichereFilter() }

@@ -482,7 +482,7 @@ struct TitelDetail: View {
         } header: {
             Text("Einstellungen")
         } footer: {
-            Text("Ein anderes Profil gilt für künftige Downloads; vorhandene Dateien bleiben, bis eine bessere Version gefunden wird.")
+            Text("Ein anderes Profil gilt für künftige Downloads.")
         }
         .glasZeile()
     }

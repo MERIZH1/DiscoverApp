@@ -136,7 +136,7 @@ struct DiensteAnsicht: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(offen ? "Zuklappen" : "Aufklappen")
                 } footer: {
-                    if !offen { Text("Absichtlich gestoppt oder als Einmal-Job fertig. Der Server startet sie nicht von selbst neu.") }
+                    if !offen { Text("Bleiben aus, bis du sie startest.") }
                 }
                 .glasZeile()
             }
@@ -317,8 +317,6 @@ struct DienstDetail: View {
                     }
                 } header: {
                     Text("Öffnen als")
-                } footer: {
-                    Text("Der Hub meldet dich bei Seerr automatisch an. Hier wählst du ein anderes Konto, etwa für Besuch.")
                 }
                 .glasZeile()
             }
@@ -539,10 +537,6 @@ struct KatalogDetail: View {
                 if let stand { Text(stand).font(.footnote).foregroundStyle(.secondary) }
             } header: {
                 Text("Installation")
-            } footer: {
-                if !app.installiert && !app.vorhanden {
-                    Text("Vorher prüft der Hub Port, Speicherplatz und Abhängigkeiten. Nichts wird ohne diese Prüfung angelegt.")
-                }
             }
             .glasZeile()
 
@@ -640,7 +634,7 @@ struct UpdateListe: View {
                     }
                 }
             } footer: {
-                Text("Vor jedem Update legt der Hub einen Rückfallpunkt an. Geht etwas schief, wird automatisch zurückgerollt.")
+                Text("Klappt ein Update nicht, kommt die alte Version zurück.")
             }
             .glasZeile()
 
@@ -708,7 +702,7 @@ struct UpdateListe: View {
             } header: {
                 Text("Container")
             } footer: {
-                Text("Lange tippen: von Watchtower ausnehmen oder aufnehmen, ein Update zurücknehmen.")
+                Text("Lange tippen für mehr.")
             }
             .glasZeile()
         }

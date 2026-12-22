@@ -540,7 +540,7 @@ struct ZentraleAnsicht: View {
             } header: {
                 Text("Assistent")
             } footer: {
-                Text("Schreib in eigenen Worten, was passieren soll. Nichts läuft ohne deine Bestätigung.")
+                Text("Nichts läuft ohne deine Bestätigung.")
             }
             .glasZeile()
 
@@ -567,7 +567,7 @@ struct ZentraleAnsicht: View {
                 } header: {
                     Text("Autopilot")
                 } footer: {
-                    Text("Erkennen läuft immer. Eingreifen darf der Server nur bei Regeln, die du hier einschaltest.")
+                    Text("Der Server greift nur bei eingeschalteten Regeln ein.")
                 }
                 .glasZeile()
             }
@@ -767,7 +767,7 @@ struct ProfilAnsicht: View {
                     } header: {
                         Text("Aufs Handy (ntfy)")
                     } footer: {
-                        Text("In der ntfy-App diesen Server und dieses Thema abonnieren. Warnungen kommen dann sofort — auch wenn die App geschlossen ist. Ein Tipp darauf öffnet die Zentrale. Neue Folgen und Filme kommen über denselben Kanal.")
+                        Text("In der ntfy-App diesen Server und dieses Thema abonnieren.")
                     }
                     .glasZeile()
                 }
@@ -802,10 +802,6 @@ struct ProfilAnsicht: View {
                     }
                 } header: {
                     Text("Hub")
-                } footer: {
-                    if hub.istAdmin {
-                        Text("Stürzt die App ab, meldet iOS das beim nächsten Start. Die Berichte gehen an den Hub, nicht an Apple.")
-                    }
                 }
                 .glasZeile()
                 .task {

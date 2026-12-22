@@ -477,7 +477,7 @@ struct AufraeumenAnsicht: View {
                     }
                     .padding(.vertical, 6)
                 } footer: {
-                    Text("Vorschlag heißt: Alle, die angefangen haben, sind durch – oder seit über vier Monaten hat niemand reingeschaut. Gezählt werden alle Jellyfin-Konten.")
+                    Text("Vorgeschlagen wird, was alle zu Ende gesehen haben oder seit vier Monaten niemand.")
                 }
                 .glasZeile()
 

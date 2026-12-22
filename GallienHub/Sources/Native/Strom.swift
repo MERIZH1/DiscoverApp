@@ -99,7 +99,7 @@ struct StromAnsicht: View {
             }
         } footer: {
             if let jetzt = stand.now, let cpu = jetzt.cpuWatts {
-                Text("Prozessor gemessen \(Self.watt(cpu)), dazu \(Self.watt(stand.tariff.extraWatts)) geschätzt für Platten, Board und Netzteil.")
+                Text("Prozessor gemessen \(Self.watt(cpu)), dazu \(Self.watt(stand.tariff.extraWatts)) geschätzt für den Rest.")
             }
         }
         .glasZeile()
@@ -200,7 +200,7 @@ struct StromAnsicht: View {
         } header: {
             Text("Tarif je kWh")
         } footer: {
-            Text("Gemessen wird nur der Prozessor. Der Zuschlag schätzt den Rest des Servers — mit einem Steckdosen-Messgerät lässt er sich genau einstellen.")
+            Text("Der Zuschlag steht für alles außer dem Prozessor.")
         }
         .glasZeile()
     }
