@@ -78,6 +78,22 @@ final class DiscoverSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["player.close"].firstMatch.waitForExistence(timeout: 8), "Player geht nicht auf")
     }
 
+    /// Zeile in einer Liste. Der Mini-Player zeigt nach dem Start den zuletzt gehörten Song und heißt dann genauso:
+    /// `firstMatch` traf ihn und öffnete nur den Player, statt den Song zu starten.
+    private func zeile(_ name: String) -> XCUIElement {
+        let alle = app.staticTexts.matching(NSPredicate(format: "label == %@", name))
+        let mini = app.descendants(matching: .any).matching(identifier: "mini.player").firstMatch
+        for _ in 0..<20 {
+            let leiste = mini.exists ? mini.frame : .zero
+            for i in 0..<min(alle.count, 6) {
+                let e = alle.element(boundBy: i)
+                if e.exists, !leiste.contains(CGPoint(x: e.frame.midX, y: e.frame.midY)) { return e }
+            }
+            sleep(1)
+        }
+        return alle.firstMatch
+    }
+
     private func zurueck() {
         let b = app.navigationBars.buttons["BackButton"].firstMatch
         (b.exists ? b : app.navigationBars.buttons.firstMatch).tap()
@@ -89,7 +105,7 @@ final class DiscoverSmokeTests: XCTestCase {
         let liste = app.staticTexts["Playlist 2"].firstMatch
         XCTAssertTrue(liste.waitForExistence(timeout: 20))
         liste.tap()
-        let song = app.staticTexts["Song 2"].firstMatch
+        let song = zeile("Song 2")
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
         sleep(3)
@@ -148,7 +164,7 @@ final class DiscoverSmokeTests: XCTestCase {
         if liste.waitForExistence(timeout: 8) {
             liste.tap()
             shot("07-playlist")
-            let song = app.staticTexts["Song 2"].firstMatch
+            let song = zeile("Song 2")
             if song.waitForExistence(timeout: 8) {
                 song.tap()
                 shot("08-minispieler")
@@ -164,7 +180,7 @@ final class DiscoverSmokeTests: XCTestCase {
         let liste = app.staticTexts["Playlist 2"].firstMatch
         XCTAssertTrue(liste.waitForExistence(timeout: 20))
         liste.tap()
-        let song = app.staticTexts["Song 2"].firstMatch
+        let song = zeile("Song 2")
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
         shot("20-spielt")
@@ -223,7 +239,7 @@ final class DiscoverSmokeTests: XCTestCase {
         let liste = app.staticTexts["Playlist 2"].firstMatch
         XCTAssertTrue(liste.waitForExistence(timeout: 20))
         liste.tap()
-        let song = app.staticTexts["Song 2"].firstMatch
+        let song = zeile("Song 2")
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
         sleep(6)
@@ -255,7 +271,7 @@ final class DiscoverSmokeTests: XCTestCase {
         let liste = app.staticTexts["Playlist 2"].firstMatch
         XCTAssertTrue(liste.waitForExistence(timeout: 20))
         liste.tap()
-        let song = app.staticTexts["Song 2"].firstMatch
+        let song = zeile("Song 2")
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
         playerOeffnen()
@@ -349,7 +365,7 @@ final class DiscoverSmokeTests: XCTestCase {
         XCTAssertTrue(liste.waitForExistence(timeout: 20))
         liste.tap()
         shot("42-sonderdesign-playlist")
-        let song = app.staticTexts["Song 2"].firstMatch
+        let song = zeile("Song 2")
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
         playerOeffnen()
@@ -523,7 +539,7 @@ final class DiscoverSmokeTests: XCTestCase {
         feld.tap()
         feld.typeText("Tot")
         app.keyboards.buttons["search"].firstMatch.tap()
-        let song = app.staticTexts["Toter Song"].firstMatch
+        let song = zeile("Toter Song")
         XCTAssertTrue(song.waitForExistence(timeout: 10))
         song.tap()
         sleep(8)

@@ -5,7 +5,7 @@ Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 
 ## v1.1.73 — Liquid Glass wie in Apples Apps
 - Der Mini-Player sitzt an der Tab-Leiste wie in Apples Musik-App und rutscht beim Scrollen in die Leiste. Der Ring um Play zeigt den Fortschritt.
-- Suchen ist ein eigener runder Knopf rechts, das Suchfeld sitzt unten über der Tastatur.
+- Die Suche nutzt Apples eigenes Suchfeld, die Filter schweben darunter.
 - Titelleisten, Zurück-Knopf und Fenster sind Apples eigene. Der Inhalt läuft unter den Leisten durch.
 - Glas gibt es nur noch für Knöpfe und Leisten, die über dem Inhalt schweben. Play, Zurück und Weiter im Player sind groß und ohne Rahmen.
 - Ecken haben überall dieselben drei Stufen. Alben in der Suche haben eckige statt runde Cover.
