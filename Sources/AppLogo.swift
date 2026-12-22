@@ -133,7 +133,6 @@ struct AppLogoPicker: View {
     private let cols = [GridItem(.adaptive(minimum: 56), spacing: 12)]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("App-Logo").font(.system(size: 15)).foregroundStyle(Theme.text)
             Text("Symbol auf dem Home-Bildschirm. Gilt für dein Profil, auch am PC.")
                 .font(.caption2).foregroundStyle(Theme.mute)
             LazyVGrid(columns: cols, alignment: .leading, spacing: 12) {

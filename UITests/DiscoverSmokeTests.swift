@@ -114,6 +114,8 @@ final class DiscoverSmokeTests: XCTestCase {
         app.swipeDown()
         sleep(1)
         let geraete = app.buttons["Wiedergabe-Gerät"].firstMatch
+        // Eingeklappt zeigt der Mini-Player den Knopf absichtlich nicht; ein Wischen klappt ihn nicht immer aus
+        if !geraete.waitForExistence(timeout: 3) { app.swipeDown() }
         XCTAssertTrue(geraete.waitForExistence(timeout: 5), "Geräte-Knopf fehlt")
         geraete.tap()
         shot("71-geraete")
