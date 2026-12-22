@@ -2586,12 +2586,18 @@ struct SearchView: View {
             busy = true
             let r = try? await app.api.search(q)
             if Task.isCancelled { return }
-            if let r { res = r }
+            if let r { res = r; ytFassungen = []; ytArten = [] }     // die alten YouTube-Treffer gehören zur alten Suche
             searchFailed = r == nil; busy = false
             // Tippen beendet: oberste Treffer vorbereiten, der erste Start kostet sonst ~4 s
             try? await Task.sleep(nanoseconds: 700_000_000)
             if Task.isCancelled { return }
-            if let t = r?.tracks, !t.isEmpty { await app.api.prewarmPlaylist(Array(t.prefix(3))) }
+            guard let r else { return }
+            let api = app.api
+            if let t = r.tracks, !t.isEmpty { Task { await api.prewarmPlaylist(Array(t.prefix(3))) } }
+            // „Auf YouTube“ auch ohne Enter: Songs, die Spotify nicht kennt, stehen nur dort
+            let yt = await api.searchYouTube(q)
+            if Task.isCancelled { return }
+            ytFassungen = yt.tracks; ytArten = yt.arten
         }
     }
 }
