@@ -535,6 +535,30 @@ final class DiscoverSmokeTests: XCTestCase {
         XCTAssertFalse(banner.exists, "Einblendung noch da, obwohl das Video zu Ende lief")
     }
 
+    /// Kennt Spotify den Song nicht, steht der genaue YouTube-Treffer oben in „Songs“, auch ohne Enter.
+    func testSucheYouTube() {
+        tab("Suchen")
+        let feld = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
+        XCTAssertTrue(feld.waitForExistence(timeout: 10))
+        feld.tap()
+        feld.typeText("Cover")
+        let treffer = app.staticTexts["Cover aus dem Studio"].firstMatch
+        XCTAssertTrue(treffer.waitForExistence(timeout: 12), "YouTube-Treffer fehlt beim Tippen")
+        app.keyboards.buttons["search"].firstMatch.tap()
+        sleep(3)
+        shot("35-suche-youtube")
+        let song = app.staticTexts["Song 1"].firstMatch
+        XCTAssertTrue(treffer.exists && song.exists && treffer.frame.minY < song.frame.minY, "YouTube-Treffer steht nicht oben")
+        let alle = app.buttons["Alle anzeigen"].firstMatch
+        for _ in 0..<3 where !alle.isHittable { app.swipeUp() }
+        shot("36-suche-alle-knopf")
+        alle.tap()
+        sleep(1)
+        shot("37-suche-alle-songs")
+        XCTAssertFalse(alle.exists, "„Alle anzeigen“ wechselt nicht auf Songs")
+        XCTAssertTrue(app.staticTexts["Song 8"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     /// Song ohne Ton und ohne Nachfolger: Der Player darf nicht behaupten, er spiele.
     func testToterSong() {
         tab("Suchen")

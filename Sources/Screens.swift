@@ -2220,6 +2220,7 @@ struct SearchView: View {
     @State private var showMultiAdd = false
     @State private var ytFassungen: [Track] = []     // Abschnitt „Auf YouTube“ (lädt nach der Suche nach)
     @State private var ytArten: [String] = []
+    @State private var ytOben = 0                   // so viele davon stehen ganz oben in „Songs“
     private var allResultTracks: [Track] { (res?.tracks ?? []) + (res?.local ?? []) }
     private var selectedTracks: [Track] { allResultTracks.filter { selected.contains($0.uri) } }
     private func toggleSel(_ uri: String) {
@@ -2386,14 +2387,7 @@ struct SearchView: View {
                 SectionHeader("Top-Ergebnis")
                 TopHitCard(hit: hit)
             }
-            if scope == "all" || scope == "tracks", let tracks = r.tracks, !tracks.isEmpty {
-                SectionHeader("Songs")
-                songRows(tracks, context: "Suche", limit: scope == "tracks" ? 50 : 6)
-            }
-            if scope == "all" || scope == "tracks", !ytFassungen.isEmpty {
-                SectionHeader("Auf YouTube")
-                ytRows(ytFassungen, arten: ytArten)
-            }
+            if scope == "all" || scope == "tracks" { songsUndYouTube(r.tracks ?? []) }
             if scope == "all" || scope == "playlists", let pls = r.playlists, !pls.isEmpty {
                 SectionHeader("Playlists"); CardRows(cards: pls)
             }
@@ -2415,6 +2409,26 @@ struct SearchView: View {
             }
         }.padding(.bottom, 24).padding(.top, 4)
     }
+    /// „Songs“ (genaue YouTube-Treffer zuerst, wenn Spotify den Song nicht kennt) und der Rest „Auf YouTube“.
+    @ViewBuilder private func songsUndYouTube(_ tracks: [Track]) -> some View {
+        if !tracks.isEmpty || ytOben > 0 {
+            SectionHeader("Songs")
+            if ytOben > 0 { ytRows(Array(ytFassungen.prefix(ytOben)), arten: ytArten) }
+            songRows(tracks, context: "Suche", limit: scope == "tracks" ? 50 : 6 - ytOben)
+            if scope == "all", tracks.count + ytOben > 6 {
+                Button { dismissSearchKeyboard(); scope = "tracks" } label: {
+                    Text("Alle anzeigen")
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.sub)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .overlay(Capsule().stroke(Theme.mute.opacity(0.6), lineWidth: 1))
+                }.buttonStyle(.pressable).padding(.horizontal)
+            }
+        }
+        if ytFassungen.count > ytOben {
+            SectionHeader("Auf YouTube")
+            ytRows(Array(ytFassungen.dropFirst(ytOben)), arten: Array(ytArten.dropFirst(ytOben)))
+        }
+    }
     @ViewBuilder private func songRows(_ list: [Track], context: String, limit: Int) -> some View {
         LazyVStack(spacing: 0) {       // eigene Spalte: Die 18 pt Abstand gelten zwischen den Abschnitten, nicht zwischen Songs
             ForEach(Array(list.prefix(limit).enumerated()), id: \.offset) { i, t in
@@ -2427,7 +2441,7 @@ struct SearchView: View {
     }
     /// Weitere Fassungen von YouTube: Art (Live, Remix, Akustik …) und Länge sichtbar, spielt genau dieses Video.
     @ViewBuilder private func ytRows(_ list: [Track], arten: [String]) -> some View {
-        ForEach(Array(list.enumerated()), id: \.offset) { i, t in
+        LazyVStack(spacing: 0) { ForEach(Array(list.enumerated()), id: \.offset) { i, t in
             Button { tapTrack(t, in: list, at: i, context: "Suche") } label: {
                 HStack(spacing: 12) {
                     Artwork(url: t.image, size: 48, corner: Ecke.klein)
@@ -2444,11 +2458,11 @@ struct SearchView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                }.padding(.vertical, 4).padding(.horizontal).contentShape(Rectangle())
+                }.padding(.vertical, 9).padding(.horizontal).contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
             .contextMenu { TrackMenu(track: t).equatable() }
-        }
+        } }
     }
     /// Tap auf eine Song-Zeile: im Auswahl-Modus toggeln, sonst abspielen.
     /// Ausgelagert, damit die SearchView.body nicht zu komplex zum Typchecken wird.
@@ -2503,7 +2517,7 @@ struct SearchView: View {
         if isYouTubeURL(q) { addYTFind(q); return }
         if isSpotifyURL(q) { handleSpotifyLink(q); return }
         busy = true
-        ytFassungen = []; ytArten = []
+        ytFassungen = []; ytArten = []; ytOben = 0
         Task {
             let r = try? await app.api.search(q)
             if let r { res = r }
@@ -2512,7 +2526,7 @@ struct SearchView: View {
             // „Auf YouTube“ lädt nach, damit die Suche selbst nicht wartet
             let yt = await app.api.searchYouTube(q)
             guard query.trimmingCharacters(in: .whitespaces) == q else { return }
-            ytFassungen = yt.tracks; ytArten = yt.arten
+            ytFassungen = yt.tracks; ytArten = yt.arten; ytOben = yt.oben
         }
     }
     private func isYouTubeURL(_ s: String) -> Bool {
@@ -2586,7 +2600,7 @@ struct SearchView: View {
             busy = true
             let r = try? await app.api.search(q)
             if Task.isCancelled { return }
-            if let r { res = r; ytFassungen = []; ytArten = [] }     // die alten YouTube-Treffer gehören zur alten Suche
+            if let r { res = r; ytFassungen = []; ytArten = []; ytOben = 0 }     // die alten YouTube-Treffer gehören zur alten Suche
             searchFailed = r == nil; busy = false
             // Tippen beendet: oberste Treffer vorbereiten, der erste Start kostet sonst ~4 s
             try? await Task.sleep(nanoseconds: 700_000_000)
@@ -2597,7 +2611,7 @@ struct SearchView: View {
             // „Auf YouTube“ auch ohne Enter: Songs, die Spotify nicht kennt, stehen nur dort
             let yt = await api.searchYouTube(q)
             if Task.isCancelled { return }
-            ytFassungen = yt.tracks; ytArten = yt.arten
+            ytFassungen = yt.tracks; ytArten = yt.arten; ytOben = yt.oben
         }
     }
 }

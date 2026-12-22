@@ -129,6 +129,13 @@ def route(path, q):
     if path.startswith("/api/playlist/"):
         uri = unquote(path[len("/api/playlist/"):])
         return {"name": "Playlist", "tracks": [track(i) for i in REIHENFOLGE.get(uri, range(1, 101))]}
+    if path == "/api/search/youtube":
+        if not q.get("q", [""])[0].startswith("Cover"):
+            return {"zeigen": False, "tracks": []}
+        def video(n, name, voll):
+            return {"uri": f"yt:testvideo{n:02d}", "videoId": f"testvideo{n:02d}", "name": name, "artist": "Kuenstler 9", "album": "",
+                    "image": f"/cover/{n}.png", "duration_ms": 181000, "art": "Live", "voll": voll}
+        return {"zeigen": True, "direkt": True, "tracks": [video(1, "Cover aus dem Studio", True), video(2, "Anderer Mitschnitt", False)]}
     if path == "/api/search":
         if q.get("q", [""])[0].startswith("Buch"):
             return {"tracks": [], "artists": [], "albums": [], "playlists": [],

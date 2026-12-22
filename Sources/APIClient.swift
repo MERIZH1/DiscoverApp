@@ -636,14 +636,17 @@ final class APIClient: ObservableObject {
 
     /// Abschnitt „Auf YouTube“ unter den Songs: weitere Fassungen (Remix, Live, Akustik …).
     /// Leer, wenn die Suche nicht nach einem Song aussieht (z. B. nur Künstlername).
-    func searchYouTube(_ query: String) async -> (tracks: [Track], arten: [String]) {
+    /// `oben`: So viele Treffer gehören ganz oben in „Songs“ (Spotify kennt den Song nicht, YouTube hat ihn genau).
+    func searchYouTube(_ query: String) async -> (tracks: [Track], arten: [String], oben: Int) {
         struct R: Decodable { let zeigen: Bool?; let tracks: [Track]? }
-        struct A: Decodable { struct Art: Decodable { let art: String? }; let tracks: [Art]? }
+        struct A: Decodable { struct Art: Decodable { let art: String?; let voll: Bool? }; let tracks: [Art]?; let direkt: Bool? }
         guard let d = try? await data("/api/search/youtube?q=" + enc(query)),
               let r = try? JSONDecoder().decode(R.self, from: d), r.zeigen == true,
-              let ts = r.tracks, !ts.isEmpty else { return ([], []) }
-        let a = (try? JSONDecoder().decode(A.self, from: d))?.tracks?.map { $0.art ?? "Video" } ?? []
-        return (ts, ts.indices.map { $0 < a.count ? a[$0] : "Video" })
+              let ts = r.tracks, !ts.isEmpty else { return ([], [], 0) }
+        let zusatz = try? JSONDecoder().decode(A.self, from: d)
+        let a = zusatz?.tracks ?? []
+        let oben = zusatz?.direkt == true ? min(ts.count, a.prefix(2).prefix { $0.voll == true }.count) : 0
+        return (ts, ts.indices.map { $0 < a.count ? a[$0].art ?? "Video" : "Video" }, oben)
     }
 
     func lyrics(title: String, artist: String, duration: Int) async throws -> Lyrics {

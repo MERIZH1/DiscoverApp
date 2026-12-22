@@ -6,7 +6,7 @@ Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 ## v1.1.73 — Liquid Glass wie in Apples Apps
 - Der Mini-Player sitzt an der Tab-Leiste wie in Apples Musik-App und rutscht beim Scrollen in die Leiste. Der Ring um Play zeigt den Fortschritt.
 - Die Suche nutzt Apples eigenes Suchfeld, die Filter schweben darunter.
-- Kennt Spotify einen Song nicht (z. B. ein Cover aus der BBC Live Lounge), zeigt die Suche ihn unter „Auf YouTube“, auch ohne Enter.
+- Kennt Spotify einen Song nicht (z. B. ein Cover aus der BBC Live Lounge), zeigt die Suche ihn von YouTube ganz oben in „Songs“, auch ohne Enter. „Alle anzeigen“ öffnet die ganze Songliste.
 - Titelleisten, Zurück-Knopf und Fenster sind Apples eigene. Der Inhalt läuft unter den Leisten durch.
 - Glas gibt es nur noch für Knöpfe und Leisten, die über dem Inhalt schweben. Play, Zurück und Weiter im Player sind groß und ohne Rahmen.
 - Beim Scrollen in Playlists läuft der Farbverlauf mit weg, der Name steht dann oben in der Leiste.
