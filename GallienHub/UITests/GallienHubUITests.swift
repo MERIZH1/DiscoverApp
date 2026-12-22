@@ -37,6 +37,8 @@ final class GallienHubUITests: XCTestCase {
         XCTAssertTrue(zeile.waitForExistence(timeout: 15), "Bazarr fehlt in der Liste")
         zeile.tap()
         let knopf = app.buttons["Neu starten"].firstMatch
+        // Erst die Seite aufgehen lassen, sonst wischt der Test am Knopf vorbei.
+        _ = knopf.waitForExistence(timeout: 5)
         var versuche = 0
         while !knopf.exists || !knopf.isHittable, versuche < 8 { app.swipeUp(); versuche += 1 }
         knopf.tap()

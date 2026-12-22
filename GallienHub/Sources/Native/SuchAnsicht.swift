@@ -41,6 +41,7 @@ struct SuchAnsicht: View {
             Ziel(id: "dateien", titel: "Dateien", symbol: "folder") { $0.vorfuehren("dateien") },
             Ziel(id: "server", titel: "Hardware", symbol: "cpu") { $0.bereich = .server },
         ]
+            .filter { $0.id != "dateien" || hub.istAdmin }
         guard !begriff.isEmpty else { return alle }
         return alle.filter { $0.titel.localizedCaseInsensitiveContains(begriff) }
     }
