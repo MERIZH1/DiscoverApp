@@ -71,8 +71,9 @@ final class PegelMerker {
     }
 
     /// Nur Gemessenes merken; Ungemessenes wird beim nächsten Mal wieder gefragt.
-    func merken(_ uri: String, _ r: StreamURLResponse) {
-        guard !uri.isEmpty, let g = r.gain, g > 0, r.lufs != nil, werte[uri] != g else { return }
+    func merken(_ uri: String, _ r: StreamURLResponse) { merken(uri, gain: r.gain, lufs: r.lufs) }
+    func merken(_ uri: String, gain: Double?, lufs: Double?) {
+        guard !uri.isEmpty, let g = gain, g > 0, lufs != nil, werte[uri] != g else { return }
         if werte.count > 3000 { werte.removeAll() }
         werte[uri] = g
         UserDefaults.standard.set(werte, forKey: "songPegelLaut")

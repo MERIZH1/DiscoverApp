@@ -1300,6 +1300,10 @@ final class PlayerController: ObservableObject {
         let ext = prebufExt(mime: resp.mimeType, urlExt: resp.url?.pathExtension)
         let dest = prebufDir.appendingPathComponent(prebufKey(t.uri) + "." + ext)
         guard (try? data.write(to: dest)) != nil else { return }
+        // Beim Abspielen soll die Lautstärke schon feststehen
+        if normalisieren, r.source == "youtube", !PegelMerker.shared.kennt(t.uri) {
+            await api.pegelHolen(uri: t.uri, videoId: r.videoId ?? "")
+        }
         prebuf[t.uri] = dest
     }
     private func prebufExt(mime: String?, urlExt: String?) -> String {
@@ -1894,6 +1898,10 @@ final class PlayerController: ObservableObject {
             do {
                 let started = Date()
                 let r = try await api.streamURL(for: track)
+                // Zum ersten Mal gehört: Lautheit holen, bevor der erste Ton kommt. Der Server holt dabei auch die Adresse.
+                if r.ok, normalisieren, r.source == "youtube", !PegelMerker.shared.kennt(track.uri) {
+                    await api.pegelHolen(uri: track.uri, videoId: r.videoId ?? "")
+                }
                 guard myIndex == index, !isRadio else { return }
                 guard r.ok, let rel = r.url, let url = api.absoluteURL(rel) else {
                     loading = false
@@ -1920,7 +1928,8 @@ final class PlayerController: ObservableObject {
                 var first = url
                 hlsFallback = nil
                 // Klangraum und Anheben brauchen den Tap, also die Datei: HLS nur, wenn beide gerade nichts täten
-                let anheben = normalisieren && PegelMerker.shared.faktor(track.uri) != nil
+                // (unter 1,5 dB Unterschied lohnt der langsamere Start nicht)
+                let anheben = normalisieren && (PegelMerker.shared.faktor(track.uri) ?? 1) > 1.19
                 if let h = r.hls, eqPreset.isFlat, !anheben, klangraumStaerke() < 0.05, let hu = api.absoluteURL(h) {
                     first = hu
                     hlsFallback = (track.uri, url)

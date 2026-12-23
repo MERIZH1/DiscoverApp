@@ -244,6 +244,26 @@ final class DiscoverSmokeTests: XCTestCase {
         XCTAssertEqual(app.buttons["player.play"].firstMatch.value as? String, "spielt")
     }
 
+    /// Leiser Song, den noch keiner gehört hat (23.12.2026): Die App holt die Lautheit vor dem ersten Ton und nimmt
+    /// dann die Datei statt HLS. Vorher klang er beim ersten Mal leise.
+    func testGleichLautErstesMal() {
+        tab("Bibliothek")
+        let liste = app.staticTexts["Playlist 2"].firstMatch
+        XCTAssertTrue(liste.waitForExistence(timeout: 20))
+        liste.tap()
+        let song = zeile("Song 7")
+        XCTAssertTrue(song.waitForExistence(timeout: 10))
+        song.tap()
+        var z = zaehler()
+        for _ in 0..<20 where (z["stelle Song 7"] ?? 0) < 4 {
+            sleep(1)
+            z = zaehler()
+        }
+        XCTAssertGreaterThanOrEqual(z["stelle Song 7"] ?? 0, 4, "Neuer leiser Song läuft nicht")
+        XCTAssertGreaterThan(z["neuer Song Lautheit"] ?? 0, 0, "Lautheit nicht geholt")
+        XCTAssertGreaterThan(z["neuer Song als Datei"] ?? 0, 0, "Lief als HLS, also nicht angehoben")
+    }
+
     private func zaehler() -> [String: Int] {
         var out: [String: Int] = [:]
         let done = DispatchSemaphore(value: 0)

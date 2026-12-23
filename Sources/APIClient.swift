@@ -689,6 +689,18 @@ final class APIClient: ObservableObject {
         return r
     }
 
+    /// Lautheit eines Songs, den der Server noch nicht kennt: Er fragt YouTube und antwortet nach höchstens 1,8 s.
+    /// Hier ist nach 2,5 s Schluss, ohne zweiten Versuch: Der Start wartet darauf.
+    func pegelHolen(uri: String, videoId: String) async {
+        struct R: Decodable { let lufs: Double?; let gain: Double? }
+        guard videoId.count == 11, let url = URL(string: base + "/api/loudness/\(enc(videoId))?warte=1") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 2.5)
+        if let pid = profileId { req.setValue(pid, forHTTPHeaderField: "X-Profile-Id") }
+        guard let (d, _) = try? await URLSession.shared.data(for: req),
+              let r = try? JSONDecoder().decode(R.self, from: d) else { return }
+        PegelMerker.shared.merken(uri, gain: r.gain, lufs: r.lufs)
+    }
+
     // MARK: - YouTube-Match (Match fixen / andere Version)
     func ytLookup(_ t: Track) async -> [YTCandidate] {
         let body: [String: Any] = ["spotify_uri": t.uri, "name": t.name,

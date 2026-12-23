@@ -241,6 +241,13 @@ class H(BaseHTTPRequestHandler):
             a, b = int(r.group(1)), int(r.group(2))
             return self.send(FIXTURE[a:b + 1], "audio/mp4", 206, {
                 "Accept-Ranges": "bytes", "Content-Range": f"bytes {a}-{b}/{len(FIXTURE)}"})
+        if u.query == "neu=1":
+            ZAEHLER["neuer Song als Datei"] = 1
+        if u.path == "/api/loudness/neuerSong07":
+            ZAEHLER["neuer Song Lautheit"] = 1
+            time.sleep(0.5)
+            return self.send(json.dumps({"lufs": -16.0, "gain": 1.7783} if "warte=1" in u.query
+                                        else {"lufs": None, "gain": 1.0}).encode())
         if u.path in ("/audio.wav", "/laut.wav"):
             ton = LAUT if u.path == "/laut.wav" else AUDIO
             r = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
@@ -339,6 +346,10 @@ class H(BaseHTTPRequestHandler):
             # leiser Song, liegt als Datei vor: Die App hebt ihn an und begrenzt
             return self.send(json.dumps({"ok": True, "url": "/laut.wav", "source": "youtube", "videoId": "leiserSong1",
                                          "duration": 30, "lufs": -16.0, "gain": 1.7783}).encode())
+        if urlparse(self.path).path == "/api/stream-url" and b'"Song 7"' in body:
+            # leiser Song, zum ersten Mal gehört: Die Lautheit kommt erst auf Nachfrage (/api/loudness?warte=1)
+            return self.send(json.dumps({"ok": True, "url": "/laut.wav?neu=1", "hls": "/hls.m3u8", "source": "youtube",
+                                         "videoId": "neuerSong07", "duration": 30}).encode())
         if urlparse(self.path).path == "/api/stream-url":
             return self.send(json.dumps({"ok": True, "url": "/audio.wav", "hls": "/hls.m3u8", "source": "youtube",
                                          "duration": 60}).encode())
