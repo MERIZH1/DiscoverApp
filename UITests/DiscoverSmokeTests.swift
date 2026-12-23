@@ -492,15 +492,19 @@ final class DiscoverSmokeTests: XCTestCase {
         let zeile = { (name: String) in self.app.cells.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
         XCTAssertTrue(g3.waitForExistence(timeout: 8) || zeile("Song 3,").waitForExistence(timeout: 2), "Liste fehlt")
         shot("50-reihenfolge")
-        if g3.exists && g1.exists {
-            g3.press(forDuration: 0.6, thenDragTo: g1)
-        } else {
-            // Griff ohne eigenen Namen: rechts in der Zeile anfassen
-            let von = zeile("Song 3,").coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
-            let nach = zeile("Song 1,").coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.3))
-            von.press(forDuration: 0.6, thenDragTo: nach)
+        // Auf einem langsamen Mac greift das Ziehen manchmal nicht (23.12.2026: keine Anfrage am Server): höchstens 3 Versuche
+        for _ in 0..<3 {
+            if g3.exists && g1.exists {
+                g3.press(forDuration: 0.6, thenDragTo: g1)
+            } else {
+                // Griff ohne eigenen Namen: rechts in der Zeile anfassen
+                let von = zeile("Song 3,").coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+                let nach = zeile("Song 1,").coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.3))
+                von.press(forDuration: 0.6, thenDragTo: nach)
+            }
+            sleep(1)
+            if zeile("Song 3,").frame.minY < zeile("Song 2,").frame.minY { break }
         }
-        sleep(1)
         shot("51-reihenfolge-gezogen")
         app.buttons["sortieren.fertig"].firstMatch.tap()
         sleep(1)
