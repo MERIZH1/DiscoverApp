@@ -3,6 +3,15 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.79 — Warteschlange als Bogen
+- Die Warteschlange ist jetzt ein Bogen wie am PC: Der laufende Song liegt in der Mitte, die anderen rücken nach außen ein. Wischen dreht ihn, Antippen spielt den Song, nach 6 Sekunden geht es zum laufenden zurück.
+- Die zwei Pfeile oben zeigen die kommenden Songs als Liste zum Verschieben und Löschen.
+- Nichts scheint mehr hinter Symbolen durch: Der Inhalt läuft hinter Mini-Player und Tab-Leiste ins Dunkle, halbe Fenster sind dicht.
+- Der Hinweis „Server nicht erreichbar“ schiebt die Seite nach unten, statt Titel und Suchfeld zu verdecken.
+
+## v1.1.78 — Leise Songs lauter, laute unverändert
+- Leise Songs werden angehoben, schon beim ersten Hören. Leiser gestellt wird nichts mehr.
+
 ## v1.1.77 — Alle Songs gleich laut
 - Leise Aufnahmen (z. B. aus der BBC Live Lounge) spielt die App jetzt so laut wie die anderen Songs, laute etwas leiser. Ein Begrenzer verhindert, dass angehobene Songs verzerren.
 - „Lautstärke normalisieren“ in den Einstellungen wirkt damit auch am iPhone, vorher tat der Schalter dort nichts.
