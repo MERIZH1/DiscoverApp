@@ -40,6 +40,27 @@ extension View {
             .padding(.horizontal, 24)
     }
 
+    /// Halbe Blätter sind bei iOS durchsichtiges Glas. Über Listen schienen Cover und Symbole von darunter zwischen
+    /// den Zeilen durch (23.12.2026), darum dichtes Material.
+    func blattGrund() -> some View { presentationBackground(.ultraThickMaterial) }
+
+    /// Der Inhalt läuft hinter Mini-Player und Tab-Leiste ins Dunkle. Sonst ragen Cover neben den runden Enden der
+    /// Leisten heraus und Titel stehen hinter den Symbolen (23.12.2026).
+    func leistenVerlauf() -> some View {
+        overlay {
+            GeometryReader { g in
+                LinearGradient(stops: [.init(color: .black.opacity(0), location: 0),
+                                       .init(color: .black.opacity(0.7), location: 0.3),
+                                       .init(color: .black.opacity(0.94), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: g.safeAreaInsets.bottom + 14)
+                    .offset(y: g.size.height - 14)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     /// Mini-Player an der Tab-Leiste, wie in Apples Musik-App: sitzt darüber und rutscht beim Scrollen in die Leiste.
     @ViewBuilder
     func miniPlayer<Leiste: View>(an: Bool, @ViewBuilder leiste: () -> Leiste) -> some View {

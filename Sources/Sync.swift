@@ -453,7 +453,7 @@ struct DevicePickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).blattGrund()
         .task {
             loading = true
             devices = await sync.devices()

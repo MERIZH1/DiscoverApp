@@ -328,6 +328,6 @@ struct NoiseSheet: View {
                 Button(role: .close) { dismiss() } } }
             .onAppear { noise.loadAmbient() }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).blattGrund()
     }
 }

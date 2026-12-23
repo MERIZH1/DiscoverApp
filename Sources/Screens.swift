@@ -201,10 +201,10 @@ struct MainView: View {
 
     var body: some View {
         TabView(selection: $router.tab) {
-            Tab("Home", systemImage: "house.fill", value: TabRouter.Tab.home) { HomeView() }
-            Tab("Bibliothek", systemImage: "books.vertical.fill", value: TabRouter.Tab.library) { LibraryView() }
-            Tab("Radio", systemImage: "antenna.radiowaves.left.and.right", value: TabRouter.Tab.radio) { RadioView() }
-            Tab("Suchen", systemImage: "magnifyingglass", value: TabRouter.Tab.search, role: .search) { SearchView() }
+            Tab("Home", systemImage: "house.fill", value: TabRouter.Tab.home) { HomeView().leistenVerlauf() }
+            Tab("Bibliothek", systemImage: "books.vertical.fill", value: TabRouter.Tab.library) { LibraryView().leistenVerlauf() }
+            Tab("Radio", systemImage: "antenna.radiowaves.left.and.right", value: TabRouter.Tab.radio) { RadioView().leistenVerlauf() }
+            Tab("Suchen", systemImage: "magnifyingglass", value: TabRouter.Tab.search, role: .search) { SearchView().leistenVerlauf() }
         }
         .tint(Theme.text)
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -2714,6 +2714,7 @@ private struct TrackTargetView: View {
 /// Dasselbe Menü für Zeilen, die keine eigene Menü-Logik brauchen.
 private struct TrackContextMenu: ViewModifier {
     let track: Track
+    let ausSchlange: (() -> Void)?
     @State private var showArtist = false
     @State private var showAlbum = false
     @State private var showAddPlaylist = false
@@ -2725,6 +2726,11 @@ private struct TrackContextMenu: ViewModifier {
                 TrackMenu(track: track, onShowArtist: { showArtist = true }, onShowAlbum: { showAlbum = true },
                           onAddToPlaylist: { showAddPlaylist = true }, onSendToUser: { showSendUser = true },
                           onFixYTMatch: { showFixYT = true }).equatable()
+                if let ausSchlange {
+                    Section {
+                        Button(role: .destructive, action: ausSchlange) { Label("Aus Warteschlange entfernen", systemImage: "text.badge.minus") }
+                    }
+                }
             }
             .trackNavSheets(track: track, showArtist: $showArtist, showAlbum: $showAlbum, showAddPlaylist: $showAddPlaylist,
                             showSendUser: $showSendUser, showFixYT: $showFixYT)
@@ -2766,7 +2772,10 @@ private struct TrackNavSheets: ViewModifier {
     }
 }
 extension View {
-    func trackContextMenu(_ track: Track) -> some View { modifier(TrackContextMenu(track: track)) }
+    /// `ausSchlange`: nur in der Warteschlange, nimmt den Song dort heraus.
+    func trackContextMenu(_ track: Track, ausSchlange: (() -> Void)? = nil) -> some View {
+        modifier(TrackContextMenu(track: track, ausSchlange: ausSchlange))
+    }
     func trackNavSheets(track: Track, showArtist: Binding<Bool>, showAlbum: Binding<Bool>, showAddPlaylist: Binding<Bool>, showSendUser: Binding<Bool>, showFixYT: Binding<Bool>) -> some View {
         modifier(TrackNavSheets(track: track, showArtist: showArtist, showAlbum: showAlbum, showAddPlaylist: showAddPlaylist, showSendUser: showSendUser, showFixYT: showFixYT))
     }
@@ -3910,7 +3919,7 @@ struct ZuordnungKlaerenSheet: View {
             }
             .sheet(item: $fix) { t in YTMatchSheet(track: t).environmentObject(app).environmentObject(player) }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).blattGrund()
     }
 }
 
@@ -4008,7 +4017,7 @@ struct YouTubePlaylistExportSheet: View {
             .navigationTitle("YouTube Export").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).blattGrund()
         .presentationDragIndicator(.visible)
         .task { await loadStatus() }
     }
@@ -4624,19 +4633,6 @@ struct NowPlayingBar: View {
     }
 }
 
-struct MiniQueueSheet: View {
-    @EnvironmentObject var player: PlayerController
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            QueuePage(page: .constant(1))
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-}
-
 // MARK: - Vollbild-Player
 struct PlayerView: View {
     @Environment(\.tabRouter) private var router
@@ -5046,75 +5042,6 @@ struct PlayerView: View {
     private func fmt(_ s: Double) -> String {
         guard s.isFinite, s >= 0 else { return "0:00" }
         return String(format: "%d:%02d", Int(s)/60, Int(s)%60)
-    }
-}
-
-// MARK: - Warteschlange (seitliche Player-Seite)
-struct QueuePage: View {
-    @EnvironmentObject var player: PlayerController
-    @Binding var page: Int
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Warteschlange").font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text)
-                Spacer()
-                Button { player.clearUpNext(); Haptics.tap() } label: {
-                    Text("Leeren").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.accent)
-                }.opacity(player.upNext.isEmpty ? 0.4 : 1).disabled(player.upNext.isEmpty)
-            }.padding(.horizontal).padding(.top, 16).padding(.bottom, 8)
-
-            List {
-                if let c = player.current {
-                    Section {
-                        QueueRow(track: c, playing: true)
-                            .trackContextMenu(c)
-                            .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    } header: { QueueHeader("Jetzt läuft") }
-                }
-                if !player.upNext.isEmpty {
-                    Section {
-                        ForEach(Array(player.upNext.enumerated()), id: \.element.id) { i, t in
-                            QueueRow(track: t, playing: false)
-                                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                                .contentShape(Rectangle())
-                                .onTapGesture { player.playUpNext(i) }
-                                .trackContextMenu(t)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) { player.removeUpNext(at: i) } label: {
-                                        Label("Entfernen", systemImage: "trash")
-                                    }
-                                }
-                        }
-                        .onMove { src, dst in player.moveUpNext(from: src, to: dst); Haptics.tap(.medium) }
-                    } header: { QueueHeader("Als Nächstes") }
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-        }
-    }
-}
-
-struct QueueHeader: View {
-    let t: String; init(_ t: String) { self.t = t }
-    var body: some View {
-        Text(t).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.sub)
-            .textCase(nil).padding(.vertical, 4)
-    }
-}
-
-struct QueueRow: View {
-    let track: Track; let playing: Bool
-    var body: some View {
-        HStack(spacing: 12) {
-            Artwork(url: track.image, size: 48, corner: Ecke.klein)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.name).font(.system(size: 16)).foregroundStyle(playing ? Theme.accent : Theme.text).lineLimit(1)
-                Text(track.artist).font(.system(size: 14)).foregroundStyle(Theme.sub).lineLimit(1)
-            }
-            Spacer()
-            Image(systemName: "line.3.horizontal").font(.system(size: 16)).foregroundStyle(Theme.mute)
-        }.padding(.vertical, 4)
     }
 }
 
