@@ -62,9 +62,13 @@ struct BogenMass: Sendable {
         let a = min(6, abs(k))
         let y = abstand * Self.weg(a)
         let x = radius - max(0, radius * radius - y * y).squareRoot()
+        let mass = max(0.6, (breite - x) / breite)
         let stufen: [Double] = [1, 0.8, 0.64, 0.5, 0.38, 0, 0, 0]
         let i = Int(a), rest = Double(a) - Double(i)
-        return (k < 0 ? -y : y, max(0.6, (breite - x) / breite), stufen[i] + (stufen[i + 1] - stufen[i]) * rest)
+        // Im halben Blatt ist weniger Platz: Was an den Rand stößt, ist weg, bevor es unter Titel und Knöpfe gerät
+        let luft = hoehe / 2 - y - karte * mass / 2
+        let rand = Double(min(1, max(0, luft / 20)))
+        return (k < 0 ? -y : y, mass, (stufen[i] + (stufen[i + 1] - stufen[i]) * rest) * rand)
     }
 }
 
@@ -74,27 +78,28 @@ private struct SchlangenBogen: View {
     let jetzt: String
     let offen: Bool
     @EnvironmentObject private var player: PlayerController
-    @State private var stelle: ScrollPosition
+    @State private var stelle = ScrollPosition(idType: String.self)
+    @State private var steht = false            // laufender Song liegt in der Mitte, vorher ist der Bogen unsichtbar
     @State private var amFinger = false
     @State private var zurueck: Task<Void, Never>?
+    @State private var messung = Messung()
     private static let rand: CGFloat = 16
-
-    init(eintraege: [SchlangenEintrag], jetzt: String, offen: Bool) {
-        self.eintraege = eintraege
-        self.jetzt = jetzt
-        self.offen = offen
-        _stelle = State(initialValue: ScrollPosition(id: jetzt, anchor: .center))
-    }
+    @State private var legen: Task<Void, Never>?
+    /// Abstand jeder Karte zur Mitte. Eigenes Objekt: Beim Drehen soll sich nichts neu zeichnen.
+    private final class Messung { var versatz: [String: CGFloat] = [:] }
 
     var body: some View {
         GeometryReader { geo in
             let mass = BogenMass(hoehe: geo.size.height, breite: geo.size.width - 2 * Self.rand)
-            let auf: CGFloat = offen ? 1 : 0
+            let auf: CGFloat = offen && steht ? 1 : 0
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 0) {
                     ForEach(eintraege) { e in
                         SchlangenKarte(eintrag: e, hoehe: mass.karte)
                             .frame(height: mass.abstand)
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("bogen")).midY - mass.hoehe / 2 } action: { v in
+                                messung.versatz[e.id] = v
+                            }
                             .visualEffect { inhalt, proxy in
                                 let y = proxy.frame(in: .named("bogen")).midY - mass.hoehe / 2
                                 let l = mass.lage(y / mass.abstand)
@@ -119,14 +124,34 @@ private struct SchlangenBogen: View {
                 zurueck?.cancel()
                 if phase == .idle { spaeterZurueck() }
             }
+            .onChange(of: geo.size.height) { _, _ in hinstellen() }      // halbes Blatt groß gezogen
         }
         .coordinateSpace(.named("bogen"))
+        .opacity(steht ? 1 : 0)
+        .onAppear { hinstellen() }
         .sensoryFeedback(.selection, trigger: stelle.viewID(type: String.self)) { _, _ in amFinger }
         .onChange(of: jetzt) { _, _ in drehen() }
-        .onChange(of: offen) { _, an in if an { stelle.scrollTo(id: jetzt, anchor: .center) } }
-        .onDisappear { zurueck?.cancel() }
+        .onChange(of: offen) { _, an in if an { hinstellen() } }
+        .onDisappear { zurueck?.cancel(); legen?.cancel() }
     }
 
+    /// Laufenden Song ohne Bewegung in die Mitte legen. Vor dem ersten Layout rechnet iOS die Stelle falsch aus
+    /// (die Karten lagen 4 Plätze zu tief), darum danach nachmessen, höchstens 5-mal.
+    private func hinstellen() {
+        legen?.cancel()
+        legen = Task {
+            for _ in 0..<5 {
+                try? await Task.sleep(for: .milliseconds(40))
+                if Task.isCancelled { return }
+                if let v = messung.versatz[jetzt], abs(v) < 4 { break }
+                stelle = ScrollPosition(idType: String.self)      // dieselbe Stelle zweimal hieße für iOS: nichts zu tun
+                try? await Task.sleep(for: .milliseconds(20))
+                if Task.isCancelled { return }
+                stelle.scrollTo(id: jetzt, anchor: .center)
+            }
+            if !steht { withAnimation(.spring(duration: 0.62, bounce: 0.2)) { steht = true } }
+        }
+    }
     private func drehen() {
         withAnimation(Motion.spring) { stelle.scrollTo(id: jetzt, anchor: .center) }
     }
@@ -178,7 +203,7 @@ private struct SchlangenKarte: View {
         .contentShape(form)
         .contentShape(.contextMenuPreview, form)
         .onTapGesture(perform: spielen)
-        .trackContextMenu(eintrag.track, ausSchlange: kommt ? weg : nil)
+        .trackContextMenu(eintrag.track, ausSchlange: kommt ? { weg() } : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(laeuft ? "schlange.jetzt" : "schlange.karte")
     }
@@ -326,7 +351,9 @@ struct MiniQueueSheet: View {
                                 Button("Reihenfolge ändern", systemImage: "arrow.up.arrow.down") {
                                     withAnimation(Motion.quick) { sortieren = true }
                                 }
-                                Button("Leeren") { withAnimation(Motion.spring) { player.clearUpNext() }; Haptics.tap() }
+                                Button("Leeren", systemImage: "text.badge.xmark") {
+                                    withAnimation(Motion.spring) { player.clearUpNext() }; Haptics.tap()
+                                }
                             }
                         }
                         ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }

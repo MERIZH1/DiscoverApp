@@ -111,11 +111,9 @@ final class DiscoverSmokeTests: XCTestCase {
         sleep(3)
         app.swipeUp()
         shot("70-leiste-eingeklappt")
-        app.swipeDown()
-        sleep(1)
         let geraete = app.buttons["Wiedergabe-Gerät"].firstMatch
         // Eingeklappt zeigt der Mini-Player den Knopf absichtlich nicht; ein Wischen klappt ihn nicht immer aus
-        if !geraete.waitForExistence(timeout: 3) { app.swipeDown() }
+        for _ in 0..<5 where !geraete.waitForExistence(timeout: 2) { app.swipeDown() }
         XCTAssertTrue(geraete.waitForExistence(timeout: 5), "Geräte-Knopf fehlt")
         geraete.tap()
         shot("71-geraete")
@@ -127,11 +125,14 @@ final class DiscoverSmokeTests: XCTestCase {
         // Bogen: der laufende Song in der Mitte, Antippen spielt, „Reihenfolge ändern“ zeigt die Liste mit Griffen
         let jetzt = app.descendants(matching: .any).matching(identifier: "schlange.jetzt").firstMatch
         XCTAssertTrue(jetzt.waitForExistence(timeout: 5), "Bogen ohne laufenden Song")
-        XCTAssertEqual(jetzt.frame.midY, app.frame.midY + 34, accuracy: 60, "Der laufende Song steht nicht in der Mitte")
-        app.staticTexts["Song 4"].firstMatch.tap()
-        XCTAssertTrue(jetzt.staticTexts["Song 4"].waitForExistence(timeout: 6), "Antippen im Bogen spielt den Song nicht")
+        let mitte = jetzt.frame.midY
+        XCTAssertEqual(mitte, app.frame.midY + 49, accuracy: 25, "Der laufende Song steht nicht in der Mitte")
+        // Äußerste Karte oben am Rand antippen: Der Bogen rückt sie zur Mitte, das Tippen muss dort treffen, wo sie zu sehen ist
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.75, dy: mitte + 258)).tap()
+        XCTAssertTrue(jetzt.staticTexts["Song 6"].waitForExistence(timeout: 6), "Antippen im Bogen trifft die falsche Karte: \(jetzt.staticTexts.firstMatch.label)")
         sleep(1)
-        shot("72b-warteschlange-song-4")
+        XCTAssertEqual(jetzt.frame.midY, mitte, accuracy: 4, "Nach dem Songwechsel nicht in der Mitte")
+        shot("72b-warteschlange-song-6")
         app.swipeUp()
         shot("72c-warteschlange-gedreht")
         app.buttons["schlange.sortieren"].firstMatch.tap()
@@ -187,6 +188,10 @@ final class DiscoverSmokeTests: XCTestCase {
         let mini = app.descendants(matching: .any).matching(identifier: "mini.player").firstMatch
         mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).press(forDuration: 1.0)
         shot("80-mini-warteschlange")
+        app.descendants(matching: .any).matching(identifier: "schlange.jetzt").firstMatch.press(forDuration: 1.2)
+        shot("80b-warteschlange-menue")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        sleep(1)
         app.swipeUp()
         shot("81-mini-warteschlange-gross")
         zu()

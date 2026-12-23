@@ -50,15 +50,23 @@ extension View {
         overlay {
             GeometryReader { g in
                 LinearGradient(stops: [.init(color: .black.opacity(0), location: 0),
-                                       .init(color: .black.opacity(0.7), location: 0.3),
-                                       .init(color: .black.opacity(0.94), location: 1)],
+                                       .init(color: .black.opacity(0.6), location: 0.13),
+                                       .init(color: .black.opacity(0.85), location: 0.28),
+                                       .init(color: .black.opacity(0.95), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                    .frame(height: g.safeAreaInsets.bottom + 14)
-                    .offset(y: g.size.height - 14)
+                    .frame(height: g.safeAreaInsets.bottom + 20)
+                    .offset(y: g.size.height - 20)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+
+    /// Knopf, der beim Auswählen unten über der Liste schwebt: Die Zeilen dahinter laufen ins Dunkle.
+    func schwebtUnten() -> some View {
+        frame(maxWidth: .infinity).padding(.top, 34).padding(.bottom, 16)
+            .background(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.85), .black.opacity(0.9)],
+                                       startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
     }
 
     /// Mini-Player an der Tab-Leiste, wie in Apples Musik-App: sitzt darüber und rutscht beim Scrollen in die Leiste.

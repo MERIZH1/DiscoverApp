@@ -2351,7 +2351,7 @@ struct SearchView: View {
                         Label("Zu Playlist hinzufügen (\(selected.count))", systemImage: "plus.circle.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .padding(.horizontal, 22).padding(.vertical, 14).glasHaupt()
-                    }.padding(.bottom, 16)
+                    }.schwebtUnten()
                 }
             }
             .sheet(isPresented: $showMultiAdd, onDismiss: { selecting = false; selected = [] }) {
@@ -3777,7 +3777,7 @@ struct TrackListView: View {
                     Label("Zu Playlist hinzufügen (\(selected.count))", systemImage: "plus.circle.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .padding(.horizontal, 22).padding(.vertical, 14).glasHaupt()
-                }.padding(.bottom, 16)
+                }.schwebtUnten()
             }
         }
         .sheet(isPresented: $showMultiAdd, onDismiss: { selecting = false; selected = [] }) {
