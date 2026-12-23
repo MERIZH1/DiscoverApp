@@ -13,25 +13,27 @@ struct ContentView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
-            Group {
-                if !app.connected {
-                    ServerSetupView()
-                } else if app.profile == nil {
-                    ProfilePickerView()
-                } else {
-                    // Beginnt oder endet ein Sonderdesign, baut sich die Oberfläche mit dessen Farben neu auf
-                    MainView().id(special.id)
+            // Der Hinweis schiebt die Seite nach unten. Als Overlay lag er über Titel, Suchfeld und Knöpfen (23.12.2026).
+            VStack(spacing: 0) {
+                if showTailscaleWarning, !booting {
+                    TailscaleWarningBanner {
+                        tailscaleWarningDismissedThisActivation = true
+                        withAnimation(.snappy(duration: 0.18)) { showTailscaleWarning = false }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6).padding(.bottom, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
-            }
-            if showTailscaleWarning, !booting {
-                TailscaleWarningBanner {
-                    tailscaleWarningDismissedThisActivation = true
-                    withAnimation(.snappy(duration: 0.18)) { showTailscaleWarning = false }
+                Group {
+                    if !app.connected {
+                        ServerSetupView()
+                    } else if app.profile == nil {
+                        ProfilePickerView()
+                    } else {
+                        // Beginnt oder endet ein Sonderdesign, baut sich die Oberfläche mit dessen Farben neu auf
+                        MainView().id(special.id)
+                    }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(8)
             }
             if booting { SplashView().transition(.opacity).zIndex(10) }
         }

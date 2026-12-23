@@ -109,6 +109,9 @@ def stations():
              "favicon": f"/cover/{i}.png", "country": "Testland"} for i in range(1, 9)]
 
 
+PING = {"aus": False}
+
+
 def route(path, q):
     if path == "/api/ping":
         return {"ok": True}
@@ -232,6 +235,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(VIDEO[a:b + 1], "video/mp4", 206, {
                     "Accept-Ranges": "bytes", "Content-Range": f"bytes {a}-{b}/{len(VIDEO)}"})
             return self.send(VIDEO, "video/mp4", extra={"Accept-Ranges": "bytes"})
+        if u.path == "/api/ping" and PING["aus"]:
+            return self.send(b"{}", code=503)
         if u.path == "/dead.wav":
             return self.send(b"{}", code=502)
         if u.path == "/hls.m3u8":
@@ -313,6 +318,9 @@ class H(BaseHTTPRequestHandler):
             what = json.loads(body or b"{}").get("what")
             SPECIAL.pop(what, None)
             print("SPECIAL seen", what, flush=True)
+            return self.send(b'{"ok": true}')
+        if urlparse(self.path).path == "/test/ping":       # Server „nicht erreichbar“ spielen
+            PING["aus"] = bool(json.loads(body or b"{}").get("aus"))
             return self.send(b'{"ok": true}')
         if urlparse(self.path).path == "/test/remote":
             REMOTE.clear()

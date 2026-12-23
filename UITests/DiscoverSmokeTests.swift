@@ -33,6 +33,16 @@ final class DiscoverSmokeTests: XCTestCase {
         _ = done.wait(timeout: .now() + 5)
     }
 
+    /// Testserver: auf „bist du da?“ nicht mehr antworten.
+    private func setPing(aus: Bool) {
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:8765/test/ping")!)
+        req.httpMethod = "POST"
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["aus": aus])
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { _, _, _ in done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 5)
+    }
+
     private func shotNow(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         try? png.write(to: shots.appendingPathComponent(name + ".png"))
@@ -41,6 +51,7 @@ final class DiscoverSmokeTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         setRemote(nil)
+        setPing(aus: false)
         setSpecial(false)
         try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
         app.launchArguments = ["-serverURL", "http://127.0.0.1:8765", "-profileId", "test"]
@@ -228,6 +239,28 @@ final class DiscoverSmokeTests: XCTestCase {
         shot("88-konsole")
         app.swipeUp()
         shot("89-konsole-unten")
+    }
+
+    /// Hinweis „Server nicht erreichbar“: schiebt die Seite nach unten, statt Titel, Suchfeld und Knöpfe zu verdecken.
+    func testServerHinweis() {
+        tab("Home")
+        XCTAssertTrue(app.buttons["Account"].firstMatch.waitForExistence(timeout: 20))
+        setPing(aus: true)
+        defer { setPing(aus: false) }
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        let zu = app.buttons["Hinweis schliessen"].firstMatch
+        XCTAssertTrue(zu.waitForExistence(timeout: 15), "Hinweis fehlt")
+        shot("76-server-hinweis-home")
+        XCTAssertGreaterThanOrEqual(app.buttons["Account"].firstMatch.frame.minY, zu.frame.maxY, "Hinweis liegt über der Titelleiste")
+        tab("Suchen")
+        shot("77-server-hinweis-suche")
+        XCTAssertGreaterThanOrEqual(app.buttons["Songs"].firstMatch.frame.minY, zu.frame.maxY, "Hinweis liegt über den Filtern")
+        zu.tap()
+        sleep(1)
+        XCTAssertFalse(zu.exists, "Hinweis geht nicht zu")
+        shot("78-server-hinweis-zu")
     }
 
     func testHauptwege() {
@@ -471,7 +504,8 @@ final class DiscoverSmokeTests: XCTestCase {
         shot("51-reihenfolge-gezogen")
         app.buttons["sortieren.fertig"].firstMatch.tap()
         sleep(1)
-        let s3 = app.staticTexts["Song 3"].firstMatch, s2 = app.staticTexts["Song 2"].firstMatch
+        // Über den Helfer: Der Mini-Player kann denselben Song zeigen
+        let s3 = self.zeile("Song 3"), s2 = self.zeile("Song 2")
         XCTAssertTrue(s3.waitForExistence(timeout: 5) && s2.exists)
         XCTAssertLessThan(s3.frame.minY, s2.frame.minY, "Song 3 steht nicht über Song 2")
         shot("52-reihenfolge-playlist")
