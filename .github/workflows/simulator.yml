@@ -35,6 +35,12 @@ jobs:
           xcodebuild -version
           ls -d /Applications/Xcode_*.app
 
+      - name: Begrenzer prüfen
+        run: |
+          sed '/^\/\/\/ Faktor je Song/,$d' Sources/Pegel.swift > "$RUNNER_TEMP/Begrenzer.swift"
+          swiftc -O -parse-as-library "$RUNNER_TEMP/Begrenzer.swift" ci/begrenzer_test.swift -o "$RUNNER_TEMP/begrenzer"
+          "$RUNNER_TEMP/begrenzer"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

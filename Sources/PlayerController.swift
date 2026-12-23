@@ -1381,7 +1381,7 @@ final class PlayerController: ObservableObject {
     // MARK: - Equalizer
     /// Alles, was am Klang eines Songs hängt: Equalizer, Klangraum, Lautstärke. nil = unverändert.
     private func klangMix(for item: AVPlayerItem, uri: String?) async -> AVAudioMix? {
-        let faktor: Float? = normalisieren && !isRadio ? uri.map { PegelMerker.shared.faktor($0) } : nil
+        let faktor: Float? = normalisieren && !isRadio ? uri.flatMap { PegelMerker.shared.faktor($0) } : nil
         return await makeEQAudioMix(for: item, preset: eqPreset, klangraum: klangraumAn, faktor: faktor)
     }
     private var klangNoetig: Bool { !eqPreset.isFlat || klangraumAn || (normalisieren && !isRadio) }
@@ -1414,12 +1414,12 @@ final class PlayerController: ObservableObject {
     }
 
     // MARK: - Klangraum
-    /// Stärke aus der iPhone-Lautstärke: geschätzte Lautheit = −9 LUFS (typischer Song; normalisiert −11) + 40·log10(Lautstärke),
+    /// Stärke aus der iPhone-Lautstärke: geschätzte Lautheit = −9 LUFS (typischer Song) + 40·log10(Lautstärke),
     /// ab −16 setzt er ein, bei −28 ist er voll (wie am PC). Laut gehört = 0 = unverändert.
     func klangraumStaerke() -> Double {
         guard klangraumAn else { return 0 }
         let v = max(0.01, Double(AVAudioSession.sharedInstance().outputVolume))
-        let pegel = (normalisieren ? -11 : -9) + 40 * log10(v)
+        let pegel = -9 + 40 * log10(v)
         return min(1, max(0, (-16 - pegel) / 12))
     }
 
@@ -1919,8 +1919,9 @@ final class PlayerController: ObservableObject {
                 // Der EQ-Tap laeuft nur auf der Datei.
                 var first = url
                 hlsFallback = nil
-                // Klangraum braucht den Tap, also die Datei: HLS nur, wenn er gerade nichts täte (laut gehört)
-                if let h = r.hls, eqPreset.isFlat, klangraumStaerke() < 0.05, let hu = api.absoluteURL(h) {
+                // Klangraum und Anheben brauchen den Tap, also die Datei: HLS nur, wenn beide gerade nichts täten
+                let anheben = normalisieren && PegelMerker.shared.faktor(track.uri) != nil
+                if let h = r.hls, eqPreset.isFlat, !anheben, klangraumStaerke() < 0.05, let hu = api.absoluteURL(h) {
                     first = hu
                     hlsFallback = (track.uri, url)
                 }
