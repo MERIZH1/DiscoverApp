@@ -134,7 +134,11 @@ private struct SchlangenBogen: View {
         .opacity(steht ? 1 : 0)
         .onAppear { hinstellen(leser) }
         .sensoryFeedback(.selection, trigger: stelle.viewID(type: String.self)) { _, _ in amFinger }
-        .onChange(of: jetzt) { _, _ in drehen() }
+        .onChange(of: jetzt) { _, _ in
+            legen?.cancel(); zurueck?.cancel()          // beide kennen noch den alten Song
+            zeigen()
+            drehen()
+        }
         .onChange(of: offen) { _, an in if an { hinstellen(leser) } }
         .onDisappear { zurueck?.cancel(); legen?.cancel() }
     }
