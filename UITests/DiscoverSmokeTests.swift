@@ -137,6 +137,73 @@ final class DiscoverSmokeTests: XCTestCase {
         shot("75-einstellungen-unten")
     }
 
+    /// Bilder aller Blätter über Player und Listen: Hier überlagern sich Titel, Knöpfe und runde Ecken am leichtesten.
+    /// Jeder Schritt für sich: Fehlt ein Knopf, fehlt nur dessen Bild.
+    func testBlaetter() {
+        continueAfterFailure = true
+        tab("Bibliothek")
+        let liste = app.staticTexts["Playlist 2"].firstMatch
+        XCTAssertTrue(liste.waitForExistence(timeout: 20))
+        liste.tap()
+        let song = zeile("Song 2")
+        XCTAssertTrue(song.waitForExistence(timeout: 10))
+        song.tap()
+        sleep(3)
+        func zu() {
+            for n in ["Close", "Schließen", "Fertig", "Abbrechen"] {
+                let b = app.buttons.matching(identifier: n).firstMatch
+                if b.exists && b.isHittable { b.tap(); sleep(1); return }
+            }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+            sleep(1)
+        }
+        func menue(_ punkt: String, _ bild: String) {
+            zeile("Song 4").press(forDuration: 1.2)
+            let b = app.buttons[punkt].firstMatch
+            if !b.waitForExistence(timeout: 4) {
+                app.buttons["Mehr"].firstMatch.tap()
+                sleep(1)
+            }
+            guard b.waitForExistence(timeout: 4) else { XCTFail("Menüpunkt fehlt: \(punkt)"); zu(); return }
+            b.tap()
+            shot(bild)
+            zu()
+        }
+        // Lange drücken auf den Mini-Player: Warteschlange als halbes Blatt
+        let mini = app.descendants(matching: .any).matching(identifier: "mini.player").firstMatch
+        mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).press(forDuration: 1.0)
+        shot("80-mini-warteschlange")
+        app.swipeUp()
+        shot("81-mini-warteschlange-gross")
+        zu()
+        menue("Zu Playlist hinzufügen", "82-zu-playlist")
+        menue("Match von Hand fixen", "83-youtube-match")
+        app.buttons["Mehrere auswählen"].firstMatch.tap()
+        zeile("Song 3").tap()
+        shot("84-auswahl")
+        app.buttons["Auswahl beenden"].firstMatch.tap()
+        playerOeffnen()
+        // Rechte Gruppe im Kopf des Players: Schlaf, Hintergrund-Sound, Geräte, Menü
+        for (x, bild) in [(0.726, "85-hintergrund-sound"), (0.814, "86-player-geraete")] {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.106)).tap()
+            shot(bild)
+            zu()
+        }
+        app.buttons["player.close"].firstMatch.tap()
+        sleep(1)
+        tab("Radio")
+        app.buttons["Sender hinzufügen"].firstMatch.tap()
+        shot("87-sender-suchen")
+        zu()
+        tab("Home")
+        app.buttons["Account"].firstMatch.tap()
+        sleep(1)
+        app.staticTexts["Konsole (Status & Befehle)"].firstMatch.tap()
+        shot("88-konsole")
+        app.swipeUp()
+        shot("89-konsole-unten")
+    }
+
     func testHauptwege() {
         tab("Home")
         sleep(5)   // Testserver rechnet die Cover langsam
