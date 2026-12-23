@@ -89,6 +89,10 @@ private struct SchlangenBogen: View {
     private final class Messung { var versatz: [String: CGFloat] = [:] }
 
     var body: some View {
+        ScrollViewReader { leser in bogen(leser) }
+    }
+
+    private func bogen(_ leser: ScrollViewProxy) -> some View {
         GeometryReader { geo in
             let mass = BogenMass(hoehe: geo.size.height, breite: geo.size.width - 2 * Self.rand)
             let auf: CGFloat = offen && steht ? 1 : 0
@@ -124,33 +128,38 @@ private struct SchlangenBogen: View {
                 zurueck?.cancel()
                 if phase == .idle { spaeterZurueck() }
             }
-            .onChange(of: geo.size.height) { _, _ in hinstellen() }      // halbes Blatt groß gezogen
+            .onChange(of: geo.size.height) { _, _ in hinstellen(leser) }      // halbes Blatt groß gezogen
         }
         .coordinateSpace(.named("bogen"))
         .opacity(steht ? 1 : 0)
-        .onAppear { hinstellen() }
+        .onAppear { hinstellen(leser) }
         .sensoryFeedback(.selection, trigger: stelle.viewID(type: String.self)) { _, _ in amFinger }
         .onChange(of: jetzt) { _, _ in drehen() }
-        .onChange(of: offen) { _, an in if an { hinstellen() } }
+        .onChange(of: offen) { _, an in if an { hinstellen(leser) } }
         .onDisappear { zurueck?.cancel(); legen?.cancel() }
     }
 
-    /// Laufenden Song ohne Bewegung in die Mitte legen. Vor dem ersten Layout rechnet iOS die Stelle falsch aus
-    /// (die Karten lagen 4 Plätze zu tief), darum danach nachmessen, höchstens 5-mal.
-    private func hinstellen() {
+    /// Laufenden Song in die Mitte legen, bevor der Bogen zu sehen ist. Beim ersten Layout legt iOS die Stelle nicht
+    /// zuverlässig fest (23.12.2026: Karten lagen zu tief oder Song 1 in der Mitte), darum nachmessen und richten,
+    /// höchstens 6-mal in 2 s. Fasst jemand den Bogen an, ist Schluss.
+    private func hinstellen(_ leser: ScrollViewProxy) {
         legen?.cancel()
         legen = Task {
-            for _ in 0..<5 {
-                try? await Task.sleep(for: .milliseconds(40))
-                if Task.isCancelled { return }
-                if let v = messung.versatz[jetzt], abs(v) < 4 { break }
-                stelle = ScrollPosition(idType: String.self)      // dieselbe Stelle zweimal hieße für iOS: nichts zu tun
-                try? await Task.sleep(for: .milliseconds(20))
-                if Task.isCancelled { return }
-                stelle.scrollTo(id: jetzt, anchor: .center)
+            for (n, pause) in [40, 120, 180, 300, 500, 800].enumerated() {
+                try? await Task.sleep(for: .milliseconds(pause))
+                if Task.isCancelled || amFinger { break }
+                let passt = messung.versatz[jetzt].map { abs($0) < 4 } ?? false
+                if passt || n == 3 { zeigen() }
+                if passt { continue }
+                withAnimation(.linear(duration: 0.06)) {
+                    if n % 2 == 0 { stelle.scrollTo(id: jetzt, anchor: .center) } else { leser.scrollTo(jetzt, anchor: .center) }
+                }
             }
-            if !steht { withAnimation(.spring(duration: 0.62, bounce: 0.2)) { steht = true } }
+            if !Task.isCancelled { zeigen() }
         }
+    }
+    private func zeigen() {
+        if !steht { withAnimation(.spring(duration: 0.62, bounce: 0.2)) { steht = true } }
     }
     private func drehen() {
         withAnimation(Motion.spring) { stelle.scrollTo(id: jetzt, anchor: .center) }

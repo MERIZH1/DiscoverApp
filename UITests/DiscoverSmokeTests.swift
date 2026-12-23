@@ -113,7 +113,11 @@ final class DiscoverSmokeTests: XCTestCase {
         shot("70-leiste-eingeklappt")
         let geraete = app.buttons["Wiedergabe-Gerät"].firstMatch
         // Eingeklappt zeigt der Mini-Player den Knopf absichtlich nicht; ein Wischen klappt ihn nicht immer aus
-        for _ in 0..<5 where !geraete.waitForExistence(timeout: 2) { app.swipeDown() }
+        for i in 0..<5 where !geraete.waitForExistence(timeout: 2) {
+            if i < 2 { app.swipeDown(); continue }
+            shotNow("70b-leiste-noch-eingeklappt")
+            app.tabBars.buttons.firstMatch.tap()      // Antippen klappt die Leiste aus
+        }
         XCTAssertTrue(geraete.waitForExistence(timeout: 5), "Geräte-Knopf fehlt")
         geraete.tap()
         shot("71-geraete")
@@ -169,7 +173,7 @@ final class DiscoverSmokeTests: XCTestCase {
                 let b = app.buttons.matching(identifier: n).firstMatch
                 if b.exists && b.isHittable { b.tap(); sleep(1); return }
             }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
             sleep(1)
         }
         func menue(_ punkt: String, _ bild: String) {
@@ -188,9 +192,12 @@ final class DiscoverSmokeTests: XCTestCase {
         let mini = app.descendants(matching: .any).matching(identifier: "mini.player").firstMatch
         mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).press(forDuration: 1.0)
         shot("80-mini-warteschlange")
-        app.descendants(matching: .any).matching(identifier: "schlange.jetzt").firstMatch.press(forDuration: 1.2)
+        let jetzt = app.descendants(matching: .any).matching(identifier: "schlange.jetzt").firstMatch
+        XCTAssertTrue(jetzt.waitForExistence(timeout: 5), "Halbes Blatt ohne laufenden Song")
+        XCTAssertEqual(jetzt.frame.midY, app.frame.height * 0.757, accuracy: 25, "Der laufende Song steht im halben Blatt nicht in der Mitte")
+        jetzt.press(forDuration: 1.2)
         shot("80b-warteschlange-menue")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         sleep(1)
         app.swipeUp()
         shot("81-mini-warteschlange-gross")
