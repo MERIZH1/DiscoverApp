@@ -444,6 +444,7 @@ struct LiveInfo: Codable, Hashable {
     let end: Int
     let total: Int
     let chapters: [LiveChapter]
+    var einzeln: Bool? = nil     // Live-Set (Auto-DJ): jeder Song hat seine eigene Zeitleiste
 }
 struct SmartCache: Codable {
     var enabled: Bool?

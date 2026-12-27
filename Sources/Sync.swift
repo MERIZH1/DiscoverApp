@@ -13,6 +13,8 @@ struct RemoteState: Codable {
     let device_name: String?
     let track: SyncTrack?
     let position: Double?
+    /// Live-Set: `position` zählt ab Songanfang, hier steht der Songanfang in der langen Datei
+    var live_start: Double? = nil
     let duration: Double?
     let playing: Bool?
     let shuffle: String?
@@ -27,7 +29,7 @@ struct RemoteState: Codable {
     var context_uri: String? = nil
     var context_name: String? = nil
     enum CodingKeys: String, CodingKey {
-        case device_id, device_name, track, position, duration, playing, shuffle
+        case device_id, device_name, track, position, live_start, duration, playing, shuffle
         case queue_idx, queue_len, queue_tracks, owner_seen_at, updated_at, context_uri, context_name
         case repeatMode = "repeat"
     }
@@ -247,7 +249,7 @@ final class SyncManager: ObservableObject {
         return [
             "device_id": deviceID, "device_name": deviceName,
             "track": enc(t),
-            "position": p.currentTime, "duration": p.duration, "playing": p.isPlaying, "rate": p.playbackRate,
+            "position": p.currentTime, "live_start": p.setBeginn, "duration": p.duration, "playing": p.isPlaying, "rate": p.playbackRate,
             "shuffle": p.shuffle ? "on" : "off",
             "repeat": p.repeatMode == .one ? "one" : (p.repeatMode == .all ? "all" : "off"),
             "queue_idx": p.index, "queue_len": p.queue.count,
@@ -363,13 +365,14 @@ final class SyncManager: ObservableObject {
             pos += min(30, max(0, Date().timeIntervalSince1970 - u / 1000))
             if let d = s.duration, d > 1 { pos = min(pos, d - 1) }
         }
-        p.handoffPosition = pos
+        p.handoffPosition = pos + (s.live_start ?? 0)
         let cu = s.context_uri ?? "", cn = s.context_name ?? ""
         let ctxURI = cu.isEmpty ? "connect:transfer" : cu
         let ctxName = cu.isEmpty || cn.isEmpty ? "Wiedergabe" : cn
         if !tracks.isEmpty {
             let idx = max(0, min(tracks.count - 1, s.queue_idx ?? 0))
             p.play(tracks: tracks, startAt: idx, contextName: ctxName, contextURI: ctxURI)
+            if s.live_start != nil { p.setUebernehmen() }
         } else if let t = s.track {
             p.play(tracks: [Track(uri: t.uri, name: t.name, artist: t.artist, image: t.image)],
                    startAt: 0, contextName: ctxName, contextURI: ctxURI)

@@ -3,6 +3,10 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.81 — DJ-Set, das auf dich hört
+- „House & Dance“ mischt das Set jetzt, während du hörst: Drückst du einen Song weg, wechselt die Richtung. Nach einem Herz oder „Mehr davon“ kommt Ähnliches.
+- Jeder Song im Set hat seine eigene Zeitleiste.
+
 ## v1.1.80 — Herz im DJ-Set
 - „House & Dance“ kann fertig gemischte DJ-Sets spielen. Herz, „Mehr davon“ und „Weniger davon“ gelten dabei dem Song, der gerade läuft.
 

@@ -1000,6 +1000,8 @@ final class APIClient: ObservableObject {
         let behalten: [String]?; let ersetzen: Bool?
         /// Knopf nach Unterbrechung: derselbe Lauf, erster Song ab `pos` Sekunden (Server seit 12.12.2026)
         let fortsetzen: Bool?; let pos: Double?
+        /// Live-Set: der laufende Song mit seinem neuen Ende (bzw. der neue nach dem Wegdrücken) und das Ende des alten
+        let aktuell: Track?; let vorher_ende: Double?
     }
     /// Grund je Song („weil du Adele oft hörst“), steht neben dem Track im Feld „lauf“.
     private struct LaufGruende: Decodable {

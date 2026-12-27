@@ -11,8 +11,22 @@ LIKED = set()   # Herz im Player: gelikte Songs
 REMOTE = {}     # Test „anderes Gerät spielt“: Stand, den /api/sync/wait meldet
 SPECIAL = {}    # Test Sonderdesign: was /api/special meldet
 ANHANG = {}     # Test Sonderdesign: Anhang der Playlist (Nachricht, Video)
+LIVE = {"an": False, "songs": [], "comm": 0}    # Test Live-Set (Auto-DJ): Songs als [Nummer, Anfang, Ende], verschickte Sekunden
+LIVE_MP3 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "live.mp3"), "rb").read()      # 3 s, 256 kbit/s, feste Rahmen
+LIVE_GANZ = 10800 * 32000
 ZAEHLER = {}    # Test „sparsam im Hintergrund“: Aufrufe je Weg
 REIHENFOLGE = {}  # Test Ziehen und Ablegen: Playlist-URI -> Song-Nummern in der aktuellen Reihenfolge
+
+
+def live_folge(ab):
+    """Songs des Live-Sets ab Nummer „ab“ in der Liste, wie sie der Server schickt."""
+    return [{"uri": f"ytlive:dj-set-test:{a}:{b}", "name": f"Set-Song {n}", "artist": f"Kuenstler {n}", "image": f"/cover/{n}.png",
+             "duration_ms": (b - a) * 1000, "lauf": {"grund": "DJ-Set"}} for n, a, b in LIVE["songs"][ab:]]
+
+
+def live_antwort(ab, **mehr):
+    t = live_folge(ab)
+    return {"ok": True, "sitzung": "dj-set-test", "live": True, "aktuell": t[0], "tracks": t[1:], "ersetzen": True, **mehr}
 
 
 def special_look():
@@ -182,6 +196,8 @@ def route(path, q):
                 "top_tracks": [track(i) for i in range(1, 8)], "albums": rels}
     if path == "/api/me/settings":
         return {"normalize_volume": True}
+    if path == "/api/lauf/status" and LIVE["an"]:
+        return {"ok": True, "frei": True, "house": True, "house_covers": ["/cover/1.png", "/cover/2.png", "/cover/3.png"]}
     if path == "/test/zaehler":
         return dict(ZAEHLER)
     if path == "/api/sync/wait" and q.get("hinten"):
@@ -237,6 +253,35 @@ class H(BaseHTTPRequestHandler):
             return self.send(VIDEO, "video/mp4", extra={"Accept-Ranges": "bytes"})
         if u.path == "/api/ping" and PING["aus"]:
             return self.send(b"{}", code=503)
+        if u.path == "/live.mp3":
+            # wie der Server: volle Länge ansagen, 25 s sofort, dann im Takt der Musik
+            r = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+            a = int(r.group(1)) if r else 0
+            b = min(int(r.group(2)), LIVE_GANZ - 1) if r and r.group(2) else LIVE_GANZ - 1
+            print("LIVE", self.headers.get("Range"), "ab Sekunde", a // 32000, flush=True)
+            self.send_response(206 if r else 200)
+            for k, v in {"Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "Content-Length": str(b - a + 1),
+                         "Connection": "close", **({"Content-Range": f"bytes {a}-{b}/{LIVE_GANZ}"} if r else {})}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.close_connection = True
+            if b - a > 100000:
+                ZAEHLER["live ab"] = a // 32000
+            pos, t0 = a, time.time()
+            try:
+                while pos <= b:
+                    if (pos - a) / 32000 > 25 + time.time() - t0:
+                        time.sleep(0.2)
+                        continue
+                    i = pos % len(LIVE_MP3)
+                    s = LIVE_MP3[i:i + min(32768, b + 1 - pos)]
+                    self.wfile.write(s)
+                    pos += len(s)
+                    if b - a > 100000 and pos < LIVE_GANZ - 32000 * 60:
+                        LIVE["comm"] = max(LIVE["comm"], pos // 32000)
+            except OSError:
+                pass
+            return
         if u.path == "/dead.wav":
             return self.send(b"{}", code=502)
         if u.path == "/hls.m3u8":
@@ -278,6 +323,38 @@ class H(BaseHTTPRequestHandler):
             d = json.loads(body or b"{}")
             if d.get("playing"):
                 ZAEHLER["stelle " + str((d.get("track") or {}).get("name", ""))] = int(d.get("position") or 0)
+                ZAEHLER["beginn " + str((d.get("track") or {}).get("name", ""))] = int(d.get("live_start") or 0)
+                ZAEHLER["laenge " + str((d.get("track") or {}).get("name", ""))] = int(d.get("duration") or 0)
+        if urlparse(self.path).path == "/test/live":
+            LIVE.update(an=bool(json.loads(body or b"{}").get("an")), songs=[[1, 0, 180], [2, 180, 380], [3, 380, 560], [4, 560, 760], [5, 760, 960]], comm=0)
+            return self.send(b'{"ok": true}')
+        if urlparse(self.path).path == "/api/house/start":
+            print("HOUSE start", body[:200].decode(), flush=True)
+            ZAEHLER["live gewuenscht"] = int(bool(json.loads(body or b"{}").get("live")))
+            return self.send(json.dumps({**live_antwort(0), "tracks": live_folge(0)}).encode())
+        if urlparse(self.path).path in ("/api/house/weiter", "/api/house/next", "/api/house/feedback"):
+            d = json.loads(body or b"{}")
+            print("HOUSE", self.path, body[:200].decode(), flush=True)
+            ab = int((d.get("aktuell") or d.get("uri") or ":::").split(":")[2] or 0)
+            i = next((j for j, s in enumerate(LIVE["songs"]) if s[1] == ab), 0)
+            if self.path.endswith("weiter"):                 # neuer Song an der nächsten freien Stelle
+                p, n = LIVE["comm"] // 5 * 5 + 5, max(s[0] for s in LIVE["songs"])
+                ZAEHLER["live neu ab"], ZAEHLER["live weg bei"] = p, int(d.get("pos") or 0)
+                LIVE["songs"][i][2] = p
+                LIVE["songs"][i + 1:] = [[n + k, p + 200 * (k - 1), p + 200 * k] for k in range(1, 6)]
+                return self.send(json.dumps(live_antwort(i + 1, vorher_ende=p)).encode())
+            if self.path.endswith("feedback"):               # neuer Plan: der laufende Song endet 20 s später, danach andere
+                e, n = LIVE["songs"][i][2] + 20, max(s[0] for s in LIVE["songs"])
+                ZAEHLER["live " + str(d.get("aktion"))] = 1
+                LIVE["songs"][i][2] = e
+                LIVE["songs"][i + 1:] = [[n + k, e + 200 * (k - 1), e + 200 * k] for k in range(1, 6)]
+            return self.send(json.dumps(live_antwort(i)).encode())
+        if urlparse(self.path).path == "/api/stream-url" and b"ytlive:dj-set-test" in body:
+            ab = int(re.search(rb"ytlive:dj-set-test:(\d+):", body).group(1))
+            s = next((x for x in LIVE["songs"] if x[1] == ab), LIVE["songs"][0])
+            return self.send(json.dumps({"ok": True, "url": "/live.mp3", "source": "youtube", "videoId": "dj-set-test", "duration": s[2] - s[1],
+                                         "live": {"vid": "dj-set-test", "start": s[1], "end": s[2], "total": 10800, "chapters": [],
+                                                  "einzeln": True}}).encode())
         if urlparse(self.path).path == "/test/special":
             d = json.loads(body or b"{}")
             an = bool(d.get("on"))

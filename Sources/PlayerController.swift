@@ -713,6 +713,17 @@ final class PlayerController: ObservableObject {
     private var liveConcert = false
     private var liveSeeks = 0                                // laufende Spruenge: Position ist dann kein Songende
     private var liveOffset: Double { liveConcert ? 0 : liveStart }
+    /// Live-Set (Auto-DJ, 27.12.2026): Der Server mischt eine gedachte, 3 Stunden lange Datei erst beim Abspielen.
+    /// Das Ende des laufenden Songs kann sich noch verschieben: hier das neue Ende je „vid:start“.
+    private var liveEnden: [String: Double] = [:]
+    private var liveEinzeln: Bool { live?.einzeln == true }
+    /// Songanfang in der langen Datei (für andere Geräte), 0 bei allem anderen
+    var setBeginn: Double { liveEinzeln ? liveStart : 0 }
+    private func bereich(_ t: Track) -> (vid: String, start: Double, end: Double)? {
+        guard var r = t.liveRange else { return nil }
+        if let e = liveEnden["\(r.vid):\(Int(r.start))"], e > r.start { r.end = e }
+        return r
+    }
     private var liveDuration: Double { liveConcert ? Double(live?.total ?? 0) : liveEnd - liveStart }
 
     private func clearLive() {
@@ -730,18 +741,20 @@ final class PlayerController: ObservableObject {
         }
         live = info
         liveStart = Double(info.start); liveEnd = Double(info.end)
-        liveConcert = liveCount(info.vid) > 1
+        liveConcert = info.einzeln != true && liveCount(info.vid) > 1
         liveMarks = liveConcert ? info.chapters.dropFirst().map { Double($0.start) } : []
         metaDur = liveDuration
         duration = liveDuration
-        if liveStart > 0 { pendingSeek = liveStart }
+        // Übernahme/Fortsetzen mitten in einem DJ-Set: an die genaue Stelle, sonst an den Songanfang
+        let genau = info.vid.hasPrefix("dj-set-") && pendingSeek > liveStart && pendingSeek < liveEnd
+        if liveStart > 0, !genau { pendingSeek = liveStart }
         if let c = current {
             updateNowPlaying(title: c.name, artist: c.artist, album: c.album, dur: duration, art: c.image, live: false)
         }
     }
     private func setLiveWindow(_ r: (vid: String, start: Double, end: Double)) {
         liveStart = r.start; liveEnd = r.end
-        liveConcert = liveCount(r.vid) > 1
+        liveConcert = !liveEinzeln && liveCount(r.vid) > 1
         duration = liveDuration
         if let c = current {
             updateNowPlaying(title: c.name, artist: c.artist, album: c.album, dur: duration, art: c.image, live: false)
@@ -769,10 +782,10 @@ final class PlayerController: ObservableObject {
     private func syncLiveToPosition(_ pos: Double) {
         guard liveConcert, let vid = live?.vid, pos < liveStart || pos >= liveEnd else { return }
         let hit = queue.firstIndex {
-            guard let r = $0.liveRange, r.vid == vid else { return false }
+            guard let r = bereich($0), r.vid == vid else { return false }
             return pos >= r.start && pos < r.end
         }
-        guard let i = hit, let r = queue[i].liveRange else { return }
+        guard let i = hit, let r = bereich(queue[i]) else { return }
         index = i
         setLiveWindow(r)
         prefetchUpcoming()
@@ -907,7 +920,7 @@ final class PlayerController: ObservableObject {
             if d > 0, d - currentTime < 10 { next() } else { resume() }   // fast zu Ende: gleich der nächste
             return nil
         }
-        let r = await api.lauf("start", ["neu": gleich && isPlaying], modus: modus)
+        let r = await api.lauf("start", ["neu": gleich && isPlaying, "live": modus == "house"], modus: modus)
         guard let a = r.antwort, a.ok, let s = a.sitzung, let tr = a.tracks, !tr.isEmpty else {
             if r.status == 409 {
                 return modus == "entdecker" ? "Ich suche gerade neue Songs für dich. In ein paar Minuten nochmal versuchen."
@@ -945,14 +958,82 @@ final class PlayerController: ObservableObject {
         }
         // Leere Antwort: nicht sofort neu fragen (03.12.2026 fragte das Programm ~20-mal je Sekunde)
         if (a.tracks ?? []).isEmpty { autoplayRetryAt = Date().addingTimeInterval(120) }
+        setAktuell(a.aktuell)
         laufAnhaengen(a.tracks ?? [], gruende: r.gruende, plaene: r.plaene, ersetzen: a.ersetzen == true && !(a.tracks ?? []).isEmpty)
+        // Findet der Server gerade nicht genug Songs, nicht sofort wieder fragen
+        if queue.count - 1 - index <= Self.laufRefillAt { autoplayRetryAt = max(autoplayRetryAt, Date().addingTimeInterval(20)) }
+    }
+
+    // MARK: Live-Set (Auto-DJ im Knopf „House & Dance“)
+    // Der Server entscheidet Song für Song. Jede Reaktion bringt einen neuen Plan, siehe Server-Wiki `playback`.
+    private var setLive: Bool { laufSitzung != nil && laufModus == "house" && liveEinzeln }
+    private var setWegLaeuft = false
+    private var setStumm = false
+    /// Der laufende Song hat durch den neuen Plan ein anderes Ende bekommen.
+    private func setAktuell(_ t: Track?) {
+        guard let n = t?.liveRange, let c = current?.liveRange, n.vid == c.vid, n.start == c.start else { return }
+        liveEnden["\(n.vid):\(Int(n.start))"] = n.end
+        guard live?.vid == n.vid, liveStart == n.start, liveEnd != n.end else { return }
+        liveEnd = n.end
+        metaDur = liveDuration; duration = liveDuration
+        if let c = current { updateNowPlaying(title: c.name, artist: c.artist, album: c.album, dur: duration, art: c.image, live: false) }
+    }
+    /// Herz im Live-Set: gespeichert wird der Song wie immer, der Plan richtet sich zusätzlich danach.
+    func setHerz(_ t: Track, an: Bool) {
+        guard setLive, t.istDjSet, let s = laufSitzung else { return }
+        let gen = autoplayGen
+        Task {
+            let r = await api.lauf("feedback", ["sitzung": s, "uri": t.uri, "aktion": an ? "herz" : "neutral"], modus: laufModus)
+            guard gen == autoplayGen, let a = r.antwort, a.ok, a.ersetzen == true else { return }
+            setAktuell(a.aktuell)
+            laufAnhaengen(a.tracks ?? [], gruende: r.gruende, plaene: r.plaene, ersetzen: true)
+        }
+    }
+    /// Von einem anderen Gerät übernommen: Nachschub und Reaktionen laufen hier weiter.
+    func setUebernehmen() {
+        guard let t = current, t.istDjSet, let vid = t.liveRange?.vid else { return }
+        laufModus = "house"; laufSitzung = vid
+        ctxName = laufAnzeigeName; ctxURI = "house"
+    }
+    /// Weggedrückt: Der Server sucht passend zur Reaktion einen anderen Song, der sofort beginnt. Der alte blendet
+    /// währenddessen aus. Antwortet der Server nicht binnen 2,5 s, kommt einfach der nächste geplante.
+    private func setWeiter() {
+        guard !setWegLaeuft, let s = laufSitzung, let c = current else { return }
+        setWegLaeuft = true
+        let gen = autoplayGen, stelle = currentTime + liveOffset, i = index
+        let blende = Task {
+            for k in 1...7 where !Task.isCancelled {
+                player.volume = 1 - Float(k) / 7
+                try? await Task.sleep(nanoseconds: 35_000_000)
+            }
+        }
+        Task {
+            let anfrage = Task { await api.lauf("weiter", ["sitzung": s, "uri": c.uri, "pos": stelle], modus: "house") }
+            let frist = Task { try? await Task.sleep(nanoseconds: 2_500_000_000); if !Task.isCancelled { anfrage.cancel() } }
+            let r = await anfrage.value
+            frist.cancel(); blende.cancel()
+            setWegLaeuft = false
+            guard gen == autoplayGen, index == i, current?.uri == c.uri else { player.volume = 1; return }
+            if let a = r.antwort, a.ok, let n = a.aktuell {
+                if let e = a.vorher_ende, let b = c.liveRange { liveEnden["\(b.vid):\(Int(b.start))"] = e }
+                laufGruende.merge(r.gruende) { _, neu in neu }
+                laufPlaene.merge(r.plaene) { _, neu in neu }
+                queue = Array(queue[...i]) + [n] + (a.tracks ?? [])
+                original = queue
+            }
+            setStumm = true          // Ton erst wieder auf, wenn der Sprung geschafft ist (seekFile)
+            next(direkt: true)
+            if liveSeeks == 0 { player.volume = 1; setStumm = false }
+        }
     }
     private func laufAnhaengen(_ tr: [Track], gruende: [String: String], plaene: [String: String] = [:], ersetzen: Bool) {
         laufGruende.merge(gruende) { _, neu in neu }
         laufPlaene.merge(plaene) { _, neu in neu }
         if ersetzen, queue.indices.contains(index) { queue = Array(queue[...index]) }
-        let seen = Set(queue.map { $0.uri })
-        let fresh = tr.filter { !$0.uri.isEmpty && !seen.contains($0.uri) }
+        // Live-Set: derselbe Song kann mit anderem Ende wiederkommen, darum zählt nur Datei + Anfang
+        func schluessel(_ t: Track) -> String { t.istDjSet ? t.uri.split(separator: ":").prefix(3).joined(separator: ":") : t.uri }
+        let seen = Set(queue.map(schluessel))
+        let fresh = tr.filter { !$0.uri.isEmpty && !seen.contains(schluessel($0)) }
         guard !fresh.isEmpty else { return }
         queue.append(contentsOf: fresh)
         original = queue
@@ -971,6 +1052,7 @@ final class PlayerController: ObservableObject {
         let gen = autoplayGen
         let r = await api.lauf("feedback", ["sitzung": s, "uri": c.uri, "aktion": aktion, "aktuell": c.uri], modus: laufModus)
         guard gen == autoplayGen, let a = r.antwort, a.ok else { return }
+        setAktuell(a.aktuell)
         if a.ersetzen == true { laufAnhaengen(a.tracks ?? [], gruende: r.gruende, plaene: r.plaene, ersetzen: true) }
         if aktion != "mehr", current?.uri == c.uri { next() }
     }
@@ -1588,7 +1670,8 @@ final class PlayerController: ObservableObject {
     }
 
     private var lastAutoAdvance = Date.distantPast   // Doppel-Advance-Schutz (EOF + Stall-Fallback)
-    func next(auto: Bool = false, fehler: Bool = false) {
+    func next(auto: Bool = false, fehler: Bool = false, direkt: Bool = false) {
+        if !auto, !fehler, !direkt, setLive, manualQueue.isEmpty { setWeiter(); return }
         qualNaechsterAuto = auto || fehler
         // Einfach hören: in den ersten 30 s weggedrückt → Rest gleich neu planen (18.12.2026, wie Web);
         // „Für dich“ auch bei neuen Songs und spät im Song (22.12.2026); der Server deutet es nach den Sekunden
@@ -1742,6 +1825,7 @@ final class PlayerController: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.liveSeeks -= 1
+                if self.setStumm, self.liveSeeks == 0 { self.setStumm = false; self.player.volume = 1 }
                 let actual = CMTimeGetSeconds(self.player.currentTime())
                 let pos = actual.isFinite ? actual : target
                 self.currentTime = max(0, pos - self.liveOffset)
@@ -1832,7 +1916,7 @@ final class PlayerController: ObservableObject {
         // der Warteschlange, Senden an …). next()/prev() melden schon vorher, dann ist statSent gesetzt.
         if let prev = statTrack, !statSent, prev.uri != track.uri { flushPlayStats(completed: false) }
         if crossfading { abortCrossfade() }
-        if let r = track.liveRange, live?.vid == r.vid, player.currentItem != nil, !primedNotLoaded {
+        if let r = bereich(track), live?.vid == r.vid, player.currentItem != nil, !primedNotLoaded {
             jumpInConcert(r, autoplay: autoplay)
             return
         }

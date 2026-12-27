@@ -43,6 +43,16 @@ final class DiscoverSmokeTests: XCTestCase {
         _ = done.wait(timeout: .now() + 5)
     }
 
+    /// Testserver: Knopf „House & Dance“ mit Live-Set anbieten.
+    private func setLive(_ an: Bool) {
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:8765/test/live")!)
+        req.httpMethod = "POST"
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["an": an])
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { _, _, _ in done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 5)
+    }
+
     private func shotNow(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         try? png.write(to: shots.appendingPathComponent(name + ".png"))
@@ -388,6 +398,47 @@ final class DiscoverSmokeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(z["stelle Song 7"] ?? 0, 4, "Neuer leiser Song läuft nicht")
         XCTAssertGreaterThan(z["neuer Song Lautheit"] ?? 0, 0, "Lautheit nicht geholt")
         XCTAssertGreaterThan(z["neuer Song als Datei"] ?? 0, 0, "Lief als HLS, also nicht angehoben")
+    }
+
+    private func warte(_ sek: Int = 20, _ was: String, _ ok: ([String: Int]) -> Bool) {
+        var z = zaehler()
+        for _ in 0..<sek where !ok(z) { sleep(1); z = zaehler() }
+        XCTAssertTrue(ok(z), "\(was): \(z.filter { $0.key.contains("live") || $0.key.contains("Set-Song") || $0.key.contains("house") })")
+    }
+
+    /// Live-Set im Knopf „House & Dance“ (Auto-DJ, 27.12.2026): eine lange MP3-Datei, die der Server erst beim Abspielen
+    /// mischt. Startet, zeigt die Zeit im Song, springt nach „Weiter“ zum neuen Song und übernimmt das neue Ende.
+    func testLiveSet() {
+        setLive(true)
+        defer { setLive(false) }
+        app.terminate(); app.launch()
+        let karte = app.buttons.matching(NSPredicate(format: "label CONTAINS 'House & Dance'")).firstMatch
+        XCTAssertTrue(karte.waitForExistence(timeout: 20), "Karte fehlt")
+        karte.tap()
+        warte("Set startet nicht") { ($0["stelle Set-Song 1"] ?? 0) >= 4 && $0["live gewuenscht"] == 1 }
+        playerOeffnen()
+        XCTAssertEqual(app.buttons["player.play"].firstMatch.value as? String, "spielt")
+        shotNow("live-set-1")
+        // Mehr davon: anderer Plan, der laufende Song endet 20 s später
+        app.buttons["player.like"].firstMatch.tap()
+        warte("Herz ändert den Plan nicht") { $0["live herz"] == 1 && $0["laenge Set-Song 1"] == 200 }
+        // Weggedrückt: neuer Song an der nächsten freien Stelle der Datei
+        app.buttons["player.next"].firstMatch.tap()
+        warte("Weggedrückt, neuer Song läuft nicht") { z in
+            guard let p = z["live neu ab"] else { return false }
+            return z.contains { $0.key.hasPrefix("beginn Set-Song") && $0.value == p } && z.contains { $0.key.hasPrefix("stelle Set-Song") && $0.key != "stelle Set-Song 1" && $0.value >= 3 }
+        }
+        let z = zaehler()
+        XCTAssertLessThanOrEqual(abs((z["live ab"] ?? 0) - (z["live neu ab"] ?? 999)), 2, "Sprung landet falsch: \(z)")
+        XCTAssertLessThan(z["POST /api/house/next"] ?? 0, 8, "Zu viele Nachschub-Anfragen")
+        shotNow("live-set-2")
+        // Noch ein Sprung, dann Pause und weiter
+        app.buttons["player.next"].firstMatch.tap()
+        sleep(4)
+        app.buttons["player.play"].firstMatch.tap(); sleep(2)
+        app.buttons["player.play"].firstMatch.tap(); sleep(3)
+        XCTAssertEqual(app.buttons["player.play"].firstMatch.value as? String, "spielt")
+        shotNow("live-set-3")
     }
 
     private func zaehler() -> [String: Int] {

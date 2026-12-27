@@ -65,6 +65,7 @@ final class LikeStore: ObservableObject {
             if !t.uri.hasPrefix("spotify:track:") { resolved[p + "|" + t.id] = uri }
             known[p + "|" + uri] = want
             app.flash(want ? "Zu Lieblingssongs hinzugefügt ✓" : "Aus Lieblingssongs entfernt")
+            app.player.setHerz(t, an: want)
         } else {
             if let u = before { known[p + "|" + u] = !want }
             app.flash(res.error ?? "Liken fehlgeschlagen")
