@@ -400,7 +400,7 @@ final class DiscoverSmokeTests: XCTestCase {
         XCTAssertGreaterThan(z["neuer Song als Datei"] ?? 0, 0, "Lief als HLS, also nicht angehoben")
     }
 
-    private func warte(_ sek: Int = 20, _ was: String, _ ok: ([String: Int]) -> Bool) {
+    private func warte(_ was: String, sek: Int = 20, _ ok: ([String: Int]) -> Bool) {
         var z = zaehler()
         for _ in 0..<sek where !ok(z) { sleep(1); z = zaehler() }
         XCTAssertTrue(ok(z), "\(was): \(z.filter { $0.key.contains("live") || $0.key.contains("Set-Song") || $0.key.contains("house") })")
