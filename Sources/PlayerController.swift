@@ -967,7 +967,7 @@ final class PlayerController: ObservableObject {
 
     /// „mehr“, „weniger“ oder „nie_zeit“ für den laufenden Song
     func laufFeedback(_ aktion: String) async {
-        guard let s = laufSitzung, let c = current, c.uri.hasPrefix("spotify:track:") else { return }
+        guard let s = laufSitzung, let c = current, c.uri.hasPrefix("spotify:track:") || c.istDjSet else { return }
         let gen = autoplayGen
         let r = await api.lauf("feedback", ["sitzung": s, "uri": c.uri, "aktion": aktion, "aktuell": c.uri], modus: laufModus)
         guard gen == autoplayGen, let a = r.antwort, a.ok else { return }

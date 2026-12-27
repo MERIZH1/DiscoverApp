@@ -4776,7 +4776,7 @@ struct PlayerView: View {
                                 .frame(width: 38, height: 40).contentShape(Rectangle())
                         }
                         Menu {
-                            if p.laufSitzung != nil, let t = p.current, t.uri.hasPrefix("spotify:track:") {
+                            if p.laufSitzung != nil, let t = p.current, t.uri.hasPrefix("spotify:track:") || t.istDjSet {
                                 Section(p.laufAnzeigeName) {
                                     Button { Task { await p.laufFeedback("mehr") } } label: { Label("Mehr davon", systemImage: "plus.circle") }
                                     Button { Task { await p.laufFeedback("weniger") } } label: { Label("Weniger davon", systemImage: "minus.circle") }

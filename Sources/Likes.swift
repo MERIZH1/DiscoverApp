@@ -17,14 +17,16 @@ final class LikeStore: ObservableObject {
 
     /// Livestreams, Konzert-Ausschnitte, Radio und Podcast-Folgen lassen sich nicht liken.
     static func canLike(_ t: Track?) -> Bool {
-        guard let t, !t.name.isEmpty, t.name != "?", t.liveRange == nil else { return false }
+        guard let t, !t.name.isEmpty, t.name != "?" else { return false }
+        if t.istDjSet { return true }
+        guard t.liveRange == nil else { return false }
         let u = t.uri
         return !(u.hasPrefix("ytlive:") || u.hasPrefix("livestream:") || u.hasPrefix("radio")
                  || u.hasPrefix("spotify:episode:"))
     }
 
     private func spotifyURI(_ t: Track) -> String? {
-        t.uri.hasPrefix("spotify:track:") ? t.uri : resolved[pid + "|" + t.id]
+        t.uri.hasPrefix("spotify:track:") || t.istDjSet ? t.uri : resolved[pid + "|" + t.id]
     }
 
     /// Stand für diesen Song schon vom Server bekannt (sonst zeigt isLiked vorläufig „nein“)

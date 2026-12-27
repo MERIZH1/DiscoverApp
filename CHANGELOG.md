@@ -3,6 +3,9 @@
 Der oberste Abschnitt wird automatisch in die SideStore-Quelle uebernommen
 (`versionDescription`), damit du im SideStore siehst, was neu ist.
 
+## v1.1.80 — Herz im DJ-Set
+- „House & Dance“ kann fertig gemischte DJ-Sets spielen. Herz, „Mehr davon“ und „Weniger davon“ gelten dabei dem Song, der gerade läuft.
+
 ## v1.1.79 — Warteschlange als Bogen
 - Die Warteschlange ist jetzt ein Bogen wie am PC: Der laufende Song liegt in der Mitte, die anderen rücken nach außen ein. Wischen dreht ihn, Antippen spielt den Song, nach 6 Sekunden geht es zum laufenden zurück.
 - Die zwei Pfeile oben zeigen die kommenden Songs als Liste zum Verschieben und Löschen.

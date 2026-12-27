@@ -129,6 +129,10 @@ struct Track: Codable, Identifiable, Hashable {
         return (String(p[1]), s, e)
     }
 
+    /// Song in einem DJ-Set (House & Dance): "ytlive:dj-set-xxxx:<von>:<bis>". Der Server kennt den Song dahinter,
+    /// Herz und „Mehr davon“ gelten ihm.
+    var istDjSet: Bool { uri.hasPrefix("ytlive:dj-set-") }
+
     enum CodingKeys: String, CodingKey {
         case uri, name, artist, artists, album, album_uri, image, duration_ms, downloaded, navidromeId, section
     }

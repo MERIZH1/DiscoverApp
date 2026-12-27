@@ -559,7 +559,7 @@ final class APIClient: ObservableObject {
     // MARK: Liked Songs (Herz im Player)
     /// Welche Songs liegen in den Liked Songs? Nur spotify:track-URIs, nil bei Fehler.
     func likedCheck(_ uris: [String]) async -> [String: Bool]? {
-        let list = uris.filter { $0.hasPrefix("spotify:track:") }
+        let list = uris.filter { $0.hasPrefix("spotify:track:") || $0.hasPrefix("ytlive:dj-set-") }
         guard !list.isEmpty else { return [:] }
         guard let d = try? await data("/api/liked/check?uris=\(enc(list.joined(separator: ",")))"),
               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
