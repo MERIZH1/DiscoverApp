@@ -106,6 +106,8 @@ struct IdeenAnsicht: View {
                 }
             }
             .refreshable { await laden() }
+            // Eine angefangene Idee soll kein Wischer nach unten verschlucken.
+            .interactiveDismissDisabled(!leer)
             .task {
                 await laden()
                 if offen.isEmpty { schreibt = true }
@@ -135,6 +137,7 @@ struct IdeenAnsicht: View {
         HStack(alignment: .top, spacing: 12) {
             Button { Task { await aendern(idee, ["done": !idee.erledigt]) } } label: {
                 Image(systemName: idee.erledigt ? "checkmark.circle.fill" : "circle")
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.title3)
                     .foregroundStyle(idee.erledigt ? HubFarbe.gruen : .secondary)
             }
@@ -162,8 +165,8 @@ struct IdeenAnsicht: View {
             }
             Button("Löschen", systemImage: "trash", role: .destructive) { Task { await loeschen(idee) } }
         }
-        .swipeActions {
-            Button("Löschen", systemImage: "trash", role: .destructive) { Task { await loeschen(idee) } }
+        .swipeActions(allowsFullSwipe: false) {
+            Button("Löschen", systemImage: "trash") { Task { await loeschen(idee) } }.tint(.red)
         }
     }
 

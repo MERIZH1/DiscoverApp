@@ -309,6 +309,9 @@ struct Downloads: Decodable {
         let percentage: Double?
         let sizeLeft: String?
         let timeLeft: String?
+
+        /// Woran die Liste einen Download wiedererkennt, wenn davor einer fertig wird.
+        var kennung: String { id.flatMap { $0.isEmpty ? nil : $0 } ?? name ?? "" }
     }
     struct Warteschlange: Decodable {
         let count: Int?
@@ -333,6 +336,7 @@ struct Downloads: Decodable {
         let label: String?
         let progress: Double?
 
+        var kennung: String { id.flatMap { $0.isEmpty ? nil : $0 } ?? name ?? "" }
         /// Wartet auf eine Freigabe, statt von selbst weiterzulaufen.
         var haengt: Bool { phase == "blocked" }
     }
@@ -346,6 +350,8 @@ struct Downloads: Decodable {
         let category: String?
         let size: String?
         let completed: Int?
+
+        var kennung: String { id.flatMap { $0.isEmpty ? nil : $0 } ?? "\(name ?? "")-\(completed ?? 0)" }
     }
     let available: Bool?
     let configured: Bool?
@@ -354,6 +360,10 @@ struct Downloads: Decodable {
     let history: [Verlauf]?
 
     var verarbeitet: [Verarbeitung] { processing ?? [] }
+    /// Reihenfolge auf der Seite, für weiche Übergänge.
+    var aufbau: [String] {
+        verarbeitet.map { "v\($0.kennung)" } + (queue?.jobs ?? []).map { "q\($0.kennung)" } + (history ?? []).map { "h\($0.kennung)" }
+    }
     var aktiv: Int { (queue?.count ?? 0) + verarbeitet.count }
     /// Bewegt sich gerade etwas? Dann fragt die App jede Sekunde nach.
     var bewegt: Bool { ((queue?.count ?? 0) > 0 && queue?.paused != true) || verarbeitet.contains { !$0.haengt } }

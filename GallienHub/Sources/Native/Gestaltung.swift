@@ -54,6 +54,24 @@ extension View {
             .background(HubHintergrund())
             // Weich ausgeblendet schimmert der Inhalt durch Titel und Umschaltleiste.
             .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollDismissesKeyboard(.interactively)
+    }
+
+    /// Zifferntastaturen haben keine Eingabetaste.
+    func tastaturFertig() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Fertig") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+        }
+    }
+
+    /// Ein Blatt verdeckt die Meldungen der App darunter, deshalb zeigt es sie selbst.
+    func mitHinweisen() -> some View {
+        overlay { HinweisLeiste(unten: 28, haptik: false) }
     }
 
     /// Unterseite mit kleinem Titel: ohne die große Lücke darunter.
@@ -379,6 +397,28 @@ struct ArbeitsZeile: View {
     }
 }
 
+/// Kacheln und Plakate geben unter dem Finger leicht nach.
+struct DruckStil: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Flaeche(configuration: configuration) }
+
+    private struct Flaeche: View {
+        @Environment(\.accessibilityReduceMotion) private var wenigBewegung
+        let configuration: ButtonStyleConfiguration
+
+        var body: some View {
+            configuration.label
+                .contentShape(.rect)
+                .scaleEffect(configuration.isPressed && !wenigBewegung ? 0.97 : 1)
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+        }
+    }
+}
+
+extension ButtonStyle where Self == DruckStil {
+    static var druck: DruckStil { DruckStil() }
+}
+
 // MARK: - Startbild
 
 /// Beim App-Start: Das Sechseck zeichnet sich, der Gipfel steigt auf,
@@ -489,8 +529,11 @@ struct NeustartAnzeige: View {
 /// Glaspille am unteren Rand, verschwindet nach ein paar Sekunden.
 struct HinweisLeiste: View {
     @Environment(HubStore.self) private var hub
+    var unten: CGFloat = 96
+    var haptik = true
 
     var body: some View {
+        let gefuehl: SensoryFeedback? = haptik ? hub.hinweis.map { $0.fehler ? SensoryFeedback.error : SensoryFeedback.success } : nil
         VStack {
             Spacer()
             if let hinweis = hub.hinweis {
@@ -501,17 +544,21 @@ struct HinweisLeiste: View {
                     .padding(.vertical, 12)
                     .glassEffect(.regular, in: .capsule)
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 96)
+                    .padding(.bottom, unten)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: hinweis.id) {
                         try? await Task.sleep(for: .seconds(hinweis.fehler ? 5 : 3))
                         withAnimation(.snappy) { if hub.hinweis?.id == hinweis.id { hub.hinweis = nil } }
                     }
                     .onTapGesture { withAnimation(.snappy) { hub.hinweis = nil } }
-                    .sensoryFeedback(hinweis.fehler ? .error : .success, trigger: hinweis.id)
+                    .gesture(DragGesture(minimumDistance: 8).onEnded { zug in
+                        if zug.translation.height > 0 { withAnimation(.snappy) { hub.hinweis = nil } }
+                    })
             }
         }
         .allowsHitTesting(hub.hinweis != nil)
+        // An der Pille selbst käme das Gefühl nie: Beim Erscheinen gibt es noch keinen Wechsel.
+        .sensoryFeedback(trigger: hub.hinweis?.id) { _, neu in neu == nil ? nil : gefuehl }
     }
 }
 
@@ -574,6 +621,7 @@ struct Kennzahl: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
+                .animation(.snappy, value: wert)
             Text(titel)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -583,6 +631,42 @@ struct Kennzahl: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // VoiceOver liest „15 laufen“ als eine Aussage, nicht in zwei Teilen.
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Geladene Plakate bleiben im Speicher. Sonst blitzt beim Rollen jedes Mal der Platzhalter auf.
+@MainActor
+private enum PlakatSpeicher {
+    private static let bilder: NSCache<NSURL, UIImage> = {
+        let speicher = NSCache<NSURL, UIImage>()
+        speicher.totalCostLimit = 80 * 1024 * 1024
+        return speicher
+    }()
+
+    static func bild(_ adresse: URL) -> UIImage? { bilder.object(forKey: adresse as NSURL) }
+
+    static func laden(_ adresse: URL) async -> UIImage? {
+        guard let (daten, _) = try? await URLSession.shared.data(from: adresse), let roh = UIImage(data: daten) else { return nil }
+        let fertig = await roh.byPreparingForDisplay() ?? roh
+        bilder.setObject(fertig, forKey: adresse as NSURL, cost: Int(fertig.size.width * fertig.scale * fertig.size.height * fertig.scale * 4))
+        return fertig
+    }
+}
+
+private struct PlakatBild: View {
+    let adresse: URL
+    @State private var geladen: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let bild = geladen ?? PlakatSpeicher.bild(adresse) {
+                Image(uiImage: bild).resizable().scaledToFill().transition(.opacity)
+            }
+        }
+        .task {
+            guard PlakatSpeicher.bild(adresse) == nil, let neu = await PlakatSpeicher.laden(adresse) else { return }
+            withAnimation(.easeOut(duration: 0.2)) { geladen = neu }
+        }
     }
 }
 
@@ -604,13 +688,7 @@ struct Plakat: View {
         let form = RoundedRectangle(cornerRadius: max(6, breite * 0.12), style: .continuous)
         ZStack {
             platzhalter
-            if let adresse {
-                AsyncImage(url: adresse, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                    if let bild = phase.image {
-                        bild.resizable().scaledToFill()
-                    }
-                }
-            }
+            if let adresse { PlakatBild(adresse: adresse).id(adresse) }
         }
         .frame(width: breite, height: breite * 1.5)
         .clipShape(form)

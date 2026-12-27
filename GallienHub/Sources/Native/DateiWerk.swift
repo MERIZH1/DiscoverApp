@@ -184,6 +184,7 @@ struct DateiDialoge: ViewModifier {
             .sheet(item: $werk.paket) { TeilenBlatt(dateien: $0.dateien).presentationDetents([.medium, .large]) }
             .sheet(item: $werk.umzug) { umzug in
                 OrdnerWahl(eintraege: umzug.eintraege) { ziel in await werk.bewege(umzug.eintraege, nach: ziel, hub) }
+                    .mitHinweisen()
             }
             .alert("Umbenennen", isPresented: offen($werk.umbenennen), presenting: werk.umbenennen) { eintrag in
                 TextField("Name", text: $werk.neuerName)

@@ -257,6 +257,7 @@ struct TitelDetail: View {
         .task { if daten == nil { await modell.laden(hub) } }
         .sheet(item: Binding(get: { releases.map { ReleaseZiele(ziele: $0) } }, set: { releases = $0?.ziele })) { auswahl in
             ReleaseAuswahl(titel: modell.ziel.titel, quelle: modell.ziel.quelle, arrId: modell.ziel.arrId, ziele: auswahl.ziele)
+                .mitHinweisen()
         }
         .confirmationDialog("„\(modell.ziel.titel)“ löschen?", isPresented: $loeschenFragen, titleVisibility: .visible) {
             Button("Samt allen Dateien löschen", role: .destructive) {
@@ -659,7 +660,7 @@ struct StaffelAnsicht: View {
                                 }
                                 if hub.istAdmin { menue(folge) }
                             }
-                            .swipeActions(edge: .trailing) {
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 if hub.istAdmin, folge.aired == true {
                                     Button { Task { await modell.befehl(hub, "search", folgen: [folge.id]) } } label: {
                                         Label("Suchen", systemImage: "magnifyingglass")
@@ -678,6 +679,7 @@ struct StaffelAnsicht: View {
         .refreshable { await modell.laden(hub) }
         .sheet(item: Binding(get: { releases.map { ReleaseZiele(ziele: $0) } }, set: { releases = $0?.ziele })) { auswahl in
             ReleaseAuswahl(titel: modell.ziel.titel, quelle: "sonarr", arrId: modell.ziel.arrId, ziele: auswahl.ziele)
+                .mitHinweisen()
         }
         .confirmationDialog(
             loeschenFragen?.count == 1 ? "Datei von \(loeschenFragen?.first?.kennung ?? "") löschen?" : "\(loeschenFragen?.count ?? 0) Dateien löschen?",

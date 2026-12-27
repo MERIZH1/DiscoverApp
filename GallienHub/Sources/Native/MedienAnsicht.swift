@@ -49,7 +49,7 @@ struct MedienAnsicht: View {
             }
             .navigationDestination(isPresented: $kalenderOffen) { KalenderAnsicht() }
             .navigationDestination(isPresented: $aufraeumenOffen) { AufraeumenAnsicht() }
-            .sheet(isPresented: $anfrageOffen) { AnfrageAnsicht() }
+            .sheet(isPresented: $anfrageOffen) { AnfrageAnsicht().mitHinweisen() }
             .navigationDestination(for: MedienWunsch.self) { WunschZiel(wunsch: $0) }
             .navigationDestination(for: TitelZiel.self) { TitelDetail(ziel: $0) }
         }
@@ -107,7 +107,7 @@ struct WunschListe: View {
                     NavigationLink(value: wunsch) {
                         WunschZeile(wunsch: wunsch)
                     }
-                    .swipeActions {
+                    .swipeActions(allowsFullSwipe: false) {
                         if let fix = wunsch.fix, let id = wunsch.requestId {
                             Button {
                                 Task {
@@ -133,6 +133,7 @@ struct WunschListe: View {
             }
             .glasZeile()
         }
+        .animation(.snappy, value: eintraege.map(\.id))
         .refreshable { await hub.ladeMedien(neu: true) }
         .overlay { if hub.medien == nil { ProgressView() } }
         .toolbar {
@@ -296,6 +297,7 @@ struct WunschDetail: View {
         .kleinerTitel()
         .sheet(isPresented: $releasesOffen) {
             ReleaseAuswahl(titel: wunsch.titel, quelle: wunsch.source ?? "radarr", arrId: wunsch.arrId ?? 0, ziele: wunsch.targets ?? [])
+                .mitHinweisen()
         }
     }
 }
@@ -623,6 +625,7 @@ struct AnfrageAnsicht: View {
                 }
                 .glasZeile()
             }
+            .animation(.snappy, value: treffer.map(\.id))
             .hubGrund()
             .overlay {
                 if sucht {
@@ -658,16 +661,7 @@ struct FundZeile: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: fund.posterAdresse) { bild in
-                bild.resizable().aspectRatio(contentMode: .fill)
-            } placeholder: {
-                Image(systemName: fund.istSerie ? "tv" : "film")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.white.opacity(0.06))
-            }
-            .frame(width: 50, height: 75)
-            .clipShape(.rect(cornerRadius: 8))
+            Plakat(adresse: fund.posterAdresse, titel: fund.title ?? "", serie: fund.istSerie, breite: 50)
             VStack(alignment: .leading, spacing: 4) {
                 Text(fund.title ?? "Unbekannt").font(.body.weight(.semibold)).lineLimit(2)
                 Text("\(fund.istSerie ? "Serie" : "Film")\(fund.year.map { " · \($0)" } ?? "")")
@@ -776,6 +770,33 @@ struct StaffelAuswahl: View {
 
 struct DownloadListe: View {
     @Environment(HubStore.self) private var hub
+    @State private var abbrechen: Downloads.Auftrag?
+
+    /// Dieselben Handgriffe beim Wischen und beim langen Drücken.
+    @ViewBuilder private func handgriffe(_ auftrag: Downloads.Auftrag, erster: Bool, pausiert: Bool) -> some View {
+        if hub.istAdmin, auftrag.id?.isEmpty == false {
+            Button("Abbrechen", systemImage: "xmark") { abbrechen = auftrag }.tint(.red)
+            if !erster {
+                Button("Zuerst", systemImage: "arrow.up.to.line") { sende(auftrag, "top") }.tint(HubFarbe.akzent)
+            }
+            if !pausiert {
+                let steht = auftrag.status?.lowercased() == "paused"
+                Button(steht ? "Fortsetzen" : "Anhalten", systemImage: steht ? "play.fill" : "pause.fill") {
+                    sende(auftrag, steht ? "resume" : "pause")
+                }
+                .tint(steht ? HubFarbe.gruen : HubFarbe.bernstein)
+            }
+        }
+    }
+
+    private func sende(_ auftrag: Downloads.Auftrag, _ was: String) {
+        Task {
+            let name = auftrag.title ?? auftrag.name ?? ""
+            if await hub.aktion("/api/integrations/sabnzbd/jobs/\(HubAdresse.pfad(auftrag.id ?? ""))/\(was)", body: ["name": name]) {
+                await hub.ladeDownloads()
+            }
+        }
+    }
 
     var body: some View {
         let queue = hub.downloads?.queue
@@ -792,6 +813,7 @@ struct DownloadListe: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .contentTransition(.numericText())
+                            .animation(.snappy, value: queue?.speed)
                         Spacer()
                         ArbeitsKnopf(stil: .anstelle) {
                             if await hub.aktion("/api/integrations/sabnzbd/\(pausiert ? "resume" : "pause")") { await hub.ladeDownloads() }
@@ -816,7 +838,7 @@ struct DownloadListe: View {
 
             if !verarbeitet.isEmpty {
                 Section("Entpacken & Einsortieren") {
-                    ForEach(Array(verarbeitet.enumerated()), id: \.offset) { _, arbeit in
+                    ForEach(verarbeitet, id: \.kennung) { arbeit in
                         DownloadZeile(name: arbeit.name ?? "Download", titel: arbeit.title, unter: arbeit.subtitle, plakat: arbeit.poster) {
                             VStack(alignment: .leading, spacing: 5) {
                                 if let prozent = arbeit.progress { LiveBalken(anteil: prozent / 100) }
@@ -841,8 +863,10 @@ struct DownloadListe: View {
 
             if let jobs = queue?.jobs, !jobs.isEmpty {
                 Section("Warteschlange") {
-                    ForEach(Array(jobs.enumerated()), id: \.offset) { _, auftrag in
-                        DownloadZeile(name: auftrag.name ?? "Download", titel: auftrag.title, unter: auftrag.subtitle, plakat: auftrag.poster) {
+                    ForEach(jobs, id: \.kennung) { auftrag in
+                        let erster = auftrag.kennung == jobs.first?.kennung
+                        DownloadZeile(name: auftrag.name ?? "Download", titel: auftrag.title, unter: auftrag.subtitle, plakat: auftrag.poster,
+                                      menue: AnyView(handgriffe(auftrag, erster: erster, pausiert: pausiert))) {
                             VStack(alignment: .leading, spacing: 5) {
                                 LiveBalken(anteil: (auftrag.percentage ?? 0) / 100)
                                 HStack {
@@ -855,6 +879,9 @@ struct DownloadListe: View {
                                 .foregroundStyle(.secondary)
                             }
                         }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            handgriffe(auftrag, erster: erster, pausiert: pausiert)
+                        }
                     }
                 }
                 .glasZeile()
@@ -862,7 +889,7 @@ struct DownloadListe: View {
 
             if let verlauf = hub.downloads?.history, !verlauf.isEmpty {
                 Section("Zuletzt fertig") {
-                    ForEach(Array(verlauf.prefix(15).enumerated()), id: \.offset) { _, eintrag in
+                    ForEach(verlauf.prefix(15), id: \.kennung) { eintrag in
                         let geklappt = eintrag.status == "Completed"
                         DownloadZeile(name: eintrag.name ?? "Download", titel: eintrag.title, unter: eintrag.subtitle, plakat: eintrag.poster, klein: true) {
                             Label {
@@ -885,8 +912,16 @@ struct DownloadListe: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .animation(.snappy, value: hub.downloads?.aufbau)
         .refreshable { await hub.ladeDownloads() }
         .task { await hub.ladeDownloads() }
+        .alert("Download abbrechen?", isPresented: Binding(get: { abbrechen != nil }, set: { if !$0 { abbrechen = nil } }),
+               presenting: abbrechen) { auftrag in
+            Button("Download abbrechen", role: .destructive) { sende(auftrag, "delete") }
+            Button("Weiterladen", role: .cancel) {}
+        } message: { auftrag in
+            Text(auftrag.title ?? ReleaseName(auftrag.name ?? "").titel)
+        }
     }
 }
 
@@ -919,6 +954,7 @@ struct DownloadZeile<Unten: View>: View {
     var unter: String?
     var plakat: String?
     var klein = false
+    var menue: AnyView?
     @ViewBuilder let unten: Unten
 
     private func zweiteZeile(_ release: ReleaseName) -> String {
@@ -949,6 +985,7 @@ struct DownloadZeile<Unten: View>: View {
         }
         .padding(.vertical, 2)
         .contextMenu {
+            menue
             Button { UIPasteboard.general.string = name } label: { Label("Release-Namen kopieren", systemImage: "doc.on.doc") }
         } preview: {
             Text(name).font(.footnote.monospaced()).padding()

@@ -80,7 +80,8 @@ struct DiensteAnsicht: View {
                             DienstZeile(dienst: dienst)
                         }
                         .contextMenu { DienstMenue(dienst: dienst) }
-                        .swipeActions(edge: .trailing) {
+                        // Ganz durchgewischt startete der Dienst sonst ungefragt neu.
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if dienst.steuerbar {
                                 if dienst.laeuft {
                                     Button { Task { await hub.steuere(dienst, "restart") } } label: {
@@ -116,7 +117,7 @@ struct DiensteAnsicht: View {
                             DienstZeile(dienst: dienst)
                         }
                         .contextMenu { DienstMenue(dienst: dienst) }
-                        .swipeActions(edge: .trailing) {
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if dienst.steuerbar {
                                 Button { Task { await hub.steuere(dienst, "start") } } label: {
                                     Label("Starten", systemImage: "play.fill")
@@ -150,6 +151,8 @@ struct DiensteAnsicht: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .animation(.snappy, value: abgeschaltet.map(\.id))
+        .sensoryFeedback(.selection, trigger: hub.favoriten)
         .refreshable { await hub.ladeContainer() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -559,6 +562,7 @@ struct KatalogDetail: View {
             .glasZeile()
         }
         .hubGrund()
+        .tastaturFertig()
         .navigationTitle(app.name ?? app.slug)
         .kleinerTitel()
         .onAppear { if port.isEmpty, let standard = app.defaultPort { port = String(standard) } }

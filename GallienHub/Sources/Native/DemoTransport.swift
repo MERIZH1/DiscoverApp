@@ -384,7 +384,7 @@ struct DemoTransport: HubTransport {
                     ["id": "a", "title": "Leuchtfeuer", "subtitle": "S3 E4 · Nebelhorn", "target": ["source": "sonarr", "arr_id": 36],
                      "name": "Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264", "category": "tv", "status": "Downloading",
                      "percentage": 64.0, "size_left": "1.2 GB", "time_left": "0:00:31"],
-                    ["name": "Der.stille.Hafen.2025.German.DL.2160p.UHD.BluRay.x265", "category": "movies", "status": "Queued",
+                    ["id": "c", "name": "Der.stille.Hafen.2025.German.DL.2160p.UHD.BluRay.x265", "category": "movies", "status": "Queued",
                      "percentage": 0.0, "size_left": "8.4 GB", "time_left": "0:03:41"],
                 ],
             ],

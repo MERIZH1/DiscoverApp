@@ -216,12 +216,14 @@ struct ServerVerwaltung: View {
             Text(zustand == "active" ? "läuft" : zustand == "failed" ? "ausgefallen" : zustand)
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .swipeActions {
-            Button("Neu starten", systemImage: "arrow.clockwise") {
-                frage = Frage(aufgabe: "restart-unit", argument: name, titel: "\(name) neu starten",
-                              text: "Der Dienst wird auf dem Server neu gestartet.")
-            }
-            .tint(HubFarbe.akzent)
+        .swipeActions { neustartKnopf(name).tint(HubFarbe.akzent) }
+        .contextMenu { neustartKnopf(name) }
+    }
+
+    private func neustartKnopf(_ name: String) -> some View {
+        Button("Neu starten", systemImage: "arrow.clockwise") {
+            frage = Frage(aufgabe: "restart-unit", argument: name, titel: "\(name) neu starten",
+                          text: "Der Dienst wird auf dem Server neu gestartet.")
         }
     }
 

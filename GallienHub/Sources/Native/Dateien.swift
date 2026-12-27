@@ -587,6 +587,9 @@ struct PapierkorbAnsicht: View {
                         .swipeActions(allowsFullSwipe: false) {
                             Button("Löschen", systemImage: "trash") { einzeln = eintrag }.tint(.red)
                         }
+                        .contextMenu {
+                            Button("Endgültig löschen", systemImage: "trash", role: .destructive) { einzeln = eintrag }
+                        }
                     }
                 }
                 .glasZeile()

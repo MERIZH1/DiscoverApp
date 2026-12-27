@@ -164,7 +164,7 @@ struct WiedergabeKarte: View {
         HStack(alignment: .top, spacing: 12) {
             if let ziel = wiedergabe.titelZiel {
                 NavigationLink(value: ziel) { inhalt }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.druck)
             } else {
                 inhalt
             }
@@ -321,7 +321,7 @@ struct DemnaechstRegal: View {
                             }
                             .frame(width: 104, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.druck)
                     }
                 }
                 .scrollTargetLayout()
@@ -505,10 +505,9 @@ struct AufraeumenAnsicht: View {
                         } label: {
                             AufraeumZeile(eintrag: eintrag)
                         }
+                        // Ohne „destructive“: Sonst verschwindet die Zeile schon vor der Rückfrage.
                         .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { loeschen = eintrag } label: {
-                                Label("Löschen", systemImage: "trash")
-                            }
+                            Button("Löschen", systemImage: "trash") { loeschen = eintrag }.tint(.red)
                         }
                         .contextMenu {
                             Button(role: .destructive) { loeschen = eintrag } label: {
@@ -520,6 +519,7 @@ struct AufraeumenAnsicht: View {
                 .glasZeile()
             }
         }
+        .animation(.snappy, value: filter)
         .hubGrund()
         .navigationTitle("Speicher aufräumen")
         .overlay {

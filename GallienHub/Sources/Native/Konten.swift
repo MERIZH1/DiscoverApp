@@ -131,6 +131,7 @@ struct KontenAnsicht: View {
                     Task { await laden() }
                 }
             }
+            .mitHinweisen()
         }
         .sheet(item: $passwort) { PasswortAnzeige(passwort: $0) }
     }

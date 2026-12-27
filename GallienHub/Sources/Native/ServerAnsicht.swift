@@ -717,17 +717,10 @@ struct SicherungsAnsicht: View {
                         if prueft == punkt.id { ProgressView() }
                     }
                     .swipeActions {
-                        if hub.istAdmin {
-                            Button("Prüfen") {
-                                prueft = punkt.id
-                                Task {
-                                    await hub.aktion("/api/resilience/backups/\(HubAdresse.pfad(punkt.id))/verify", erfolg: "Prüfung abgeschlossen.")
-                                    await hub.ladeSicherungen()
-                                    prueft = nil
-                                }
-                            }
-                            .tint(HubFarbe.akzent)
-                        }
+                        if hub.istAdmin { pruefKnopf(punkt.id).tint(HubFarbe.akzent) }
+                    }
+                    .contextMenu {
+                        if hub.istAdmin { pruefKnopf(punkt.id) }
                     }
                 }
             }
@@ -738,6 +731,17 @@ struct SicherungsAnsicht: View {
         .refreshable { await hub.ladeSicherungen() }
         .task { await hub.ladeSicherungen() }
         .overlay { if daten == nil { ProgressView() } }
+    }
+
+    private func pruefKnopf(_ id: String) -> some View {
+        Button("Prüfen", systemImage: "checkmark.shield") {
+            prueft = id
+            Task {
+                await hub.aktion("/api/resilience/backups/\(HubAdresse.pfad(id))/verify", erfolg: "Prüfung abgeschlossen.")
+                await hub.ladeSicherungen()
+                prueft = nil
+            }
+        }
     }
 
     private func symbol(fuer punkt: Sicherungen.Punkt) -> String {

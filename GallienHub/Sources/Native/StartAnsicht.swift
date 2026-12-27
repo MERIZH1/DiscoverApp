@@ -36,6 +36,7 @@ struct StartAnsicht: View {
                     favoriten
                     if !zuletztOhneFavoriten.isEmpty { zuletzt }
                 }
+                .animation(.snappy, value: aufbau)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
                 // Auf dem iPad lesbar breit statt über den ganzen Bildschirm.
@@ -80,8 +81,8 @@ struct StartAnsicht: View {
             .navigationDestination(for: TitelZiel.self) { TitelDetail(ziel: $0) }
             .navigationDestination(for: KalenderZiel.self) { _ in KalenderAnsicht() }
             .navigationDestination(for: AufraeumenZiel.self) { _ in AufraeumenAnsicht() }
-            .sheet(isPresented: $profilOffen) { ProfilAnsicht() }
-            .sheet(isPresented: $hub.ideenOffen) { IdeenAnsicht() }
+            .sheet(isPresented: $profilOffen) { ProfilAnsicht().mitHinweisen() }
+            .sheet(isPresented: $hub.ideenOffen) { IdeenAnsicht().mitHinweisen() }
             .task {
                 var takt = 0
                 while !Task.isCancelled {
@@ -178,7 +179,7 @@ struct StartAnsicht: View {
                 }
                 .glasKarte()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.druck)
             .accessibilityIdentifier("statuskarte")
 
             LazyVGrid(columns: spalten, spacing: 12) {
@@ -224,6 +225,16 @@ struct StartAnsicht: View {
         return ("Alles läuft", "checkmark.seal.fill", HubFarbe.gruen, false)
     }
 
+    /// Was gerade auf der Seite steht. Kommt oder geht etwas, rückt der Rest weich nach.
+    private var aufbau: [String] {
+        var teile: [String] = hub.pc?.configured == true ? ["pc"] : []
+        teile += hub.offeneEreignisse.prefix(4).map { "e\($0.id)" }
+        teile += hub.wiedergaben.map { "w\($0.id)" }
+        teile += regalEintraege.map { "m\($0.id)" }
+        teile += hub.favoritenListe.map { "f\($0.id)" }
+        return teile
+    }
+
     // MARK: Medien-Regal
 
     /// Was gerade lädt und was neu in Jellyfin ist — mit Plakaten.
@@ -261,7 +272,7 @@ struct StartAnsicht: View {
                             }
                             .frame(width: 104, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.druck)
                     }
                 }
                 .scrollTargetLayout()
@@ -278,6 +289,7 @@ struct StartAnsicht: View {
             AbschnittsTitel(titel: hub.offeneEreignisse.count == 1 ? "Eine Sache braucht dich" : "\(hub.offeneEreignisse.count) Dinge brauchen dich")
             ForEach(hub.offeneEreignisse.prefix(3)) { ereignis in
                 EreignisKarte(ereignis: ereignis)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
             if hub.offeneEreignisse.count > 3 {
                 Button("Alle in der Zentrale ansehen") { hub.zentraleOffen = true }
@@ -308,7 +320,7 @@ struct StartAnsicht: View {
                     }
                     .glasKarte()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.druck)
             } else {
                 LazyVGrid(columns: spalten, spacing: 12) {
                     ForEach(hub.favoritenListe) { dienst in
@@ -417,7 +429,7 @@ struct KennzahlKachel: View {
             .glasKarte(radius: 22)
             .animation(.snappy, value: wert)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.druck)
     }
 }
 
@@ -446,7 +458,7 @@ struct FavoritKachel: View {
             }
             .glasKarte(radius: 22)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.druck)
         .contextMenu { DienstMenue(dienst: dienst) }
     }
 }
@@ -587,8 +599,11 @@ struct ZentraleAnsicht: View {
                 ForEach(hub.offeneEreignisse) { ereignis in
                     EreignisZeile(ereignis: ereignis)
                         .swipeActions {
-                            Button("Gesehen") { Task { await hub.erledigt(ereignis) } }
+                            Button("Gesehen", systemImage: "checkmark") { Task { await hub.erledigt(ereignis) } }
                                 .tint(HubFarbe.gruen)
+                        }
+                        .contextMenu {
+                            Button("Gesehen", systemImage: "checkmark") { Task { await hub.erledigt(ereignis) } }
                         }
                 }
             }
@@ -618,6 +633,7 @@ struct ZentraleAnsicht: View {
                 .glasZeile()
             }
         }
+        .animation(.snappy, value: hub.offeneEreignisse.map(\.id))
         .hubGrund()
         .navigationTitle("Zentrale")
         .onAppear { hub.zentraleGesehen() }

@@ -7,12 +7,84 @@ final class GallienHubUITests: XCTestCase {
     }
 
     @MainActor
-    private func starte(_ bildschirm: String? = nil) -> XCUIApplication {
+    private func starte(_ bildschirm: String? = nil, seite: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "YES", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         if let bildschirm { app.launchArguments += ["-screen", bildschirm] }
+        if let seite { app.launchArguments += ["-seite", seite] }
         app.launch()
         return app
+    }
+
+    /// Wischt waagerecht über den ganzen Schirm, auf Höhe eines Textes.
+    @MainActor
+    private func wische(_ element: XCUIElement, in app: XCUIApplication, von: CGFloat, bis: CGFloat) {
+        let ecke = app.coordinate(withNormalizedOffset: .zero)
+        let hoehe = element.frame.midY, breite = app.frame.width
+        ecke.withOffset(CGVector(dx: breite * von, dy: hoehe))
+            .press(forDuration: 0.05, thenDragTo: ecke.withOffset(CGVector(dx: breite * bis, dy: hoehe)))
+    }
+
+    @MainActor
+    func testGanzDurchwischenStartetKeinenDienstNeu() {
+        let app = starte("dienste")
+        let zeile = app.staticTexts["Jellyfin"].firstMatch
+        XCTAssertTrue(zeile.waitForExistence(timeout: 15), "Jellyfin fehlt in der Liste")
+        wische(zeile, in: app, von: 0.92, bis: 0.03)
+        XCTAssertTrue(app.buttons["Neustart"].waitForExistence(timeout: 4), "Wischen zeigt keinen Neustart-Knopf")
+        XCTAssertFalse(app.staticTexts["Startet neu …"].exists, "Durchwischen startet den Dienst ungefragt neu")
+    }
+
+    @MainActor
+    func testAufraeumenFragtVorDemLoeschen() {
+        let app = starte(seite: "aufraeumen")
+        let zeile = app.staticTexts["Der lange Sommer"].firstMatch
+        XCTAssertTrue(zeile.waitForExistence(timeout: 15), "Vorschlag fehlt")
+        wische(zeile, in: app, von: 0.9, bis: 0.45)
+        let loeschen = app.buttons["Löschen"].firstMatch
+        XCTAssertTrue(loeschen.waitForExistence(timeout: 4), "Wischen zeigt kein Löschen")
+        loeschen.tap()
+        XCTAssertTrue(app.buttons["Samt allen Dateien löschen"].waitForExistence(timeout: 4), "Rückfrage fehlt")
+        XCTAssertTrue(zeile.exists, "Zeile verschwindet schon vor der Rückfrage")
+    }
+
+    @MainActor
+    func testDownloadAbbrechenFragtNach() {
+        let app = starte("downloads")
+        let zeile = app.staticTexts["Der stille Hafen"].firstMatch
+        XCTAssertTrue(zeile.waitForExistence(timeout: 15), "Download fehlt")
+        wische(zeile, in: app, von: 0.9, bis: 0.35)
+        XCTAssertTrue(app.buttons["Zuerst"].waitForExistence(timeout: 4), "Vorziehen fehlt")
+        app.buttons["Abbrechen"].firstMatch.tap()
+        let frage = app.alerts["Download abbrechen?"]
+        XCTAssertTrue(frage.waitForExistence(timeout: 4), "Rückfrage fehlt")
+        frage.buttons["Weiterladen"].tap()
+        XCTAssertTrue(zeile.waitForExistence(timeout: 3))
+    }
+
+    @MainActor
+    func testZurueckWischenFuehrtZurListe() {
+        let app = starte("dienste")
+        let zeile = app.staticTexts["Jellyfin"].firstMatch
+        XCTAssertTrue(zeile.waitForExistence(timeout: 15), "Jellyfin fehlt in der Liste")
+        zeile.tap()
+        XCTAssertTrue(app.staticTexts["Steuern"].waitForExistence(timeout: 5), "Dienst geht nicht auf")
+        let ecke = app.coordinate(withNormalizedOffset: .zero)
+        ecke.withOffset(CGVector(dx: 1, dy: 420))
+            .press(forDuration: 0.05, thenDragTo: ecke.withOffset(CGVector(dx: app.frame.width * 0.9, dy: 420)))
+        XCTAssertTrue(app.navigationBars["Dienste"].waitForExistence(timeout: 5), "Zurückwischen führt nicht zur Liste")
+        XCTAssertFalse(app.staticTexts["Steuern"].exists)
+    }
+
+    @MainActor
+    func testMeldungErscheintAuchImBlatt() {
+        let app = starte("ideen")
+        let kopieren = app.buttons["Ideen zu Gallien Hub kopieren"]
+        XCTAssertTrue(kopieren.waitForExistence(timeout: 15), "Ideen fehlen")
+        kopieren.tap()
+        let meldung = app.staticTexts["2 Ideen kopiert."].firstMatch
+        XCTAssertTrue(meldung.waitForExistence(timeout: 3), "Meldung fehlt im Blatt")
+        XCTAssertTrue(meldung.isHittable, "Meldung liegt hinter dem Blatt")
     }
 
     @MainActor

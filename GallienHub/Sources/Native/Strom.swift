@@ -71,6 +71,7 @@ struct StromAnsicht: View {
             }
         }
         .hubGrund()
+        .tastaturFertig()
         .navigationTitle("Strom")
         .task { await laden() }
         .refreshable { await laden() }

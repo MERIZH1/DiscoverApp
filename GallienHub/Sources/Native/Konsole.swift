@@ -110,7 +110,8 @@ struct KonsoleAnsicht: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
-            .onChange(of: eintraege) { _, _ in
+            // Nur beim neuen Befehl. Läuft die Ausgabe weiter, darf man oben in Ruhe lesen.
+            .onChange(of: eintraege.count) { _, _ in
                 withAnimation(.snappy) { leser.scrollTo("ende", anchor: .bottom) }
             }
         }

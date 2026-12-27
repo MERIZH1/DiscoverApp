@@ -326,6 +326,12 @@ struct DirektsprungTests {
         #expect(hub.dienstePfad.count == 1)
     }
 
+    @Test func downloadsBehaltenIhreKennung() throws {
+        let roh = #"{"queue":{"count":2,"jobs":[{"id":"x","name":"A"},{"id":"","name":"B"}]},"history":[{"name":"C","completed":5}]}"#
+        let stand = try HubJSON.decoder.decode(Downloads.self, from: Data(roh.utf8))
+        #expect(stand.aufbau == ["qx", "qB", "hC-5"])
+    }
+
     @Test func anmeldeRueckrufWirdIgnoriert() async {
         let hub = HubStore(demo: true)
         await hub.starte()
