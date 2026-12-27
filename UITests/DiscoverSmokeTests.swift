@@ -429,7 +429,8 @@ final class DiscoverSmokeTests: XCTestCase {
             return z.contains { $0.key.hasPrefix("beginn Set-Song") && $0.value == p } && z.contains { $0.key.hasPrefix("stelle Set-Song") && $0.key != "stelle Set-Song 1" && $0.value >= 3 }
         }
         let z = zaehler()
-        XCTAssertLessThanOrEqual(abs((z["live ab"] ?? 0) - (z["live neu ab"] ?? 999)), 2, "Sprung landet falsch: \(z)")
+        // Lädt neu ab dort oder hat die Stelle schon vorgeladen (dann keine neue Anfrage), aber nie dahinter
+        XCTAssertLessThanOrEqual(z["live ab"] ?? 999, (z["live neu ab"] ?? 0) + 2, "Sprung landet falsch: \(z)")
         XCTAssertLessThan(z["POST /api/house/next"] ?? 0, 8, "Zu viele Nachschub-Anfragen")
         shotNow("live-set-2")
         // Noch ein Sprung, dann Pause und weiter
