@@ -146,7 +146,7 @@ enum HostAuftrag {
             if let text = antwort.message { hub.zeige(text) }
             return antwort.id
         } catch {
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
             return nil
         }
     }
@@ -246,7 +246,7 @@ struct DienstEinstellungenAnsicht: View {
         }
         .hubGrund()
         .navigationTitle("Einstellungen")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .toolbar {
             if stand?.editable == true {
                 ToolbarItem(placement: .confirmationAction) {
@@ -396,12 +396,14 @@ struct DienstEinstellungenAnsicht: View {
                 Button(role: .destructive) { zuruecknehmen = true } label: {
                     Label("Letzte Änderung zurücknehmen", systemImage: "arrow.uturn.backward")
                 }
+                .tint(.red)
                 .disabled(arbeit != nil)
             }
             if stand.editable == true, stand.protected != true {
                 Button(role: .destructive) { entfernen = true } label: {
                     Label("Dienst entfernen", systemImage: "trash")
                 }
+                .tint(.red)
                 .disabled(arbeit != nil)
             }
         } footer: {
@@ -473,7 +475,7 @@ struct DienstEinstellungenAnsicht: View {
             }
             ports = (neu.ports ?? []).map { PortZeile(wert: $0) }
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 
@@ -623,7 +625,7 @@ struct WiederherstellenAnsicht: View {
             stand = try await hub.frisch("/api/host/restore", als: Wiederherstellung.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 
@@ -708,7 +710,7 @@ struct PlattenAnsicht: View {
                         LabeledContent("Temperatur", value: "\(Int(temperatur.rounded())) °C (Grenze \(Int(platte.tempLimit ?? 0)) °C)")
                     }
                     if let stunden = platte.powerOnHours {
-                        LabeledContent("Laufzeit", value: "\(stunden.formatted()) Std. (\(String(format: "%.1f", Double(stunden) / 8_760)) Jahre)")
+                        LabeledContent("Laufzeit", value: "\(stunden.formatted()) Std. (\((Double(stunden) / 8_760).formatted(.number.precision(.fractionLength(1)))) Jahre)")
                     }
                     LabeledContent("Lesefehler (24 Std.)", value: "\(platte.ioErrors24h ?? 0)")
                     LabeledContent("Dateisystemfehler", value: "\(platte.fsErrors ?? 0)")
@@ -734,7 +736,7 @@ struct PlattenAnsicht: View {
             stand = try await hub.frisch("/api/host/disks", als: PlattenZustand.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 }
@@ -763,18 +765,19 @@ struct SicherheitAnsicht: View {
             } else {
                 Section {
                     HStack {
-                        Kennzahl(wert: "\(stand?.failed24h?.authentik ?? 0)", titel: "Authentik-Fehlversuche")
-                        Kennzahl(wert: "\(stand?.failed24h?.ssh ?? 0)", titel: "SSH-Fehlversuche")
-                        Kennzahl(wert: "\((stand?.devices ?? []).count)", titel: "Geräte im Tailnet")
+                        Kennzahl(wert: "\(stand?.failed24h?.authentik ?? 0)", titel: "Authentik", farbe: (stand?.failed24h?.authentik ?? 0) > 0 ? HubFarbe.bernstein : .primary)
+                        Kennzahl(wert: "\(stand?.failed24h?.ssh ?? 0)", titel: "SSH", farbe: (stand?.failed24h?.ssh ?? 0) > 0 ? HubFarbe.bernstein : .primary)
                     }
+                } header: {
+                    Text("Fehlversuche · 24 Std.")
                 } footer: {
                     Text(stand?.available == true
-                         ? "Letzte 24 Stunden. Der Hub meldet sich bei Häufungen und bei Anmeldungen von außerhalb von LAN und Tailnet."
+                         ? "Der Hub meldet sich bei Häufungen und bei Anmeldungen von außen."
                          : "Die Anmeldeprotokolle liefert der Server-Helfer ab Fassung 3 — unter Server-Verwaltung aktualisieren.")
                 }
                 .glasZeile()
 
-                Section("Tailnet") {
+                Section("Tailnet · \((stand?.devices ?? []).filter { $0.online == true }.count) online") {
                     ForEach(stand?.devices ?? []) { geraet in
                         HStack(spacing: 12) {
                             Circle().fill(geraet.online == true ? HubFarbe.gruen : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
@@ -849,7 +852,7 @@ struct SicherheitAnsicht: View {
             stand = try await hub.frisch("/api/security", als: SicherheitsLage.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 }
@@ -892,7 +895,7 @@ struct ComposeAbschnittAnsicht: View {
         }
         .hubGrund()
         .navigationTitle("YAML")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Übernehmen") { fragen = true }
@@ -912,7 +915,7 @@ struct ComposeAbschnittAnsicht: View {
             text = neu.block ?? ""
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 
@@ -996,7 +999,7 @@ struct NeuerDienstAnsicht: View {
         }
         .hubGrund()
         .navigationTitle("Neuer Dienst")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Anlegen") { Task { await anlegen() } }
@@ -1188,8 +1191,6 @@ struct NachtwartungAnsicht: View {
                     }
                 } header: {
                     Text("Was passiert")
-                } footer: {
-                    Text("Container aktualisiert Watchtower.")
                 }
                 .glasZeile()
                 .disabled(!stand.enabled)
@@ -1216,20 +1217,23 @@ struct NachtwartungAnsicht: View {
                     }
                     if let bericht = stand.report {
                         ForEach(Array((bericht.steps ?? []).enumerated()), id: \.offset) { _, schritt in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Label(schritt.label ?? "Schritt", systemImage: schritt.ok == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .foregroundStyle(schritt.ok == true ? HubFarbe.gruen : HubFarbe.rot)
-                                    .font(.subheadline.weight(.semibold))
-                                if let text = schritt.text, !text.isEmpty {
-                                    Text(text).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(6)
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(schritt.label ?? "Schritt").font(.subheadline.weight(.semibold))
+                                    if let text = schritt.text, !text.isEmpty {
+                                        Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(6)
+                                    }
                                 }
+                            } icon: {
+                                Image(systemName: schritt.ok == true ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .foregroundStyle(schritt.ok == true ? HubFarbe.gruen : HubFarbe.rot)
                             }
                         }
                         if (bericht.steps ?? []).isEmpty {
                             Text("Nichts zu tun gewesen.").font(.subheadline).foregroundStyle(.secondary)
                         }
                         if bericht.reboot == true {
-                            Label("Danach neu gestartet", systemImage: "restart").font(.subheadline)
+                            Label("Danach neu gestartet", systemImage: "arrow.clockwise").font(.subheadline)
                         } else if bericht.rebootRequired == true {
                             Label("Neustart steht noch aus", systemImage: "exclamationmark.circle").font(.subheadline)
                                 .foregroundStyle(HubFarbe.bernstein)
@@ -1263,7 +1267,7 @@ struct NachtwartungAnsicht: View {
             stand = try await hub.frisch("/api/maintenance", als: Wartung.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 
@@ -1355,7 +1359,7 @@ struct ProtokollSuche: View {
             stand = try await hub.frisch("/api/logs/search?q=\(kodiert)", als: Treffer.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 }

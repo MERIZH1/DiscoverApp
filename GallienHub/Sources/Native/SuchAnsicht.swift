@@ -130,6 +130,7 @@ struct SuchAnsicht: View {
                 }
             }
             .navigationTitle("Suche")
+            .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $text, prompt: "Dienste, Filme, Serien …")
             .task(id: begriff) {
                 guard begriff.count >= 2 else { funde = []; return }

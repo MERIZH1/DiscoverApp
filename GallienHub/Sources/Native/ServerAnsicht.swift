@@ -106,8 +106,9 @@ struct ServerAnsicht: View {
                     LabeledContent("In Betrieb", value: Format.laufzeit(werte?.uptime))
                     if hub.istAdmin {
                         Button(role: .destructive) { hub.frageNachNeustart() } label: {
-                            Label(werte?.host?.rebootRequired == true ? "Neustart (empfohlen)" : "Server neu starten", systemImage: "restart")
+                            Label(werte?.host?.rebootRequired == true ? "Neustart (empfohlen)" : "Server neu starten", systemImage: "arrow.clockwise")
                         }
+                        .tint(.red)
                         .accessibilityIdentifier("neustart")
                     }
                 } header: {
@@ -121,6 +122,7 @@ struct ServerAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Server")
+            .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(item: $hub.dateienZiel) { ziel in
                 if ziel == DateiWeg.papierkorb {
                     PapierkorbAnsicht()
@@ -639,7 +641,7 @@ struct GeraetAnsicht: View {
         }
         .hubGrund()
         .navigationTitle(geraet.titel)
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .onAppear { name = geraet.name ?? "" }
     }
 }

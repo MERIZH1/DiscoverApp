@@ -186,6 +186,23 @@ struct VorfuehrTests {
         return try HubJSON.decoder.decode(T.self, from: daten)
     }
 
+    @Test func dockerSprichtDeutsch() {
+        #expect(Format.dockerStatus("Up 3 days (healthy)") == "seit 3 Tagen")
+        #expect(Format.dockerStatus("Up About an hour") == "seit einer Stunde")
+        #expect(Format.dockerStatus("Up 1 second (health: starting)") == "seit 1 Sekunde")
+        #expect(Format.dockerStatus("Exited (0) 2 weeks ago") == "vor 2 Wochen")
+        #expect(Format.dockerStatus("Exited (137) 5 minutes ago") == "vor 5 Minuten · Fehlercode 137")
+        #expect(Format.dockerStatus("Created") == nil)
+        #expect(Format.dockerGroesse("6.2GB (33%)") == "6,2 GB (33 %)")
+    }
+
+    @Test func abgeloesteAnfragenSindKeineFehler() {
+        #expect(CancellationError().istAbbruch)
+        #expect(URLError(.cancelled).istAbbruch)
+        #expect(!URLError(.timedOut).istAbbruch)
+        #expect(!HubFehler.offline.istAbbruch)
+    }
+
     @Test func zahlenVonSabnzbdAufDeutsch() {
         #expect(Format.deutsch("38.4 M") == "38,4 M")
         #expect(Format.deutsch("1.2 GB") == "1,2 GB")

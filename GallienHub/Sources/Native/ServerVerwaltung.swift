@@ -109,7 +109,7 @@ struct ServerVerwaltung: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(stand?.bezeichnung(letzte.task, letzte.arg) ?? "Aufgabe").font(.body.weight(.medium))
                             if let ende = letzte.finished {
-                                Text("\(letzte.ok == true ? "Erledigt" : "Fehlgeschlagen") \(Date(timeIntervalSince1970: TimeInterval(ende)), style: .relative) · \(letzte.by ?? "")")
+                                Text("\(letzte.ok == true ? "Erledigt" : "Fehlgeschlagen") \(Format.vor(ende)) · \(letzte.by ?? "")")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -148,7 +148,7 @@ struct ServerVerwaltung: View {
                     LabeledContent {
                         Text("Nötig").foregroundStyle(HubFarbe.bernstein)
                     } label: {
-                        Label("Neustart", systemImage: "restart")
+                        Label("Neustart", systemImage: "arrow.clockwise")
                     }
                 }
                 LabeledContent {
@@ -168,7 +168,7 @@ struct ServerVerwaltung: View {
                     Button { frage = Self.dockerAufraeumen() } label: {
                         LabeledContent {
                             HStack(spacing: 6) {
-                                Text(frei).foregroundStyle(.secondary)
+                                Text(Format.dockerGroesse(frei)).foregroundStyle(.secondary)
                                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                             }
                         } label: {
@@ -241,7 +241,7 @@ struct ServerVerwaltung: View {
                     Frage(aufgabe: "mount-data", titel: "Datenplatte einhängen", text: "Hängt /mnt/data laut fstab ein.")
                 }
             }
-            aufgabeKnopf("Server neu starten", symbol: "restart", farbe: HubFarbe.rot) {
+            aufgabeKnopf("Server neu starten", symbol: "arrow.clockwise", farbe: HubFarbe.rot) {
                 Frage(aufgabe: "reboot", titel: "Server neu starten",
                       text: "Alle Dienste sind für ein, zwei Minuten weg. Der Hub meldet sich danach wieder.", gefaehrlich: true)
             }
@@ -290,7 +290,7 @@ struct ServerVerwaltung: View {
             stand = try await hub.laden("/api/host")
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 

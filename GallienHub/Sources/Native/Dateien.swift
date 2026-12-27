@@ -198,7 +198,6 @@ struct DateienAnsicht: View {
         .overlay { leer }
         .navigationTitle(modus.isEditing ? (auswahl.isEmpty ? "Auswählen" : "\(auswahl.count) ausgewählt") : titel)
         .navigationBarTitleDisplayMode(start ? .large : .inline)
-        .navigationSubtitle(start ? (ordner?.free.map { "\(Format.bytes($0)) frei" } ?? "") : "")
         .searchable(text: $suche, prompt: "Suchen")
     }
 
@@ -210,6 +209,8 @@ struct DateienAnsicht: View {
                     VerwaltungsZeile(symbol: Self.ortSymbol(ort.name), farbe: Self.ortFarbe(ort.name), titel: ort.titel, unter: "")
                 }
             }
+        } footer: {
+            if let frei = ordner?.free { Text("\(Format.bytes(frei)) frei") }
         }
         .glasZeile()
         Section {
@@ -225,6 +226,7 @@ struct DateienAnsicht: View {
                 DisclosureGroup("Weitere Ordner") {
                     ForEach(weitere) { zeile($0, unter: "") }
                 }
+                .tint(.secondary)
             }
             .glasZeile()
         }
@@ -404,8 +406,8 @@ struct DateienAnsicht: View {
             fehler = nil
         } catch {
             guard !Task.isCancelled else { return }
-            fehler = error.localizedDescription
-            if ordner != nil { hub.zeige(error.localizedDescription, fehler: true) }
+            if !error.istAbbruch { fehler = error.localizedDescription }
+            if ordner != nil { hub.melde(error) }
         }
     }
 
@@ -421,7 +423,7 @@ struct DateienAnsicht: View {
             let antwort = try await hub.frisch(DateiWeg.api("/search", ["q": begriff, "path": pfad]), als: DateiTreffer.self)
             if !Task.isCancelled { treffer = antwort.entries }
         } catch {
-            if !Task.isCancelled { hub.zeige(error.localizedDescription, fehler: true) }
+            if !Task.isCancelled { hub.melde(error) }
         }
     }
 
@@ -601,7 +603,7 @@ struct PapierkorbAnsicht: View {
             }
         }
         .navigationTitle("Papierkorb")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .toolbar {
             if stand?.entries.isEmpty == false {
                 ToolbarItem(placement: .topBarTrailing) { Button("Leeren", role: .destructive) { leeren = true } }
@@ -701,7 +703,7 @@ private struct OrdnerWahlSeite: View {
         }
         .hubGrund()
         .navigationTitle(titel)
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 if pfad.isEmpty { Button("Abbrechen", action: schliessen) }

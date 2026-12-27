@@ -202,7 +202,7 @@ struct WatchtowerAnsicht: View {
             stand = try await hub.frisch("/api/watchtower", als: WatchtowerStand.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 

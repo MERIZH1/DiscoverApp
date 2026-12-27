@@ -248,7 +248,7 @@ final class HubStore {
             zeige(meldung?.message ?? erfolg ?? "Erledigt.")
             return true
         } catch {
-            zeige(error.localizedDescription, fehler: true)
+            melde(error)
             return false
         }
     }
@@ -295,6 +295,12 @@ final class HubStore {
         } catch {
             throw HubFehler.unerwartet
         }
+    }
+
+    /// Zeigt einen Fehler — außer die Anfrage wurde nur abgelöst.
+    func melde(_ fehler: Error) {
+        guard !fehler.istAbbruch else { return }
+        zeige(fehler.localizedDescription, fehler: true)
     }
 
     func zeige(_ text: String, fehler: Bool = false) {
@@ -660,7 +666,7 @@ final class HubStore {
         do {
             return try await senden("/api/control/command/preview", body: ["command": befehl])
         } catch {
-            zeige(error.localizedDescription, fehler: true)
+            melde(error)
             return nil
         }
     }
@@ -669,7 +675,7 @@ final class HubStore {
         do {
             return try await senden("/api/control/events/\(ereignis.id)/prepare")
         } catch {
-            zeige(error.localizedDescription, fehler: true)
+            melde(error)
             return nil
         }
     }
@@ -754,7 +760,7 @@ final class HubStore {
                 let sprung: AppSprung = try await senden("/api/media/jellyfin/show", body: ["item": item, "app": app.rawValue])
                 if let url = sprung.url.flatMap({ URL(string: $0) }), await UIApplication.shared.open(url) { return }
             } catch {
-                zeige(error.localizedDescription, fehler: true)
+                melde(error)
                 return
             }
         }
@@ -769,7 +775,7 @@ final class HubStore {
             guard let ziel = zugang.ziel(basis: NetzTransport.aktuelleBasis) else { return }
             offenerDienst = OffenerDienst(titel: titel, url: ziel, zugang: zugang)
         } catch {
-            zeige(error.localizedDescription, fehler: true)
+            melde(error)
         }
     }
 
@@ -823,7 +829,7 @@ final class HubStore {
         do {
             _ = try await anfrage("POST", "/api/containers/\(HubAdresse.pfad(dienst.id))/\(aktion)", [:])
         } catch {
-            zeige(error.localizedDescription, fehler: true)
+            melde(error)
             return
         }
         let stoppen = aktion == "stop"
@@ -874,7 +880,7 @@ final class HubStore {
                 zeige(start.job?.message ?? "Update gestartet.")
             }
         } catch {
-            zeige(error.localizedDescription, fehler: true)
+            melde(error)
         }
         await ladeAktualisierungen()
         await ladeContainer()

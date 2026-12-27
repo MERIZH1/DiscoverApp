@@ -293,7 +293,7 @@ struct WunschDetail: View {
         }
         .hubGrund()
         .navigationTitle(wunsch.titel)
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .sheet(isPresented: $releasesOffen) {
             ReleaseAuswahl(titel: wunsch.titel, quelle: wunsch.source ?? "radarr", arrId: wunsch.arrId ?? 0, ziele: wunsch.targets ?? [])
         }
@@ -445,7 +445,7 @@ struct ReleaseAuswahl: View {
             }
             .hubGrund()
             .navigationTitle(titel)
-            .navigationBarTitleDisplayMode(.inline)
+            .kleinerTitel()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Schließen") { schliessen() } }
             }
@@ -499,8 +499,10 @@ struct ReleaseAuswahl: View {
             fremd = antwort.hiddenForeign ?? 0
             treffer = antwort.results
         } catch {
+            // Neues Suchziel gewählt: Die nächste Suche läuft schon.
+            guard !error.istAbbruch else { return }
             treffer = []
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
         }
     }
 }
@@ -525,7 +527,8 @@ struct ReleaseZeile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
-                Text(release.title ?? "Release")
+                // An Punkten umbrechen statt mitten im Wort zu trennen.
+                Text((release.title ?? "Release").replacingOccurrences(of: ".", with: ".\u{200B}"))
                     .font(.footnote.weight(.semibold))
                     .lineLimit(3)
                 Spacer(minLength: 6)
@@ -626,12 +629,11 @@ struct AnfrageAnsicht: View {
                     ProgressView()
                 } else if treffer.isEmpty {
                     LeerHinweis(titel: suche.count < 2 ? "Was möchtest du sehen?" : "Nichts gefunden",
-                                symbol: suche.count < 2 ? "popcorn" : "magnifyingglass",
-                                text: suche.count < 2 ? "Suche nach einem Film oder einer Serie." : nil)
+                                symbol: suche.count < 2 ? "popcorn" : "magnifyingglass")
                 }
             }
             .navigationTitle("Anfragen")
-            .navigationBarTitleDisplayMode(.inline)
+            .kleinerTitel()
             .searchable(text: $suche, placement: .navigationBarDrawer(displayMode: .always), prompt: "Film oder Serie")
             .task(id: suche) {
                 let text = suche.trimmingCharacters(in: .whitespaces)
@@ -736,7 +738,7 @@ struct StaffelAuswahl: View {
         .hubGrund()
         .overlay { if staffeln == nil { ProgressView() } }
         .navigationTitle(fund.title ?? "Staffeln")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .safeAreaInset(edge: .bottom) {
             Button {
                 Task {
@@ -846,7 +848,7 @@ struct DownloadListe: View {
                                 HStack {
                                     Text(Self.status(auftrag.status))
                                     Spacer()
-                                    Text("\((auftrag.percentage ?? 0).formatted(.number.precision(.fractionLength(1)))) % · noch \(Format.deutsch(auftrag.sizeLeft))")
+                                    Text(((auftrag.percentage ?? 0) > 0 ? "\((auftrag.percentage ?? 0).formatted(.number.precision(.fractionLength(1)))) % · " : "") + "noch \(Format.deutsch(auftrag.sizeLeft))")
                                         .monospacedDigit()
                                 }
                                 .font(.caption2)

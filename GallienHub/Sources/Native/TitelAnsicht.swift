@@ -52,7 +52,7 @@ struct TitelDaten: Decodable {
         /// Gesetzt, wenn die Folge in Jellyfin liegt.
         let jellyfin: JellyfinStand?
 
-        var kennung: String { String(format: "S%02dE%02d", season, episode) }
+        var kennung: String { "S\(season) E\(episode)" }
         var datum: Date? { airDate.flatMap { try? Date($0, strategy: .iso8601) } }
     }
 
@@ -120,7 +120,7 @@ final class TitelModell {
             daten = try await hub.laden(pfad)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 
@@ -196,7 +196,7 @@ struct TitelNachTmdb: View {
                 let treffer: Treffer = try await hub.laden("/api/media/title/lookup?media_type=\(art)&tmdb_id=\(fund.tmdbId)")
                 ziel = TitelZiel(quelle: treffer.source, arrId: treffer.arrId, titel: fund.title ?? "Titel")
             } catch {
-                fehler = error.localizedDescription
+                if !error.istAbbruch { fehler = error.localizedDescription }
             }
         }
     }
@@ -251,8 +251,7 @@ struct TitelDetail: View {
             }
         }
         .hubGrund()
-        .navigationTitle(daten?.title ?? modell.ziel.titel)
-        .navigationBarTitleDisplayMode(.inline)
+        .titelBeimRollen(daten?.title ?? modell.ziel.titel)
         .overlay { if daten == nil && modell.fehler == nil { ProgressView() } }
         .refreshable { await modell.laden(hub) }
         .task { if daten == nil { await modell.laden(hub) } }
@@ -426,6 +425,7 @@ struct TitelDetail: View {
                     Button(role: .destructive) { dateiFragen = true } label: {
                         Label("Datei löschen …", systemImage: "trash")
                     }
+                    .tint(.red)
                 }
             } else {
                 Label(daten.isAvailable == false ? "Noch nicht erschienen" : "Fehlt", systemImage: "questionmark.folder")
@@ -515,6 +515,7 @@ struct TitelDetail: View {
             Button(role: .destructive) { loeschenFragen = true } label: {
                 Label(daten.istSerie ? "Serie löschen …" : "Film löschen …", systemImage: "trash")
             }
+            .tint(.red)
         } footer: {
             Text("Belegt \(Format.bytes(daten.sizeBytes)).")
         }
@@ -533,13 +534,18 @@ private struct DateiZeile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(datei.kurz.isEmpty ? "Datei vorhanden" : datei.kurz, systemImage: "checkmark.circle.fill")
-                .foregroundStyle(HubFarbe.gruen)
-            if let sprachen = datei.languages, !sprachen.isEmpty {
-                Text(sprachen.prefix(4).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(datei.reasons ?? [], id: \.self) { grund in
-                Label(grund, systemImage: "arrow.up.circle").labelStyle(.kompakt).font(.caption).foregroundStyle(HubFarbe.bernstein)
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(datei.kurz.isEmpty ? "Datei vorhanden" : datei.kurz)
+                    if let sprachen = datei.languages, !sprachen.isEmpty {
+                        Text(sprachen.prefix(4).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(datei.reasons ?? [], id: \.self) { grund in
+                        Text(grund).font(.caption).foregroundStyle(HubFarbe.bernstein)
+                    }
+                }
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(HubFarbe.gruen)
             }
         }
     }
@@ -547,6 +553,8 @@ private struct DateiZeile: View {
 
 private struct StaffelZeile: View {
     let staffel: TitelDaten.Staffel
+    /// Auf der Staffelseite steht der Name schon im Balken.
+    var mitName = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -555,13 +563,15 @@ private struct StaffelZeile: View {
                 .foregroundStyle(farbe)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(staffel.name).font(.body.weight(.semibold))
-                    if staffel.monitored == false {
-                        Image(systemName: "eye.slash").font(.caption).foregroundStyle(.secondary)
+                if mitName {
+                    HStack(spacing: 6) {
+                        Text(staffel.name).font(.body.weight(.semibold))
+                        if staffel.monitored == false {
+                            Image(systemName: "eye.slash").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
-                Text(unterzeile).font(.caption).foregroundStyle(.secondary)
+                Text(unterzeile).font(mitName ? .caption : .body).foregroundStyle(mitName ? .secondary : .primary)
             }
         }
     }
@@ -608,7 +618,7 @@ struct StaffelAnsicht: View {
         List {
             if let staffel {
                 Section {
-                    StaffelZeile(staffel: staffel)
+                    StaffelZeile(staffel: staffel, mitName: false)
                     if hub.istAdmin {
                         Toggle("Staffel überwachen", isOn: Binding(
                             get: { staffel.monitored ?? false },
@@ -634,6 +644,7 @@ struct StaffelAnsicht: View {
                             Button(role: .destructive) { loeschenFragen = mitDatei } label: {
                                 Label("Alle \(mitDatei.count) Dateien der Staffel löschen …", systemImage: "trash")
                             }
+                            .tint(.red)
                         }
                     }
                     .glasZeile()
@@ -663,7 +674,7 @@ struct StaffelAnsicht: View {
         }
         .hubGrund()
         .navigationTitle(staffel?.name ?? "Staffel \(nummer)")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .refreshable { await modell.laden(hub) }
         .sheet(item: Binding(get: { releases.map { ReleaseZiele(ziele: $0) } }, set: { releases = $0?.ziele })) { auswahl in
             ReleaseAuswahl(titel: modell.ziel.titel, quelle: "sonarr", arrId: modell.ziel.arrId, ziele: auswahl.ziele)
@@ -723,6 +734,9 @@ private struct FolgenZeile: View {
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
                 Text(unterzeile).font(.caption).foregroundStyle(farbe == HubFarbe.rot ? HubFarbe.rot : .secondary)
+                if folge.hasFile == true, let datei = folge.file?.kurz, !datei.isEmpty {
+                    Text(datei).font(.caption).foregroundStyle(.tertiary)
+                }
             }
             Spacer(minLength: 6)
             if let stand = folge.jellyfin, stand.id != nil {
@@ -757,7 +771,7 @@ private struct FolgenZeile: View {
         let datum = folge.datum?.formatted(date: .abbreviated, time: .omitted)
         if folge.hasFile == true {
             let gesehen = folge.jellyfin?.played == true ? "Gesehen" : folge.jellyfin?.started == true ? "Angefangen" : nil
-            return [gesehen, datum, folge.file?.kurz].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            return [gesehen, datum].compactMap { $0 }.joined(separator: " · ")
         }
         if folge.aired != true { return datum.map { "Kommt am \($0)" } ?? "Noch nicht gesendet" }
         return [datum, folge.monitored == true ? "Fehlt" : "Fehlt · nicht überwacht"].compactMap { $0 }.joined(separator: " · ")

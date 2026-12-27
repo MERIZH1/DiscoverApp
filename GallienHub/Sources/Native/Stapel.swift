@@ -124,7 +124,7 @@ struct StapelAnsicht: View {
             stand = try await hub.frisch("/api/stacks", als: StapelListe.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 }

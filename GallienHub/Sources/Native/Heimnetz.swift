@@ -17,6 +17,11 @@ struct HeimnetzStand: Decodable {
             if let vendor, !vendor.isEmpty { return vendor }
             return ip
         }
+        /// Für die Liste: Hersteller statt MAC — außer er steht schon als Name darüber.
+        var kurz: String {
+            let hersteller = vendor ?? ""
+            return [ip, hersteller.isEmpty || hersteller == titel ? mac : hersteller].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         var zeile: String {
             [ip, mac, vendor ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         }
@@ -82,7 +87,7 @@ struct HeimnetzAbschnitt: View {
                             .foregroundStyle(HubFarbe.bernstein)
                     }
                 }
-                Text(geraet.zeile).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                Text(geraet.kurz).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             Spacer()
             if geraet.known != true {

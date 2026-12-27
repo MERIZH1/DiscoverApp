@@ -147,15 +147,12 @@ struct StromAnsicht: View {
                 }
                 .frame(height: 160)
             }
-            Group {
-                if let gewaehlt, stand.tariff.mode == "dubbel" {
-                    Text("Normaal \(Self.kwh(gewaehlt.normaalKwh ?? 0)) · Dal \(Self.kwh(gewaehlt.dalKwh ?? 0))")
-                } else {
-                    Text(" ")
-                }
+            if stand.tariff.mode == "dubbel", !tage.isEmpty {
+                let gezeigt = gewaehlt.map { [$0] } ?? tage
+                Text("Normaal \(Self.kwh(gezeigt.reduce(0) { $0 + ($1.normaalKwh ?? 0) })) · Dal \(Self.kwh(gezeigt.reduce(0) { $0 + ($1.dalKwh ?? 0) }))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         } footer: {
             if let seit = stand.recordedSince {
                 Text("Aufgezeichnet seit \(StromStand.Tag(date: seit, kwh: 0, eur: 0, normaalKwh: nil, dalKwh: nil, hours: nil).datum.formatted(date: .abbreviated, time: .omitted)).")
@@ -215,7 +212,7 @@ struct StromAnsicht: View {
             if unveraendert { tarif = neu.tariff }
             fehler = nil
         } catch {
-            if stand == nil { fehler = error.localizedDescription }
+            if stand == nil, !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 

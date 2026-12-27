@@ -52,7 +52,19 @@ extension View {
         self
             .scrollContentBackground(.hidden)
             .background(HubHintergrund())
+            // Weich ausgeblendet schimmert der Inhalt durch Titel und Umschaltleiste.
+            .scrollEdgeEffectStyle(.hard, for: .top)
     }
+
+    /// Unterseite mit kleinem Titel: ohne die große Lücke darunter.
+    func kleinerTitel() -> some View {
+        self
+            .navigationBarTitleDisplayMode(.inline)
+            .contentMargins(.top, 12, for: .scrollContent)
+    }
+
+    /// Steht der Name schon groß auf der Seite, erscheint er im Balken erst beim Rollen.
+    func titelBeimRollen(_ titel: String) -> some View { modifier(TitelBeimRollen(titel: titel)) }
 
     /// Karte aus Glas. Für hervorgehobene Inhalte — normale Listen bleiben
     /// schlicht, sonst verliert das Glas seine Wirkung.
@@ -66,6 +78,27 @@ extension View {
     /// Zeilenhintergrund für Listen auf dem Farbgrund.
     func glasZeile() -> some View {
         listRowBackground(Color.white.opacity(0.07))
+    }
+}
+
+private struct TitelBeimRollen: ViewModifier {
+    let titel: String
+    @State private var sichtbar = false
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(titel)
+            .kleinerTitel()
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(titel).font(.headline).lineLimit(1)
+                        .opacity(sichtbar ? 1 : 0)
+                        .accessibilityHidden(!sichtbar)
+                }
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 130 } action: { _, neu in
+                withAnimation(.easeOut(duration: 0.2)) { sichtbar = neu }
+            }
     }
 }
 
@@ -216,6 +249,33 @@ enum Format {
     static func deutsch(_ text: String?) -> String {
         guard let text, !text.isEmpty else { return "–" }
         return text.replacing(/(\d)\.(\d)/) { "\($0.output.1),\($0.output.2)" }
+    }
+
+    /// Docker schreibt „6.2GB (33%)“ → „6,2 GB (33 %)“.
+    static func dockerGroesse(_ text: String) -> String {
+        deutsch(text)
+            .replacing(/(\d)([kKMGT]?B)/) { "\($0.output.1) \($0.output.2)" }
+            .replacing(/(\d)%/) { "\($0.output.1) %" }
+    }
+
+    /// „Up 3 days (healthy)“ → „seit 3 Tagen“, „Exited (1) 2 hours ago“ → „vor 2 Stunden · Fehlercode 1“.
+    static func dockerStatus(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        let einheiten = ["second": ("Sekunde", "Sekunden"), "minute": ("Minute", "Minuten"), "hour": ("Stunde", "Stunden"), "day": ("Tag", "Tagen"),
+                         "week": ("Woche", "Wochen"), "month": ("Monat", "Monaten"), "year": ("Jahr", "Jahren")]
+        func zeitraum(_ rest: String) -> String? {
+            if rest.hasPrefix("Less than a second") { return "wenigen Sekunden" }
+            if rest.hasPrefix("About a minute") { return "einer Minute" }
+            if rest.hasPrefix("About an hour") { return "einer Stunde" }
+            guard let treffer = rest.firstMatch(of: /^(?:About )?(\d+) (second|minute|hour|day|week|month|year)s?/),
+                  let name = einheiten[String(treffer.output.2)] else { return nil }
+            return "\(treffer.output.1) \(treffer.output.1 == "1" ? name.0 : name.1)"
+        }
+        if text.hasPrefix("Up "), let dauer = zeitraum(String(text.dropFirst(3))) { return "seit \(dauer)" }
+        if let treffer = text.firstMatch(of: /^(?:Exited|Restarting) \((\d+)\) (.+)$/), let dauer = zeitraum(String(treffer.output.2)) {
+            return "vor \(dauer)" + (treffer.output.1 == "0" ? "" : " · Fehlercode \(treffer.output.1)")
+        }
+        return ["Created", "Dead"].contains(text) ? nil : text
     }
 
     static func rate(_ wert: Double?) -> String {
@@ -496,12 +556,14 @@ struct Kennzahl: View {
             Text(wert)
                 .font(.title2.weight(.bold).monospacedDigit())
                 .foregroundStyle(farbe)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
             Text(titel)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // VoiceOver liest „15 laufen“ als eine Aussage, nicht in zwei Teilen.

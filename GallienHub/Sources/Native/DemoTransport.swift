@@ -567,7 +567,7 @@ struct DemoTransport: HubTransport {
     private func laeuftGerade() -> [String: Any] {
         ["available": true, "sessions": [
             ["id": "demo1", "user": "Alex", "device": "Wohnzimmer-TV", "client": "Jellyfin Android TV", "kind": "episode",
-             "title": "Nordlicht", "subtitle": "S02E04 · Polarnacht", "progress": 37.5, "paused": false,
+             "title": "Nordlicht", "subtitle": "S2 E4 · Polarnacht", "progress": 37.5, "paused": false,
              "ends_at": iso(31 * 60), "method": "Transcode",
              "transcode": ["video": "h264", "audio": "direkt", "hardware": "vaapi", "reasons": ["Videoformat kann das Gerät nicht"]]],
         ] as [[String: Any]]]
@@ -575,9 +575,9 @@ struct DemoTransport: HubTransport {
 
     private func kalender() -> [String: Any] {
         ["items": [
-            ["date": iso(3 * 3600), "kind": "episode", "title": "Nordlicht", "subtitle": "S02E05 · Eisgang", "premiere": false,
+            ["date": iso(3 * 3600), "kind": "episode", "title": "Nordlicht", "subtitle": "S2 E5 · Eisgang", "premiere": false,
              "has_file": false, "source": "sonarr", "arr_id": 1],
-            ["date": iso(26 * 3600), "kind": "episode", "title": "Hafenstadt", "subtitle": "S03E01 · Ankunft", "premiere": true,
+            ["date": iso(26 * 3600), "kind": "episode", "title": "Hafenstadt", "subtitle": "S3 E1 · Ankunft", "premiere": true,
              "has_file": false, "source": "sonarr", "arr_id": 2],
             ["date": iso(4 * 86400), "kind": "movie", "title": "Der lange Sommer", "subtitle": "Digital", "premiere": false,
              "has_file": false, "source": "radarr", "arr_id": 3],

@@ -18,6 +18,11 @@ enum HubFehler: LocalizedError, Equatable {
     }
 }
 
+extension Error {
+    /// Abgelöst statt gescheitert: Seite verlassen, neue Suche, neu geladen.
+    var istAbbruch: Bool { self is CancellationError || (self as? URLError)?.code == .cancelled }
+}
+
 private struct FehlerAntwort: Decodable {
     let error: String?
     let message: String?

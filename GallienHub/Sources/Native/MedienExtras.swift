@@ -208,6 +208,7 @@ struct WiedergabeKarte: View {
                 }
                 Label("\(wiedergabe.user ?? "Jemand") · \(wiedergabe.device ?? wiedergabe.client ?? "Gerät")",
                       systemImage: wiedergabe.pausiert ? "pause.fill" : "play.fill")
+                    .labelStyle(.kompakt)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -223,6 +224,12 @@ struct WiedergabeKarte: View {
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
+                }
+                if wiedergabe.method == "Transcode", let gruende = wiedergabe.transcode?.reasons, !gruende.isEmpty {
+                    Text(gruende.joined(separator: " · "))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -241,21 +248,18 @@ struct WiedergabeArt: View {
             VStack(alignment: .leading, spacing: 2) {
                 Label(wiedergabe.transcode?.hardware.map { "Umwandlung · \($0.uppercased())" } ?? "Umwandlung ohne Grafikchip",
                       systemImage: "cpu")
+                    .labelStyle(.kompakt)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(HubFarbe.bernstein)
-                if let gruende = wiedergabe.transcode?.reasons, !gruende.isEmpty {
-                    Text(gruende.joined(separator: " · "))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
             }
         case "DirectStream":
             Label("Direkt, nur umverpackt", systemImage: "shippingbox")
+                .labelStyle(.kompakt)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(HubFarbe.tuerkis)
         default:
             Label("Direkt", systemImage: "checkmark.seal.fill")
+                .labelStyle(.kompakt)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(HubFarbe.gruen)
         }
@@ -313,6 +317,7 @@ struct DemnaechstRegal: View {
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(eintrag.termin.premiere == true ? HubFarbe.violett : HubFarbe.akzent)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             .frame(width: 104, alignment: .leading)
                         }
@@ -547,7 +552,7 @@ struct AufraeumenAnsicht: View {
             daten = try await hub.laden("/api/media/cleanup")
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 

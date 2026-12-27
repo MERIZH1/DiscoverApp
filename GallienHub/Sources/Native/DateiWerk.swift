@@ -108,7 +108,7 @@ final class DateiWerk {
                 // Beim Abbrechen hat `abbrechen` schon aufgeräumt — oder es läuft bereits das Nächste.
                 guard !Task.isCancelled else { return nil }
                 ladung = nil
-                hub.zeige(error.localizedDescription, fehler: true)
+                hub.melde(error)
                 return nil
             }
         }
@@ -159,7 +159,7 @@ final class DateiWerk {
             geloescht = Geloescht(text: antwort.message ?? "Gelöscht", ids: antwort.ids ?? [])
             aenderungen += 1
         } catch {
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
         }
     }
 
@@ -221,7 +221,7 @@ private struct FilmBlatt: View {
                 .background(.black)
                 .ignoresSafeArea(edges: .bottom)
                 .navigationTitle(film.titel)
-                .navigationBarTitleDisplayMode(.inline)
+                .kleinerTitel()
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { schliessen() } }
                 }

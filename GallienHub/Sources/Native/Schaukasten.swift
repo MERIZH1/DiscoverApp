@@ -51,7 +51,9 @@ struct Schaukasten: View {
         case "dienstprotokoll": if let dienst { ProtokollAnsicht(dienst: dienst) }
         case "diensteinstellungen": DienstEinstellungenAnsicht(name: "jellyfin", titel: "Jellyfin")
         case "compose": ComposeAbschnittAnsicht(name: "jellyfin", titel: "Jellyfin")
-        case "app": if let app = hub.katalog?.apps.first { KatalogDetail(app: app) }
+        case "app":
+            Group { if let app = hub.katalog?.apps.first { KatalogDetail(app: app) } else { ProgressView() } }
+                .task { await hub.ladeKatalog() }
         default: Text(verbatim: "Unbekannte Seite: \(seite)")
         }
     }

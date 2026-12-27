@@ -167,7 +167,7 @@ struct KontenAnsicht: View {
             stand = try await hub.frisch("/api/accounts", als: KontenStand.self)
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 }
@@ -297,6 +297,7 @@ struct KontoDetail: View {
                 if !eigenes {
                     Section {
                         Button(role: .destructive) { frage = .loeschen } label: { Label("Konto löschen", systemImage: "trash") }
+                            .tint(.red)
                     }
                     .disabled(arbeit)
                     .glasZeile()
@@ -307,7 +308,7 @@ struct KontoDetail: View {
         }
         .hubGrund()
         .navigationTitle(konto?.titel ?? "Konto")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .task { await laden() }
         .refreshable { await laden() }
         .sheet(item: $passwort) { PasswortAnzeige(passwort: $0) }
@@ -351,7 +352,7 @@ struct KontoDetail: View {
             uebernehmen(try await hub.frisch("/api/accounts/\(pk)", als: Konto.self))
             fehler = nil
         } catch {
-            fehler = error.localizedDescription
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 
@@ -363,7 +364,7 @@ struct KontoDetail: View {
             hub.zeige("Gespeichert.")
             await geaendert()
         } catch {
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
             await laden()
         }
     }
@@ -381,7 +382,7 @@ struct KontoDetail: View {
             let antwort = try await hub.senden("/api/accounts/\(pk)/password", als: PasswortAntwort.self)
             passwort = EinmalPasswort(benutzer: konto?.username ?? "", wert: antwort.password)
         } catch {
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
         }
     }
 
@@ -393,7 +394,7 @@ struct KontoDetail: View {
             if let neu = antwort.account { uebernehmen(neu) }
             hub.zeige(antwort.message ?? "Erledigt.")
         } catch {
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
         }
     }
 
@@ -457,7 +458,7 @@ struct NeuesKontoAnsicht: View {
         .scrollContentBackground(.hidden)
         .hubGrund()
         .navigationTitle("Neues Konto")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
@@ -477,7 +478,7 @@ struct NeuesKontoAnsicht: View {
             ], als: NeuesKontoAntwort.self)
             fertig(EinmalPasswort(benutzer: antwort.user.username, wert: antwort.password))
         } catch {
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
         }
     }
 }

@@ -83,7 +83,7 @@ struct IdeenAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Ideen")
-            .navigationBarTitleDisplayMode(.inline)
+            .kleinerTitel()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Fertig") { schliessen() } }
                 ToolbarItem(placement: .topBarTrailing) {

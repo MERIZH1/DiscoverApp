@@ -11,7 +11,7 @@ struct StartAnsicht: View {
 
     /// iPhone zwei Kacheln je Reihe, iPad vier.
     private var spalten: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 12), count: breite == .regular ? 4 : 2)
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: breite == .regular ? 4 : schrift.isAccessibilitySize ? 1 : 2)
     }
 
     private var begruessung: String {
@@ -365,7 +365,6 @@ struct AbschnittsTitel: View {
     var body: some View {
         Text(titel)
             .font(.title3.weight(.bold))
-            .padding(.leading, 4)
     }
 }
 
@@ -858,7 +857,7 @@ struct ProfilAnsicht: View {
             }
             .hubGrund()
             .navigationTitle("Profil")
-            .navigationBarTitleDisplayMode(.inline)
+            .kleinerTitel()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { schliessen() }

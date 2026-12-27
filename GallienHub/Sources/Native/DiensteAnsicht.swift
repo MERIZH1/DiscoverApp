@@ -271,7 +271,7 @@ struct DienstDetail: View {
             }
         }
         .hubGrund()
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
     }
 
     private func inhalt(_ dienst: Container) -> some View {
@@ -288,7 +288,7 @@ struct DienstDetail: View {
                     HStack(spacing: 6) {
                         ZustandsPunkt(farbe: dienst.ungesund ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : Color.secondary)
                         Text(dienst.zustandText).font(.subheadline.weight(.semibold))
-                        if let status = dienst.status { Text("· \(status)").font(.subheadline).foregroundStyle(.secondary) }
+                        if let status = Format.dockerStatus(dienst.status) { Text("· \(status)").font(.subheadline).foregroundStyle(.secondary) }
                     }
                     HStack(spacing: 10) {
                         if dienst.startAdresse() != nil {
@@ -335,6 +335,7 @@ struct DienstDetail: View {
                     } else if dienst.laeuft {
                         Button { frage = "restart" } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
                         Button(role: .destructive) { frage = "stop" } label: { Label("Stoppen", systemImage: "stop.fill") }
+                            .tint(.red)
                     } else {
                         Button { Task { await hub.steuere(dienst, "start") } } label: { Label("Starten", systemImage: "play.fill") }
                     }
@@ -391,7 +392,7 @@ struct DienstDetail: View {
             }
             .glasZeile()
         }
-        .navigationTitle(dienst.titel)
+        .titelBeimRollen(dienst.titel)
         .refreshable { await laden(dienst) }
         .task { await laden(dienst) }
         .confirmationDialog(frage == "stop" ? "\(dienst.titel) stoppen?" : "\(dienst.titel) neu starten?",
@@ -429,7 +430,7 @@ struct ProtokollAnsicht: View {
         }
         .hubGrund()
         .navigationTitle("Protokoll")
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ArbeitsKnopf(stil: .anstelle) { await laden() } label: { Image(systemName: "arrow.clockwise") }
@@ -556,7 +557,7 @@ struct KatalogDetail: View {
         }
         .hubGrund()
         .navigationTitle(app.name ?? app.slug)
-        .navigationBarTitleDisplayMode(.inline)
+        .kleinerTitel()
         .onAppear { if port.isEmpty, let standard = app.defaultPort { port = String(standard) } }
         .confirmationDialog("\(app.name ?? app.slug) entfernen?", isPresented: $entfernenFragen, titleVisibility: .visible) {
             Button("Entfernen", role: .destructive) {
@@ -596,7 +597,7 @@ struct KatalogDetail: View {
             await hub.ladeContainer()
         } catch {
             stand = nil
-            hub.zeige(error.localizedDescription, fehler: true)
+            hub.melde(error)
         }
     }
 }
