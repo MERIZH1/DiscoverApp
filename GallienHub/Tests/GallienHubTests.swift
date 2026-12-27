@@ -186,6 +186,11 @@ struct VorfuehrTests {
         return try HubJSON.decoder.decode(T.self, from: daten)
     }
 
+    @Test func suchbegriffeKommenVollstaendigAn() {
+        #expect(HubAdresse.wert("Tom & Jerry") == "Tom%20%26%20Jerry")
+        #expect(HubAdresse.wert("Hör+mal") == "H%C3%B6r%2Bmal")
+    }
+
     @Test func alleAnsichtenLassenSichLesen() async throws {
         _ = try await laden("/api/bootstrap", als: Bootstrap.self)
         let dienste = try await laden("/api/containers", als: ContainerListe.self)

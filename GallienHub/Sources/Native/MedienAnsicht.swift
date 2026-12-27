@@ -484,7 +484,7 @@ struct ReleaseAuswahl: View {
     private func suchen() async {
         guard !ziel.isEmpty || ziele.isEmpty else { return }
         treffer = nil
-        let pfad = "/api/media/\(quelle)/\(arrId)/releases?target=\(ziel.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ziel)"
+        let pfad = "/api/media/\(quelle)/\(arrId)/releases?target=\(HubAdresse.wert(ziel))"
         do {
             let antwort: Releases = try await hub.laden(pfad)
             if !filterGeladen, let filter = antwort.settings {
@@ -636,7 +636,7 @@ struct AnfrageAnsicht: View {
                 guard !Task.isCancelled else { return }
                 sucht = true
                 defer { sucht = false }
-                let pfad = "/api/media/discover?q=\(text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text)"
+                let pfad = "/api/media/discover?q=\(HubAdresse.wert(text))"
                 if let antwort: Suchergebnis = try? await hub.laden(pfad) { treffer = antwort.results }
             }
             .toolbar {

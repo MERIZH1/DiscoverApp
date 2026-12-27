@@ -135,7 +135,7 @@ struct SuchAnsicht: View {
                 guard begriff.count >= 2 else { funde = []; return }
                 try? await Task.sleep(for: .milliseconds(400))
                 guard !Task.isCancelled else { return }
-                let pfad = "/api/media/discover?q=\(begriff.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? begriff)"
+                let pfad = "/api/media/discover?q=\(HubAdresse.wert(begriff))"
                 let antwort: Suchergebnis? = try? await hub.laden(pfad)
                 funde = antwort?.results ?? []
             }
