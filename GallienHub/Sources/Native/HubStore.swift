@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SwiftUI
 import UIKit
+import WebKit
 import WidgetKit
 
 enum Bereich: Hashable {
@@ -12,6 +13,12 @@ enum Anmeldestand: Equatable {
     case pruefe
     case abgemeldet
     case bereit
+}
+
+/// Teile der App, die einzeln laden und einzeln scheitern können.
+enum Teil: Hashable {
+    case container, messwerte, verlauf, downloads, termine, ereignisse, autopilot, medien, qualitaet
+    case sicherungen, updates, katalog, netzwerk, landkarte, protokoll
 }
 
 /// Kurze Rückmeldung am unteren Rand („Neustart ausgelöst").
@@ -127,8 +134,12 @@ final class HubStore {
     var protokoll: [Protokoll.Eintrag] = []
     var befehle: [Befehlsliste.Gruppe] = []
     var seerrKonten: [SeerrKonto] = []
+    /// Warum ein Teil gerade nicht zu haben ist — leer, sobald das Laden wieder klappt.
+    private(set) var ladeFehler: [Teil: String] = [:]
     /// Gesetzt, solange die App ohne Verbindung den gespeicherten Stand zeigt.
     var offlineStand: Date?
+    /// Beim Start war der Server nicht zu erreichen; angemeldet ist man vielleicht noch.
+    private(set) var startGescheitert = false
     /// Ein Direktsprung (gallienhub://…), der vor der Anmeldung kam.
     private var offenerLink: URL?
     var handyKanal: HandyKanal?
@@ -307,9 +318,14 @@ final class HubStore {
         withAnimation(.snappy) { hinweis = Hinweis(text: text, fehler: fehler) }
     }
 
-    private func still<T>(_ arbeit: () async throws -> T) async -> T? {
-        do { return try await arbeit() } catch {
-            if case HubFehler.abgemeldet = error { return nil }
+    /// Lädt einen Teil im Hintergrund. Scheitert das, merkt sich `ladeFehler` den Grund.
+    private func hole<T: Decodable>(_ teil: Teil, _ pfad: String, als typ: T.Type = T.self) async -> T? {
+        do {
+            let wert: T = try await laden(pfad)
+            if ladeFehler[teil] != nil { ladeFehler[teil] = nil }
+            return wert
+        } catch {
+            if !error.istAbbruch { ladeFehler[teil] = error.localizedDescription }
             return nil
         }
     }
@@ -328,17 +344,19 @@ final class HubStore {
             vorfuehren(UserDefaults.standard.string(forKey: "screen"))
             return
         }
+        startGescheitert = false
         do {
             bootstrap = try await laden("/api/bootstrap")
+            anmeldeFehler = nil
             anmeldung = .bereit
+            if let link = offenerLink {
+                offenerLink = nil
+                oeffne(link: link)
+            }
             await allesLaden()
             if istAdmin {
                 await ladeSeerrKonten()
                 await ladeHandyKanal()
-            }
-            if let link = offenerLink {
-                offenerLink = nil
-                oeffne(link: link)
             }
         } catch HubFehler.abgemeldet {
             anmeldung = .abgemeldet
@@ -346,8 +364,17 @@ final class HubStore {
             // Server nicht erreichbar: lieber die Anmeldung zeigen als
             // eine leere App. Die Meldung erklärt, woran es liegt.
             anmeldeFehler = error.localizedDescription
+            startGescheitert = true
             anmeldung = .abgemeldet
         }
+    }
+
+    /// Noch einmal starten, wenn der Server vorhin nicht zu erreichen war.
+    func nochmalStarten() async {
+        guard startGescheitert, anmeldung == .abgemeldet else { return }
+        anmeldeFehler = nil
+        anmeldung = .pruefe
+        await starte()
     }
 
     func anmeldenMitCode(_ code: String) async {
@@ -375,10 +402,48 @@ final class HubStore {
             NetzTransport.vergiss()
             Zwischenspeicher.leeren()
             await Spotlight.vergessen()
+            // Auch Jellyfin, Seerr und Co. im Browser der App.
+            await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            DownloadAnzeige.beendeAlle()
             WidgetCenter.shared.reloadAllTimelines()
         }
-        bootstrap = nil
+        vergissDaten()
         anmeldung = .abgemeldet
+    }
+
+    /// Wer sich danach anmeldet, soll nichts von der Person davor sehen.
+    private func vergissDaten() {
+        bootstrap = nil
+        container = []
+        messwerte = nil
+        verlauf = []
+        downloads = nil
+        wiedergaben = []
+        termine = []
+        ereignisse = nil
+        autopilot = []
+        medien = nil
+        qualitaet = nil
+        zuletzt = []
+        sicherungen = nil
+        aktualisierungen = nil
+        katalog = nil
+        netzwerk = nil
+        landkarte = nil
+        protokoll = []
+        befehle = []
+        seerrKonten = []
+        handyKanal = nil
+        pc = nil
+        ladeFehler = [:]
+        offlineStand = nil
+        spotlightAktuell = false
+        zuletztGeladen = .distantPast
+        bereich = .start
+        startPfad = NavigationPath()
+        dienstePfad = NavigationPath()
+        offenerDienst = nil
+        ideenOffen = false
     }
 
     // MARK: - Laden
@@ -429,11 +494,11 @@ final class HubStore {
             do {
                 _ = try await transport.senden("POST", "/api/mobile/diagnostics", body: daten, csrf: bootstrap?.csrfToken)
                 try? FileManager.default.removeItem(at: datei)
-            } catch HubFehler.offline {
-                return
-            } catch {
+            } catch HubFehler.server(_) {
                 // Abgelehnt (etwa unlesbar): nicht ewig mitschleppen.
                 try? FileManager.default.removeItem(at: datei)
+            } catch {
+                return
             }
         }
     }
@@ -447,7 +512,8 @@ final class HubStore {
     }
 
     func ladeHandyKanal() async {
-        handyKanal = await still { try await laden("/api/notify/phone") }
+        guard let kanal: HandyKanal = try? await laden("/api/notify/phone") else { return }
+        handyKanal = kanal
         // Hat der Server einen ntfy-Kanal, kommen Warnungen von dort — die
         // App muss sie dann nicht noch einmal selbst melden.
         if handyKanal?.configured == true, UserDefaults.standard.object(forKey: HubNotificationCoordinator.ueberNtfyKey) == nil {
@@ -465,6 +531,9 @@ final class HubStore {
             offenerLink = link
             return
         }
+        // Ein offener Dienst oder das Ideen-Blatt läge sonst über dem Ziel.
+        offenerDienst = nil
+        ideenOffen = false
         if ziel == "zentrale" {
             bereich = .start
             zentraleOffen = true
@@ -491,7 +560,7 @@ final class HubStore {
     @ObservationIgnored private var wartenderDienst: String?
 
     func ladeContainer() async {
-        if let liste: ContainerListe = await still({ try await laden("/api/containers") }) {
+        if let liste: ContainerListe = await hole(.container, "/api/containers") {
             container = liste.containers
             if let kennung = wartenderDienst,
                let dienst = liste.containers.first(where: { $0.id == kennung || $0.name == kennung }) {
@@ -507,19 +576,20 @@ final class HubStore {
     }
 
     func ladeMesswerte() async {
-        if let werte: Messwerte = await still({ try await laden("/api/metrics/current") }) {
+        if let werte: Messwerte = await hole(.messwerte, "/api/metrics/current") {
             messwerte = werte
         }
     }
 
     func ladeVerlauf() async {
-        if let werte: Messverlauf = await still({ try await laden("/api/metrics/history?range=\(verlaufBereich)") }) {
+        let bereich = verlaufBereich
+        if let werte: Messverlauf = await hole(.verlauf, "/api/metrics/history?range=\(bereich)"), bereich == verlaufBereich {
             verlauf = werte.points
         }
     }
 
     func ladeDownloads() async {
-        if let werte: Downloads = await still({ try await laden("/api/integrations/sabnzbd") }) {
+        if let werte: Downloads = await hole(.downloads, "/api/integrations/sabnzbd") {
             uebernehmen(werte)
         }
     }
@@ -570,92 +640,98 @@ final class HubStore {
 
     /// Ohne Zwischenspeicher: Eine alte „läuft gerade“-Liste wäre falsch.
     func ladeWiedergaben() async {
-        guard let daten = try? await anfrage("GET", "/api/media/now-playing"),
-              let werte = try? HubJSON.decoder.decode(Wiedergaben.self, from: daten) else { return }
-        wiedergaben = werte.sessions ?? []
+        do {
+            let werte: Wiedergaben = try await frisch("/api/media/now-playing")
+            wiedergaben = werte.sessions ?? []
+        } catch HubFehler.offline {
+            wiedergaben = []
+        } catch {}
     }
 
     func ladeTermine() async {
-        if let werte: Kalender = await still({ try await laden("/api/media/calendar?days=30") }) {
+        if let werte: Kalender = await hole(.termine, "/api/media/calendar?days=30") {
             termine = werte.items
         }
     }
 
     func ladeEreignisse() async {
-        if let werte: Ereignisse = await still({ try await laden("/api/control/events") }) {
+        if let werte: Ereignisse = await hole(.ereignisse, "/api/control/events") {
             ereignisse = werte
+            if !demo, offlineStand == nil {
+                HubNotificationCoordinator.shared.abgleichen(offen: Set(warnungen.map { "\($0.id)-\($0.openedAt ?? $0.firstSeen ?? 0)" }))
+            }
         }
     }
 
     func ladeAutopilot() async {
-        if let werte: Autopilot = await still({ try await laden("/api/control/autopilot") }) {
+        if let werte: Autopilot = await hole(.autopilot, "/api/control/autopilot") {
             autopilot = werte.rules
         }
     }
 
     func ladeBefehle() async {
         guard befehle.isEmpty else { return }
-        if let werte: Befehlsliste = await still({ try await laden("/api/control/commands") }) {
+        if let werte: Befehlsliste = try? await laden("/api/control/commands") {
             befehle = werte.groups
         }
     }
 
     func ladeMedien(neu: Bool = false) async {
-        if let werte: MedienUebersicht = await still({ try await laden("/api/media/pipeline\(neu ? "?force=1" : "")") }) {
+        if let werte: MedienUebersicht = await hole(.medien, "/api/media/pipeline\(neu ? "?force=1" : "")") {
             medien = werte
         }
     }
 
     func ladeQualitaet(neu: Bool = false) async {
-        if let werte: QualitaetsUebersicht = await still({ try await laden("/api/media/quality\(neu ? "?force=1" : "")") }) {
+        if let werte: QualitaetsUebersicht = await hole(.qualitaet, "/api/media/quality\(neu ? "?force=1" : "")") {
             qualitaet = werte
         }
     }
 
     func ladeZuletzt() async {
-        if let werte: ZuletztGeoeffnet = await still({ try await laden("/api/recent") }) {
+        if let werte: ZuletztGeoeffnet = try? await laden("/api/recent") {
             zuletzt = werte.entries
         }
     }
 
     func ladeSicherungen() async {
-        if let werte: Sicherungen = await still({ try await laden("/api/resilience") }) {
+        if let werte: Sicherungen = await hole(.sicherungen, "/api/resilience") {
             sicherungen = werte
         }
     }
 
     func ladeAktualisierungen() async {
-        if let werte: Aktualisierungen = await still({ try await laden("/api/updates") }) {
+        if let werte: Aktualisierungen = await hole(.updates, "/api/updates") {
             aktualisierungen = werte
         }
     }
 
     func ladeKatalog() async {
-        if let werte: Katalog = await still({ try await laden("/api/catalog") }) {
+        if let werte: Katalog = await hole(.katalog, "/api/catalog") {
             katalog = werte
         }
     }
 
     func ladeNetzwerk() async {
-        if let werte: Netzwerk = await still({ try await laden("/api/network") }) {
+        if let werte: Netzwerk = await hole(.netzwerk, "/api/network") {
             netzwerk = werte
         }
     }
 
     func ladeLandkarte() async {
-        if let werte: Landkarte = await still({ try await laden("/api/topology") }) {
+        if let werte: Landkarte = await hole(.landkarte, "/api/topology") {
             landkarte = werte
         }
     }
 
     func ladeSeerrKonten() async {
-        if let werte: SeerrKonten = await still({ try await laden("/api/seerr/accounts") }) {
+        if let werte: SeerrKonten = try? await laden("/api/seerr/accounts") {
             seerrKonten = werte.accounts
         }
     }
 
     func ladeProtokoll() async {
-        if let werte: Protokoll = await still({ try await laden("/api/audit") }) {
+        if let werte: Protokoll = await hole(.protokoll, "/api/audit") {
             protokoll = werte.entries
         }
     }
@@ -738,9 +814,10 @@ final class HubStore {
         case "papierkorb": bereich = .server; dateienZiel = DateiWeg.papierkorb
         case "zentrale": zentraleOffen = true
         case "ideen": bereich = .start; ideenOffen = true
-        case "titel": bereich = .start; startPfad = NavigationPath([TitelZiel(quelle: "sonarr", arrId: 7, titel: "Leuchtfeuer")])
-        case "neustart": neustartSeit = .now.addingTimeInterval(-47); neustartPhase = .hoch
-        case "anmeldung": anmeldung = .abgemeldet
+        // Nur zum Vorführen — ein Link von außen darf das nicht auslösen.
+        case "titel" where demo: bereich = .start; startPfad = NavigationPath([TitelZiel(quelle: "sonarr", arrId: 7, titel: "Leuchtfeuer")])
+        case "neustart" where demo: neustartSeit = .now.addingTimeInterval(-47); neustartPhase = .hoch
+        case "anmeldung" where demo: anmeldung = .abgemeldet
         default: break
         }
     }
@@ -836,7 +913,7 @@ final class HubStore {
         for runde in 0..<40 {
             if runde > 0 { try? await Task.sleep(for: .seconds(1.5)) }
             await ladeContainer()
-            guard let jetzt = container.first(where: { $0.id == dienst.id }) else { continue }
+            guard let jetzt = self.dienst(id: dienst.id, name: dienst.name) else { continue }
             if stoppen, !jetzt.laeuft {
                 zeige("\(dienst.titel) ist gestoppt.")
                 return
@@ -864,25 +941,86 @@ final class HubStore {
         defer { updateArbeit[slug] = nil }
         do {
             let start: AuftragsHuelle = try await senden("/api/updates/\(HubAdresse.pfad(slug))/apply")
-            if let kennung = start.job?.kennung {
-                for _ in 0..<300 {
-                    try await Task.sleep(for: .seconds(2))
-                    let stand: AuftragsHuelle = try await laden("/api/updates/operations/\(kennung)")
-                    guard let job = stand.job else { continue }
-                    if let text = job.message, !text.isEmpty { updateArbeit[slug] = text }
-                    if job.fertig {
-                        zeige(job.fehlgeschlagen ? (job.error ?? "Update von \(name) fehlgeschlagen.") : "\(name) ist aktualisiert.",
-                              fehler: job.fehlgeschlagen)
-                        break
-                    }
-                }
-            } else {
-                zeige(start.job?.message ?? "Update gestartet.")
+            if let job = try await verfolge(start, unter: "/api/updates/operations/", stand: { updateArbeit[slug] = $0 }) {
+                zeige(job.fehlgeschlagen ? (job.error ?? "Update von \(name) fehlgeschlagen.") : "\(name) ist aktualisiert.",
+                      fehler: job.fehlgeschlagen)
             }
         } catch {
             melde(error)
         }
         await ladeAktualisierungen()
+        await ladeContainer()
+    }
+
+    /// Fragt einen Auftrag ab, bis er fertig ist. Ein Aussetzer der Verbindung bricht nichts ab.
+    /// `laeuftHeisstFertig`: Bei Installationen meint „running“ den Dienst, nicht den Auftrag.
+    private func verfolge(_ start: AuftragsHuelle, unter pfad: String, laeuftHeisstFertig: Bool = false,
+                          stand: (String) -> Void) async throws -> Auftragsstand? {
+        guard let kennung = start.job?.kennung else { throw HubFehler.unerwartet }
+        let ende = ContinuousClock.now + Duration.seconds(1_800)
+        while ContinuousClock.now < ende {
+            try await Task.sleep(for: .seconds(2))
+            let huelle: AuftragsHuelle
+            do {
+                huelle = try await frisch(pfad + HubAdresse.pfad(kennung))
+            } catch HubFehler.offline {
+                continue
+            } catch HubFehler.keineAntwort {
+                continue
+            }
+            guard let job = huelle.job else { continue }
+            if let text = job.message, !text.isEmpty { stand(text) }
+            if job.fertig || (laeuftHeisstFertig && job.status == "running") { return job }
+        }
+        zeige("Das dauert länger als gedacht. Schau später noch einmal nach.", fehler: true)
+        return nil
+    }
+
+    /// Läuft gerade eine Suche nach neuen Images? Dann steht hier, wie weit sie ist.
+    private(set) var updateSuche: String?
+
+    func sucheAktualisierungen() async {
+        guard updateSuche == nil else { return }
+        updateSuche = "Suche startet …"
+        defer { updateSuche = nil }
+        do {
+            let start: AuftragsHuelle = try await senden("/api/updates/scan")
+            if let job = try await verfolge(start, unter: "/api/updates/operations/", stand: { updateSuche = $0 }), job.fehlgeschlagen {
+                zeige(job.error ?? "Die Suche nach Updates ist fehlgeschlagen.", fehler: true)
+            }
+        } catch {
+            melde(error)
+        }
+        await ladeAktualisierungen()
+    }
+
+    /// Laufende Installationen aus dem App-Store: Slug → letzte Meldung.
+    private(set) var installationen: [String: String] = [:]
+
+    private struct Vorpruefung: Decodable { let ok: Bool?; let message: String? }
+
+    func installiere(_ app: Katalog.App, port: Int) async {
+        guard installationen[app.slug] == nil else { return }
+        installationen[app.slug] = "Wird geprüft …"
+        defer { installationen[app.slug] = nil }
+        let pfad = "/api/catalog/\(HubAdresse.pfad(app.slug))"
+        do {
+            let pruefung: Vorpruefung = try await senden(pfad + "/preflight", body: ["port": port])
+            guard pruefung.ok != false else {
+                zeige(pruefung.message ?? "Dieser Port ist nicht frei.", fehler: true)
+                return
+            }
+            installationen[app.slug] = "Installation startet …"
+            let start: AuftragsHuelle = try await senden(pfad + "/install", body: ["port": port])
+            if let job = try await verfolge(start, unter: "/api/catalog/jobs/", laeuftHeisstFertig: true,
+                                              stand: { installationen[app.slug] = $0 }) {
+                zeige(job.fehlgeschlagen ? (job.error ?? "Installation fehlgeschlagen.") : "\(app.name ?? app.slug) ist installiert.",
+                      fehler: job.fehlgeschlagen)
+            }
+        } catch {
+            melde(error)
+        }
+        await ladeKatalog()
         await ladeContainer()
     }
 
@@ -904,4 +1042,12 @@ final class HubStore {
         guard let name else { return nil }
         return container.first { $0.name == name }
     }
+
+    /// Nach einem Update hat ein Dienst eine neue Kennung, aber denselben Namen.
+    func dienst(id: String, name: String?) -> Container? {
+        container.first { $0.id == id } ?? dienst(namens: name)
+    }
+
+    /// Dienst, für den gerade „Stoppen?“ gefragt wird.
+    var stoppFrage: Container?
 }

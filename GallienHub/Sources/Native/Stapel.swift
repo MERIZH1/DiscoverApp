@@ -67,7 +67,7 @@ struct StapelAnsicht: View {
                 }
                 .glasZeile()
             } else {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
@@ -95,14 +95,26 @@ struct StapelAnsicht: View {
                     .lineLimit(2)
             }
             Spacer()
+            // Läuft nur ein Teil, ist meistens Starten gemeint; Stoppen gibt es dann per langem Druck.
+            let starten = stapel.state != "running"
             Button {
-                if stapel.laeuft { stoppen = stapel } else { Task { await schalten(stapel, an: true) } }
+                if starten { Task { await schalten(stapel, an: true) } } else { stoppen = stapel }
             } label: {
-                Text(stapel.laeuft ? "Stoppen" : "Starten").font(.caption.weight(.semibold))
+                Text(starten ? "Starten" : "Stoppen").font(.caption.weight(.semibold))
             }
             .buttonStyle(.glass)
-            .tint(stapel.laeuft ? HubFarbe.rot : HubFarbe.gruen)
+            .tint(starten ? HubFarbe.gruen : HubFarbe.rot)
             .disabled(arbeit != nil)
+        }
+        .contextMenu {
+            if arbeit == nil {
+                if stapel.state != "running" {
+                    Button("Starten", systemImage: "play.fill") { Task { await schalten(stapel, an: true) } }
+                }
+                if stapel.laeuft {
+                    Button("Stoppen …", systemImage: "stop.fill", role: .destructive) { stoppen = stapel }
+                }
+            }
         }
     }
 
@@ -110,7 +122,7 @@ struct StapelAnsicht: View {
         ergebnis = nil
         arbeit = an ? "\(stapel.name) startet …" : "\(stapel.name) wird gestoppt …"
         defer { arbeit = nil }
-        guard let id = await HostAuftrag.starte(hub, "/api/stacks/\(stapel.project)", body: ["action": an ? "start" : "stop"]) else {
+        guard let id = await HostAuftrag.starte(hub, "/api/stacks/\(HubAdresse.pfad(stapel.project))", body: ["action": an ? "start" : "stop"]) else {
             await laden()
             return
         }

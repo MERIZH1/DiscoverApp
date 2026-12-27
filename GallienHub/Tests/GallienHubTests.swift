@@ -207,6 +207,45 @@ struct VorfuehrTests {
         #expect(Format.deutsch("38.4 M") == "38,4 M")
         #expect(Format.deutsch("1.2 GB") == "1,2 GB")
         #expect(Format.deutsch(nil) == "–")
+        #expect(Format.tempo("38.4 M") == "38,4 MB/s")
+        #expect(Format.tempo("0") == "0 B/s")
+        #expect(Format.tempo(nil) == "–")
+    }
+
+    @Test func einzahlUndMehrzahl() {
+        #expect(Format.anzahl(1, "Folge", "Folgen") == "1 Folge")
+        #expect(Format.anzahl(0, "Folge", "Folgen") == "0 Folgen")
+        #expect(!Format.prozent(9.96).contains(","))
+        #expect(Format.prozent(nil) == "–")
+        #expect(Format.laufzeit(277_200) == "3 Tage, 5 Std.")
+        #expect(Format.laufzeit(277_200, nachSeit: true) == "3 Tagen, 5 Std.")
+        #expect(Format.laufzeit(90_000, nachSeit: true) == "1 Tag, 1 Std.")
+    }
+
+    @Test func langsameAbfragenBekommenZeit() {
+        #expect(NetzTransport.dauertLange("/api/media/sonarr/7/releases?target=season:1"))
+        #expect(NetzTransport.dauertLange("/api/files?path="))
+        #expect(!NetzTransport.dauertLange("/api/containers"))
+    }
+
+    /// Bei Installationen heißt „running“, dass der Dienst läuft, bei Updates, dass noch gearbeitet wird.
+    @Test func laufenderAuftragIstNichtFertig() throws {
+        let roh = #"{"job":{"id":"a","status":"running","message":"Läuft"}}"#
+        let huelle = try HubJSON.decoder.decode(AuftragsHuelle.self, from: Data(roh.utf8))
+        #expect(huelle.job?.kennung == "a")
+        #expect(huelle.job?.fertig == false)
+        #expect(huelle.job?.fehlgeschlagen == false)
+    }
+
+    @Test func auftraegeAusDerVorfuehrungKommenAn() async throws {
+        let demo = DemoTransport()
+        for pfad in ["/api/catalog/mealie/install", "/api/updates/scan", "/api/updates/jellyfin/apply"] {
+            let daten = try await demo.senden("POST", pfad, body: nil, csrf: nil)
+            let huelle = try HubJSON.decoder.decode(AuftragsHuelle.self, from: daten)
+            #expect(huelle.job?.kennung == "demo")
+        }
+        let fertig = try await laden("/api/updates/operations/demo", als: AuftragsHuelle.self)
+        #expect(fertig.job?.fertig == true)
     }
 
     @Test func suchbegriffeKommenVollstaendigAn() {
@@ -330,6 +369,23 @@ struct DirektsprungTests {
         let roh = #"{"queue":{"count":2,"jobs":[{"id":"x","name":"A"},{"id":"","name":"B"}]},"history":[{"name":"C","completed":5}]}"#
         let stand = try HubJSON.decoder.decode(Downloads.self, from: Data(roh.utf8))
         #expect(stand.aufbau == ["qx", "qB", "hC-5"])
+    }
+
+    @Test func sprungSchliesstWasDarueberLiegt() async {
+        let hub = HubStore(demo: true)
+        await hub.starte()
+        hub.ideenOffen = true
+        hub.oeffne(link: URL(string: "gallienhub://downloads")!)
+        #expect(!hub.ideenOffen)
+        #expect(hub.offenerDienst == nil)
+    }
+
+    /// Nach einem Update hat der Container eine neue Kennung, der Name bleibt.
+    @Test func dienstWirdAuchUeberDenNamenGefunden() async {
+        let hub = HubStore(demo: true)
+        await hub.starte()
+        #expect(hub.dienst(id: "gibt-es-nicht-mehr", name: "bazarr")?.name == "bazarr")
+        #expect(hub.dienst(id: "gibt-es-nicht-mehr", name: nil) == nil)
     }
 
     @Test func anmeldeRueckrufWirdIgnoriert() async {

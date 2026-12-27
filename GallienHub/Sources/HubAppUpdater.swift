@@ -19,7 +19,19 @@ private struct HubInstallSignal: Decodable {
 /// erkennt, wird die alte App auf den Homescreen geschickt.
 @MainActor
 final class HubAppUpdater: ObservableObject {
+    static let shared = HubAppUpdater()
+
+    struct Angebot: Equatable {
+        let version: String
+        let build: Int
+        let url: URL
+    }
+
+    /// Liegt auf dem Server ein neuerer Build bereit?
+    @Published private(set) var angebot: Angebot?
+
     private let offeredBuildKey = "gallienHub.updateOfferedBuild"
+    private let offeredAtKey = "gallienHub.updateOfferedAt"
     private var checkInFlight = false
 
     private static var installedBuild: Int {
@@ -31,7 +43,24 @@ final class HubAppUpdater: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: offeredBuildKey) }
     }
 
+    /// Bietet ein Update von selbst an — einmal am Tag, falls man es weggetippt hat.
     func checkForUpdate() async {
+        await suche()
+        guard let angebot, UIApplication.shared.applicationState == .active else { return }
+        let zuletzt = UserDefaults.standard.double(forKey: offeredAtKey)
+        guard angebot.build != offeredBuild || Date().timeIntervalSince1970 - zuletzt > 24 * 3600 else { return }
+        installiere()
+    }
+
+    /// Öffnet den Installationsdialog von iOS.
+    func installiere() {
+        guard let angebot else { return }
+        offeredBuild = angebot.build
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: offeredAtKey)
+        openInstaller(angebot.url, targetBuild: String(angebot.build))
+    }
+
+    func suche() async {
         guard !checkInFlight else { return }
         checkInFlight = true
         defer { checkInFlight = false }
@@ -43,20 +72,17 @@ final class HubAppUpdater: ObservableObject {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
-              let update = try? JSONDecoder().decode(HubUpdateResponse.self, from: data),
-              update.available,
-              let buildValue = update.build,
-              let latestBuild = Int(buildValue),
-              latestBuild > Self.installedBuild,
-              latestBuild != offeredBuild,
-              let installValue = update.install,
-              let installURL = URL(string: installValue),
-              UIApplication.shared.applicationState == .active else {
+              let update = try? JSONDecoder().decode(HubUpdateResponse.self, from: data) else {
             return
         }
-
-        offeredBuild = latestBuild
-        openInstaller(installURL, targetBuild: buildValue)
+        guard update.available,
+              let build = update.build.flatMap({ Int($0) }),
+              build > Self.installedBuild,
+              let url = update.install.flatMap({ URL(string: $0) }) else {
+            angebot = nil
+            return
+        }
+        angebot = Angebot(version: update.version ?? String(build), build: build, url: url)
     }
 
     private func openInstaller(_ url: URL, targetBuild: String) {

@@ -21,7 +21,9 @@ struct IdeenAnsicht: View {
     @Environment(\.dismiss) private var schliessen
     @AppStorage("gallienHub.ideenProjekt") private var projekt = ""
     @State private var stand: IdeenStand?
-    @State private var text = ""
+    @State private var fehler: String?
+    /// Bleibt liegen, wenn man mittendrin schließt.
+    @AppStorage("gallienHub.ideenEntwurf") private var text = ""
     @State private var speichert = false
     @State private var neuesProjekt = false
     @State private var projektName = ""
@@ -37,6 +39,9 @@ struct IdeenAnsicht: View {
     var body: some View {
         NavigationStack {
             List {
+                if stand == nil, let fehler {
+                    Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
+                }
                 Section {
                     TextField("Neue Idee", text: $text, axis: .vertical)
                         .lineLimit(2...8)
@@ -106,11 +111,9 @@ struct IdeenAnsicht: View {
                 }
             }
             .refreshable { await laden() }
-            // Eine angefangene Idee soll kein Wischer nach unten verschlucken.
-            .interactiveDismissDisabled(!leer)
             .task {
                 await laden()
-                if offen.isEmpty { schreibt = true }
+                if stand != nil, offen.isEmpty { schreibt = true }
             }
             .alert("Neues Projekt", isPresented: $neuesProjekt) {
                 TextField("Name", text: $projektName)
@@ -127,7 +130,10 @@ struct IdeenAnsicht: View {
             .alert("Idee bearbeiten", isPresented: Binding(get: { bearbeiten != nil }, set: { if !$0 { bearbeiten = nil } }),
                    presenting: bearbeiten) { idee in
                 TextField("Idee", text: $neuerText, axis: .vertical)
-                Button("Speichern") { Task { await aendern(idee, ["text": neuerText]) } }
+                Button("Speichern") {
+                    guard !neuerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    Task { await aendern(idee, ["text": neuerText]) }
+                }
                 Button("Abbrechen", role: .cancel) {}
             }
         }
@@ -171,9 +177,16 @@ struct IdeenAnsicht: View {
     }
 
     private func laden() async {
-        guard let neu: IdeenStand = try? await hub.laden("/api/ideas") else { return }
-        withAnimation(.snappy) { stand = neu }
-        if !neu.projects.contains(projekt) { projekt = neu.projects.first ?? "" }
+        do {
+            let neu: IdeenStand = try await hub.laden("/api/ideas")
+            withAnimation(.snappy) { stand = neu }
+            fehler = nil
+            if !neu.projects.contains(projekt) { projekt = neu.projects.first ?? "" }
+        } catch {
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
+        }
     }
 
     private func notieren() async {

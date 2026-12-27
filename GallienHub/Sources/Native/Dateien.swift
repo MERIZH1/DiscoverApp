@@ -160,7 +160,7 @@ struct DateienAnsicht: View {
             .modifier(DateiDialoge(werk: werk))
             .refreshable { await laden() }
             .task(id: "\(werk.aenderungen)-\(upload.stand)") { await laden() }
-            .task(id: suche) { await suchen() }
+            .task(id: "\(werk.aenderungen)-\(suche)") { await suchen() }
             .photosPicker(isPresented: $fotosOffen, selection: $fotos, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
             .onChange(of: fotos) { _, neu in
                 guard !neu.isEmpty else { return }
@@ -593,14 +593,12 @@ struct PapierkorbAnsicht: View {
                     }
                 }
                 .glasZeile()
-            } else if fehler == nil {
-                Section { ProgressView().frame(maxWidth: .infinity) }.glasZeile()
             }
         }
         .hubGrund()
         .overlay {
-            if let fehler, stand == nil {
-                LeerHinweis(titel: fehler, symbol: "externaldrive.badge.exclamationmark")
+            if stand == nil {
+                LadeStand(fehler: fehler) { await laden() }
             } else if stand?.entries.isEmpty == true {
                 LeerHinweis(titel: "Der Papierkorb ist leer", symbol: "trash")
             }
@@ -641,7 +639,9 @@ struct PapierkorbAnsicht: View {
             withAnimation(stand == nil ? nil : .snappy) { stand = neu }
             fehler = nil
         } catch {
-            if !Task.isCancelled { fehler = error.localizedDescription }
+            guard !Task.isCancelled, !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
         }
     }
 }
@@ -698,10 +698,8 @@ private struct OrdnerWahlSeite: View {
                     }
                 }
                 .glasZeile()
-            } else if let fehler {
-                Section { Text(fehler).foregroundStyle(.secondary) }.glasZeile()
             } else {
-                Section { ProgressView().frame(maxWidth: .infinity) }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
@@ -743,8 +741,11 @@ private struct OrdnerWahlSeite: View {
     private func laden() async {
         do {
             ordner = try await hub.frisch(DateiWeg.api("", ["path": pfad]), als: DateiOrdner.self)
+            fehler = nil
         } catch {
-            if !Task.isCancelled { fehler = error.localizedDescription }
+            guard !Task.isCancelled, !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if ordner != nil { hub.melde(error) }
         }
     }
 }

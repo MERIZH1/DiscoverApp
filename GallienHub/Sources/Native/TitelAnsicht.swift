@@ -53,7 +53,7 @@ struct TitelDaten: Decodable {
         let jellyfin: JellyfinStand?
 
         var kennung: String { "S\(season) E\(episode)" }
-        var datum: Date? { airDate.flatMap { try? Date($0, strategy: .iso8601) } }
+        var datum: Date? { Zeitpunkt.lesen(airDate) }
     }
 
     struct Staffel: Decodable, Identifiable, Hashable {
@@ -71,7 +71,7 @@ struct TitelDaten: Decodable {
 
         var id: Int { season }
         var name: String { label ?? "Staffel \(season)" }
-        var startDatum: Date? { nextAirDate.flatMap { try? Date($0, strategy: .iso8601) } }
+        var startDatum: Date? { Zeitpunkt.lesen(nextAirDate) }
     }
 
     let source: String
@@ -115,12 +115,15 @@ final class TitelModell {
 
     var pfad: String { "/api/media/title/\(ziel.quelle)/\(ziel.arrId)" }
 
-    func laden(_ hub: HubStore) async {
+    /// `still`: Nachschauen im Hintergrund, ein Aussetzer dabei ist keine Meldung wert.
+    func laden(_ hub: HubStore, still: Bool = false) async {
         do {
             daten = try await hub.laden(pfad)
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if daten != nil, !still { hub.melde(error) }
         }
     }
 
@@ -129,7 +132,7 @@ final class TitelModell {
         Task {
             for pause in [3, 10] {
                 try? await Task.sleep(for: .seconds(pause))
-                await laden(hub)
+                await laden(hub, still: true)
             }
         }
     }
@@ -183,21 +186,25 @@ struct TitelNachTmdb: View {
         Group {
             if let ziel {
                 TitelDetail(ziel: ziel)
-            } else if let fehler {
-                LeerHinweis(titel: "Nicht in der Bibliothek", symbol: "questionmark.folder", text: fehler)
             } else {
-                ProgressView()
+                LadeStand(fehler: fehler) { await suchen() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle(fund.title ?? "Titel")
+                    .kleinerTitel()
             }
         }
         .hubGrund()
-        .task {
-            let art = fund.istSerie ? "tv" : "movie"
-            do {
-                let treffer: Treffer = try await hub.laden("/api/media/title/lookup?media_type=\(art)&tmdb_id=\(fund.tmdbId)")
-                ziel = TitelZiel(quelle: treffer.source, arrId: treffer.arrId, titel: fund.title ?? "Titel")
-            } catch {
-                if !error.istAbbruch { fehler = error.localizedDescription }
-            }
+        .task { if ziel == nil { await suchen() } }
+    }
+
+    private func suchen() async {
+        fehler = nil
+        let art = fund.istSerie ? "tv" : "movie"
+        do {
+            let treffer: Treffer = try await hub.laden("/api/media/title/lookup?media_type=\(art)&tmdb_id=\(fund.tmdbId)")
+            ziel = TitelZiel(quelle: treffer.source, arrId: treffer.arrId, titel: fund.title ?? "Titel")
+        } catch {
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 }
@@ -212,6 +219,8 @@ struct TitelDetail: View {
     @State private var releases: [Suchziel]?
     @State private var loeschenFragen = false
     @State private var dateiFragen = false
+    /// Gerade gewähltes Profil, bis der Server es bestätigt hat.
+    @State private var neuesProfil: Int?
 
     init(ziel: TitelZiel) {
         _modell = State(initialValue: TitelModell(ziel: ziel))
@@ -242,17 +251,12 @@ struct TitelDetail: View {
                     wartung(daten)
                     loeschen(daten)
                 }
-            } else if let fehler = modell.fehler {
-                Section {
-                    Label(fehler, systemImage: "exclamationmark.triangle").foregroundStyle(HubFarbe.rot)
-                    Button("Erneut laden") { Task { await modell.laden(hub) } }
-                }
-                .glasZeile()
+            } else {
+                Section { LadeZeile(fehler: modell.fehler) { await modell.laden(hub) } }.glasZeile()
             }
         }
         .hubGrund()
         .titelBeimRollen(daten?.title ?? modell.ziel.titel)
-        .overlay { if daten == nil && modell.fehler == nil { ProgressView() } }
         .refreshable { await modell.laden(hub) }
         .task { if daten == nil { await modell.laden(hub) } }
         .sheet(item: Binding(get: { releases.map { ReleaseZiele(ziele: $0) } }, set: { releases = $0?.ziele })) { auswahl in
@@ -431,7 +435,7 @@ struct TitelDetail: View {
             } else {
                 Label(daten.isAvailable == false ? "Noch nicht erschienen" : "Fehlt", systemImage: "questionmark.folder")
                     .foregroundStyle(daten.isAvailable == false ? Color.secondary : HubFarbe.rot)
-                if let datum = daten.releaseDate.flatMap({ try? Date($0, strategy: .iso8601) }) {
+                if let datum = Zeitpunkt.lesen(daten.releaseDate) {
                     Text("Erscheint digital: \(datum.formatted(date: .long, time: .omitted))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -462,7 +466,7 @@ struct TitelDetail: View {
         } header: {
             Text("Staffeln")
         } footer: {
-            if let start = daten.nextAiring.flatMap({ try? Date($0, strategy: .iso8601) }) {
+            if let start = Zeitpunkt.lesen(daten.nextAiring) {
                 Text("Nächste Folge: \(start.formatted(date: .long, time: .omitted))")
             }
         }
@@ -474,8 +478,9 @@ struct TitelDetail: View {
     @ViewBuilder
     private func bearbeiten(_ daten: TitelDaten) -> some View {
         Section {
-            Toggle(isOn: Binding(get: { daten.monitored ?? false },
-                                 set: { wert in Task { await modell.bearbeiten(hub, ["monitored": wert]) } })) {
+            SofortSchalter(an: daten.monitored ?? false) { wert in
+                await modell.bearbeiten(hub, ["monitored": wert])
+            } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Überwachen")
                     Text(daten.istSerie ? "Neue und fehlende Folgen automatisch laden" : "Fehlt der Film, lädt Radarr ihn automatisch")
@@ -484,8 +489,14 @@ struct TitelDetail: View {
             }
             .tint(HubFarbe.gruen)
             if let profile = daten.qualityProfiles, !profile.isEmpty {
-                Picker("Qualitätsprofil", selection: Binding(get: { daten.qualityProfileId ?? 0 },
-                                                            set: { wert in Task { await modell.bearbeiten(hub, ["quality_profile_id": wert]) } })) {
+                Picker("Qualitätsprofil", selection: Binding(get: { neuesProfil ?? daten.qualityProfileId ?? 0 }, set: { wert in
+                    guard wert != neuesProfil ?? daten.qualityProfileId else { return }
+                    neuesProfil = wert
+                    Task {
+                        await modell.bearbeiten(hub, ["quality_profile_id": wert])
+                        if neuesProfil == wert { neuesProfil = nil }
+                    }
+                })) {
                     ForEach(profile) { Text($0.name ?? "Profil \($0.id)").tag($0.id) }
                 }
             }
@@ -595,9 +606,9 @@ private struct StaffelZeile: View {
             if let start = staffel.startDatum { return "Startet am \(start.formatted(date: .long, time: .omitted))" }
             return "Noch nicht gesendet"
         }
-        var teile = ["\(staffel.present ?? 0) von \(staffel.aired ?? 0) Folgen"]
-        if let fehlt = staffel.missing, fehlt > 0 { teile.append("\(fehlt) fehlen") }
-        if let kommt = staffel.upcoming, kommt > 0 { teile.append("\(kommt) kommen noch") }
+        var teile = ["\(staffel.present ?? 0) von \(Format.anzahl(staffel.aired ?? 0, "Folge", "Folgen"))"]
+        if let fehlt = staffel.missing, fehlt > 0 { teile.append(Format.anzahl(fehlt, "fehlt", "fehlen")) }
+        if let kommt = staffel.upcoming, kommt > 0 { teile.append(Format.anzahl(kommt, "kommt noch", "kommen noch")) }
         if let groesse = staffel.sizeBytes, groesse > 0 { teile.append(Format.bytes(groesse)) }
         return teile.joined(separator: " · ")
     }
@@ -621,10 +632,9 @@ struct StaffelAnsicht: View {
                 Section {
                     StaffelZeile(staffel: staffel, mitName: false)
                     if hub.istAdmin {
-                        Toggle("Staffel überwachen", isOn: Binding(
-                            get: { staffel.monitored ?? false },
-                            set: { wert in Task { await modell.bearbeiten(hub, ["seasons": [String(nummer): wert]]) } }
-                        ))
+                        SofortSchalter("Staffel überwachen", an: staffel.monitored ?? false) { wert in
+                            await modell.bearbeiten(hub, ["seasons": [String(nummer): wert]])
+                        }
                         .tint(HubFarbe.gruen)
                     }
                 }
@@ -634,7 +644,7 @@ struct StaffelAnsicht: View {
                     Section("Aktionen") {
                         if (staffel.missing ?? 0) > 0 {
                             ArbeitsKnopf { await modell.befehl(hub, "search", staffel: nummer) } label: {
-                                Label("\(staffel.missing ?? 0) fehlende Folgen suchen", systemImage: "magnifyingglass")
+                                Label(Format.anzahl(staffel.missing ?? 0, "fehlende Folge suchen", "fehlende Folgen suchen"), systemImage: "magnifyingglass")
                             }
                         }
                         Button { releases = [Suchziel(id: "season:\(nummer)", label: staffel.name)] } label: {
@@ -643,7 +653,7 @@ struct StaffelAnsicht: View {
                         let mitDatei = folgen.filter { $0.hasFile == true }
                         if !mitDatei.isEmpty {
                             Button(role: .destructive) { loeschenFragen = mitDatei } label: {
-                                RotesLabel("Alle \(mitDatei.count) Dateien der Staffel löschen …", symbol: "trash")
+                                RotesLabel(mitDatei.count == 1 ? "Datei der Staffel löschen …" : "Alle \(mitDatei.count) Dateien der Staffel löschen …", symbol: "trash")
                             }
                             .tint(.red)
                         }

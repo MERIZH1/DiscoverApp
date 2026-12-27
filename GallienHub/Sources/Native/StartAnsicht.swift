@@ -147,12 +147,10 @@ struct StartAnsicht: View {
         let zustand = serverZustand
         return VStack(spacing: 12) {
             Button {
-                if zustand.zurZentrale {
-                    hub.zentraleOffen = true
-                } else if hub.messwerte?.host?.rebootRequired == true, hub.istAdmin {
-                    hub.frageNachNeustart()
-                } else {
-                    hub.bereich = .server
+                switch zustand.ziel {
+                case .zentrale: hub.zentraleOffen = true
+                case .neustart where hub.istAdmin: hub.frageNachNeustart()
+                default: hub.bereich = .server
                 }
             } label: {
                 HStack(spacing: 14) {
@@ -168,7 +166,7 @@ struct StartAnsicht: View {
                             .foregroundStyle(.secondary)
                         Text(zustand.titel)
                             .font(.title3.weight(.bold))
-                        Text("Seit \(Format.laufzeit(werte?.uptime)) in Betrieb")
+                        Text(zustand.unter ?? "Seit \(Format.laufzeit(werte?.uptime, nachSeit: true)) in Betrieb")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -192,8 +190,7 @@ struct StartAnsicht: View {
                 KennzahlKachel(titel: platte?.titel ?? "Festplatte", wert: Format.prozent(platte?.percent),
                                unter: "\(Format.bytes(platte?.free)) frei",
                                symbol: "internaldrive", anteil: (platte?.percent ?? 0) / 100) { hub.bereich = .server }
-                KennzahlKachel(titel: "Downloads", wert: hub.downloads?.aktiv == 0 ? "Ruhig" : "\(hub.downloads?.aktiv ?? 0) aktiv",
-                               unter: downloadZeile,
+                KennzahlKachel(titel: "Downloads", wert: downloadWert, unter: downloadZeile,
                                symbol: "arrow.down.circle", anteil: nil) {
                     hub.medienAbschnitt = 1
                     hub.bereich = .medien
@@ -202,33 +199,63 @@ struct StartAnsicht: View {
         }
     }
 
+    private var downloadWert: String {
+        guard let downloads = hub.downloads, downloads.available != false else { return "–" }
+        if downloads.aktiv == 0 { return "Ruhig" }
+        return downloads.queue?.paused == true && downloads.verarbeitet.isEmpty ? "Pausiert" : "\(downloads.aktiv) aktiv"
+    }
+
     private var downloadZeile: String {
-        if (hub.downloads?.queue?.count ?? 0) == 0, let arbeit = hub.downloads?.verarbeitet.first {
+        guard let downloads = hub.downloads else { return hub.ladeFehler[.downloads] == nil ? "Wird geladen …" : "Nicht erreichbar" }
+        guard downloads.available != false else { return "SABnzbd antwortet nicht" }
+        let wartend = downloads.queue?.count ?? 0
+        if wartend == 0, let arbeit = downloads.verarbeitet.first {
             return [arbeit.label, arbeit.progress.map { "\(Int($0)) %" }].compactMap { $0 }.joined(separator: " · ")
         }
-        guard hub.downloads?.aktiv ?? 0 > 0, let tempo = hub.downloads?.queue?.speed else { return "Keine Warteschlange" }
-        return "\(Format.deutsch(tempo))B/s · \(hub.downloads?.queue?.timeLeft ?? "")"
+        guard wartend > 0 else { return "Keine Warteschlange" }
+        if downloads.queue?.paused == true { return "\(wartend) in der Warteschlange" }
+        return [Format.tempo(downloads.queue?.speed), downloads.queue?.timeLeft].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private struct ServerZustand {
+        enum Ziel { case zentrale, neustart, server }
+        let titel: String
+        let symbol: String
+        let farbe: Color
+        var ziel = Ziel.server
+        /// Ersetzt „Seit … in Betrieb“, wenn das gerade nicht stimmt.
+        var unter: String?
     }
 
     /// Eine Aussage für die Statuskarte — passt immer zu dem, was darunter steht.
-    private var serverZustand: (titel: String, symbol: String, farbe: Color, zurZentrale: Bool) {
+    private var serverZustand: ServerZustand {
+        if let stand = hub.offlineStand {
+            return ServerZustand(titel: "Nicht erreichbar", symbol: "wifi.slash", farbe: HubFarbe.bernstein,
+                                 unter: "Letzter Stand \(stand.formatted(.relative(presentation: .named)))")
+        }
         let gestoert = hub.gestoerteDienste.count
         if gestoert > 0 {
-            return (gestoert == 1 ? "Ein Dienst gestört" : "\(gestoert) Dienste gestört", "exclamationmark.triangle.fill", HubFarbe.rot, true)
+            return ServerZustand(titel: gestoert == 1 ? "Ein Dienst gestört" : "\(gestoert) Dienste gestört",
+                                 symbol: "exclamationmark.triangle.fill", farbe: HubFarbe.rot, ziel: .zentrale)
         }
         if !hub.warnungen.isEmpty {
-            return (hub.warnungen.count == 1 ? "Ein Hinweis offen" : "\(hub.warnungen.count) Hinweise offen", "exclamationmark.circle.fill", HubFarbe.bernstein, true)
+            return ServerZustand(titel: hub.warnungen.count == 1 ? "Ein Hinweis offen" : "\(hub.warnungen.count) Hinweise offen",
+                                 symbol: "exclamationmark.circle.fill", farbe: HubFarbe.bernstein, ziel: .zentrale)
+        }
+        // „Alles läuft“ erst behaupten, wenn es auch gemessen ist.
+        guard hub.messwerte != nil, !hub.container.isEmpty else {
+            return ServerZustand(titel: "Verbinde …", symbol: "ellipsis", farbe: .secondary, unter: "Einen Moment")
         }
         if hub.messwerte?.host?.rebootRequired == true {
-            return ("Neustart empfohlen", "arrow.triangle.2.circlepath", HubFarbe.bernstein, false)
+            return ServerZustand(titel: "Neustart empfohlen", symbol: "arrow.triangle.2.circlepath", farbe: HubFarbe.bernstein, ziel: .neustart)
         }
-        return ("Alles läuft", "checkmark.seal.fill", HubFarbe.gruen, false)
+        return ServerZustand(titel: "Alles läuft", symbol: "checkmark.seal.fill", farbe: HubFarbe.gruen)
     }
 
     /// Was gerade auf der Seite steht. Kommt oder geht etwas, rückt der Rest weich nach.
     private var aufbau: [String] {
         var teile: [String] = hub.pc?.configured == true ? ["pc"] : []
-        teile += hub.offeneEreignisse.prefix(4).map { "e\($0.id)" }
+        teile += wichtiges.prefix(4).map { "e\($0.id)" }
         teile += hub.wiedergaben.map { "w\($0.id)" }
         teile += regalEintraege.map { "m\($0.id)" }
         teile += hub.favoritenListe.map { "f\($0.id)" }
@@ -284,14 +311,18 @@ struct StartAnsicht: View {
 
     // MARK: Aufmerksamkeit
 
+    /// Warnungen zuerst; bloße Infos stehen hier nur, wenn sonst nichts anliegt.
+    private var wichtiges: [Ereignis] { hub.warnungen.isEmpty ? hub.offeneEreignisse : hub.warnungen }
+
     private var aufmerksamkeit: some View {
         VStack(alignment: .leading, spacing: 12) {
-            AbschnittsTitel(titel: hub.offeneEreignisse.count == 1 ? "Eine Sache braucht dich" : "\(hub.offeneEreignisse.count) Dinge brauchen dich")
-            ForEach(hub.offeneEreignisse.prefix(3)) { ereignis in
+            AbschnittsTitel(titel: hub.warnungen.isEmpty ? "Zur Info"
+                            : hub.warnungen.count == 1 ? "Eine Sache braucht dich" : "\(hub.warnungen.count) Dinge brauchen dich")
+            ForEach(wichtiges.prefix(3)) { ereignis in
                 EreignisKarte(ereignis: ereignis)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-            if hub.offeneEreignisse.count > 3 {
+            if hub.offeneEreignisse.count > min(wichtiges.count, 3) {
                 Button("Alle in der Zentrale ansehen") { hub.zentraleOffen = true }
                     .font(.subheadline.weight(.semibold))
             }
@@ -335,7 +366,7 @@ struct StartAnsicht: View {
 
     /// Favoriten stehen schon darüber — hier nur, was sonst noch offen war.
     private var zuletztOhneFavoriten: [ZuletztGeoeffnet.Eintrag] {
-        hub.zuletzt.filter { !hub.favoriten.contains($0.containerName ?? "") }
+        hub.zuletzt.filter { !hub.favoriten.contains($0.containerName ?? "") && hub.dienst(namens: $0.containerName) != nil }
     }
 
     private var zuletzt: some View {
@@ -449,7 +480,7 @@ struct FavoritKachel: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     HStack(spacing: 6) {
-                        ZustandsPunkt(farbe: dienst.laeuft ? HubFarbe.gruen : .secondary)
+                        ZustandsPunkt(farbe: dienst.gestoert ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : .secondary)
                         Text(dienst.zustandText)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -463,19 +494,22 @@ struct FavoritKachel: View {
     }
 }
 
+extension Ereignis {
+    var symbol: String {
+        kritisch ? "exclamationmark.octagon.fill" : severity == "info" ? "info.circle.fill" : "exclamationmark.triangle.fill"
+    }
+    var farbe: Color { kritisch ? HubFarbe.rot : severity == "info" ? HubFarbe.akzent : HubFarbe.bernstein }
+}
+
 struct EreignisKarte: View {
-    @Environment(HubStore.self) private var hub
     let ereignis: Ereignis
-    @State private var plan: BefehlsPlan?
-    @State private var bestaetigen = false
-    @State private var fuehrtAus = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: ereignis.kritisch ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                Image(systemName: ereignis.symbol)
                     .font(.title3)
-                    .foregroundStyle(ereignis.kritisch ? HubFarbe.rot : HubFarbe.bernstein)
+                    .foregroundStyle(ereignis.farbe)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(ereignis.title ?? "Hinweis")
                         .font(.subheadline.weight(.semibold))
@@ -490,32 +524,48 @@ struct EreignisKarte: View {
                         .foregroundStyle(.tertiary)
                 }
             }
-            HStack(spacing: 10) {
-                if fuehrtAus {
-                    ArbeitsZeile(text: "Wird ausgeführt …")
-                } else {
-                    if let label = ereignis.action?.label {
-                        ArbeitsKnopf(label) {
-                            guard let neu = await hub.vorbereiten(ereignis) else { return }
-                            if neu.kind == "navigate" {
-                                hub.oeffne(ansicht: neu.view)
-                            } else {
-                                plan = neu
-                                bestaetigen = true
-                            }
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(ereignis.kritisch ? HubFarbe.rot : HubFarbe.akzent)
-                    }
-                    ArbeitsKnopf("Gesehen") { await hub.erledigt(ereignis) }
-                        .buttonStyle(.glass)
-                }
-            }
-            .animation(.snappy, value: fuehrtAus)
-            .font(.subheadline.weight(.semibold))
-            .controlSize(.small)
+            EreignisKnoepfe(ereignis: ereignis)
         }
-        .glasKarte(tint: ereignis.kritisch ? HubFarbe.rot : HubFarbe.bernstein)
+        .glasKarte(tint: ereignis.farbe)
+    }
+}
+
+/// Was man mit einer Meldung tun kann — auf der Startseite wie in der Zentrale.
+struct EreignisKnoepfe: View {
+    @Environment(HubStore.self) private var hub
+    let ereignis: Ereignis
+    @State private var plan: BefehlsPlan?
+    @State private var bestaetigen = false
+    @State private var fuehrtAus = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if fuehrtAus {
+                ArbeitsZeile(text: "Wird ausgeführt …")
+            } else {
+                if let label = ereignis.action?.label {
+                    ArbeitsKnopf(label) {
+                        guard let neu = await hub.vorbereiten(ereignis) else { return }
+                        if neu.kind == "navigate" {
+                            hub.oeffne(ansicht: neu.view)
+                        } else if neu.token == nil {
+                            // Nichts zu bestätigen — dann wenigstens sagen, warum.
+                            hub.zeige(neu.title ?? neu.detail ?? "Das geht gerade nicht.", fehler: true)
+                        } else {
+                            plan = neu
+                            bestaetigen = true
+                        }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(ereignis.kritisch ? HubFarbe.rot : HubFarbe.akzent)
+                }
+                ArbeitsKnopf("Gesehen") { await hub.erledigt(ereignis) }
+                    .buttonStyle(.glass)
+            }
+        }
+        .animation(.snappy, value: fuehrtAus)
+        .font(.subheadline.weight(.semibold))
+        .controlSize(.small)
         .rueckfrage(plan?.title ?? "Ausführen?", isPresented: $bestaetigen) {
             Button(plan?.confirmLabel ?? "Ausführen") {
                 if let plan {
@@ -592,19 +642,22 @@ struct ZentraleAnsicht: View {
             .glasZeile()
 
             Section("Offen") {
-                if hub.offeneEreignisse.isEmpty {
+                if hub.ereignisse == nil {
+                    LadeZeile(fehler: hub.ladeFehler[.ereignisse]) { await hub.ladeEreignisse() }
+                } else if hub.offeneEreignisse.isEmpty {
                     Label("Alles ruhig – nichts braucht dich.", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(HubFarbe.gruen)
                 }
                 ForEach(hub.offeneEreignisse) { ereignis in
-                    EreignisZeile(ereignis: ereignis)
-                        .swipeActions {
-                            Button("Gesehen", systemImage: "checkmark") { Task { await hub.erledigt(ereignis) } }
-                                .tint(HubFarbe.gruen)
-                        }
-                        .contextMenu {
-                            Button("Gesehen", systemImage: "checkmark") { Task { await hub.erledigt(ereignis) } }
-                        }
+                    VStack(alignment: .leading, spacing: 10) {
+                        EreignisZeile(ereignis: ereignis)
+                        EreignisKnoepfe(ereignis: ereignis).padding(.leading, 32)
+                    }
+                    .padding(.bottom, 4)
+                    .swipeActions {
+                        Button("Gesehen", systemImage: "checkmark") { Task { await hub.erledigt(ereignis) } }
+                            .tint(HubFarbe.gruen)
+                    }
                 }
             }
             .glasZeile()
@@ -713,8 +766,8 @@ struct EreignisZeile: View {
     let ereignis: Ereignis
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: ereignis.kritisch ? "exclamationmark.octagon.fill" : ereignis.severity == "info" ? "info.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(ereignis.kritisch ? HubFarbe.rot : ereignis.severity == "info" ? HubFarbe.akzent : HubFarbe.bernstein)
+            Image(systemName: ereignis.symbol)
+                .foregroundStyle(ereignis.farbe)
             VStack(alignment: .leading, spacing: 3) {
                 Text(ereignis.title ?? "Hinweis").font(.subheadline.weight(.semibold))
                 if let detail = ereignis.detail, !detail.isEmpty {
@@ -730,25 +783,20 @@ struct EreignisZeile: View {
 struct AutopilotZeile: View {
     @Environment(HubStore.self) private var hub
     let regel: AutopilotRegel
-    @State private var an = false
 
     var body: some View {
-        Toggle(isOn: $an) {
+        SofortSchalter(an: regel.automatic ?? false) { neu in
+            let name = regel.name ?? "Regel"
+            if await hub.aktion("/api/control/autopilot/\(regel.id)", methode: "PATCH", body: ["automatic": neu],
+                                erfolg: neu ? "\(name) eingeschaltet." : "\(name) ausgeschaltet.") {
+                await hub.ladeAutopilot()
+            }
+        } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(regel.name ?? regel.id).font(.subheadline.weight(.semibold))
                 if let text = regel.description {
                     Text(text).font(.caption).foregroundStyle(.secondary)
                 }
-            }
-        }
-        .tint(HubFarbe.gruen)
-        .onAppear { an = regel.automatic ?? false }
-        .onChange(of: an) { _, neu in
-            guard neu != (regel.automatic ?? false) else { return }
-            Task {
-                let ok = await hub.aktion("/api/control/autopilot/\(regel.id)", methode: "PATCH", body: ["automatic": neu],
-                                          erfolg: neu ? "\(regel.name ?? "Regel") eingeschaltet." : "\(regel.name ?? "Regel") ausgeschaltet.")
-                if ok { await hub.ladeAutopilot() } else { an = !neu }
             }
         }
     }
@@ -761,6 +809,7 @@ struct ProfilAnsicht: View {
     @Environment(\.dismiss) private var schliessen
     @Environment(\.openURL) private var oeffnen
     @ObservedObject private var mitteilungen = HubNotificationCoordinator.shared
+    @ObservedObject private var updater = HubAppUpdater.shared
     @State private var abmeldenFragen = false
     @AppStorage(HubNotificationCoordinator.ueberNtfyKey) private var ueberNtfy = false
     @AppStorage(DownloadAnzeige.schalterKey) private var downloadAnzeige = true
@@ -853,6 +902,11 @@ struct ProfilAnsicht: View {
                         Label("Im Browser öffnen", systemImage: "safari")
                     }
                     LabeledContent("App-Version", value: version)
+                    if let neu = updater.angebot {
+                        Button { updater.installiere() } label: {
+                            Label("Version \(neu.version) installieren", systemImage: "arrow.down.app")
+                        }
+                    }
                     if hub.istAdmin {
                         LabeledContent("Stabilität", value: stabilitaet ?? "–")
                     }
@@ -860,6 +914,7 @@ struct ProfilAnsicht: View {
                     Text("Hub")
                 }
                 .glasZeile()
+                .task { if !hub.demo { await updater.suche() } }
                 .task {
                     guard hub.istAdmin, !hub.demo else { stabilitaet = hub.demo ? "Keine Abstürze" : nil; return }
                     let liste: DiagnoseListe? = try? await hub.laden("/api/mobile/diagnostics")

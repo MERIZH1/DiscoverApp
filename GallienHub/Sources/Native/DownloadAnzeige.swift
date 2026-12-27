@@ -17,10 +17,12 @@ enum DownloadAnzeige {
             beendeAlle()
             return
         }
-        if (downloads?.queue?.count ?? 0) == 0, let arbeit = downloads?.verarbeitet.first(where: { !$0.haengt }) {
+        // Antwortet SABnzbd gerade nicht, heißt das nicht „fertig“.
+        guard let downloads, downloads.available != false else { return }
+        if (downloads.queue?.count ?? 0) == 0, let arbeit = downloads.verarbeitet.first(where: { !$0.haengt }) {
             zeige(DownloadAktivitaet.ContentState(
                 titel: titel(arbeit.title, arbeit.subtitle, arbeit.name),
-                anzahl: downloads?.verarbeitet.count ?? 1,
+                anzahl: downloads.verarbeitet.count,
                 prozent: arbeit.progress ?? 0,
                 tempo: "",
                 pausiert: false,
@@ -29,7 +31,7 @@ enum DownloadAnzeige {
             ), veraltet: .now.addingTimeInterval(30 * 60))
             return
         }
-        guard let schlange = downloads?.queue,
+        guard let schlange = downloads.queue,
               let auftrag = schlange.jobs?.first,
               (schlange.count ?? schlange.jobs?.count ?? 0) > 0
         else {
@@ -64,7 +66,7 @@ enum DownloadAnzeige {
             titel: titel(auftrag.title, auftrag.subtitle, auftrag.name),
             anzahl: schlange.count ?? schlange.jobs?.count ?? 1,
             prozent: prozent,
-            tempo: pausiert ? "" : (schlange.speed ?? ""),
+            tempo: pausiert ? "" : Format.tempo(schlange.speed),
             pausiert: pausiert,
             beginn: beginn,
             ende: ende,

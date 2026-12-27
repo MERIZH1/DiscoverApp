@@ -107,7 +107,20 @@ final class BrowserZustand {
     var laedt = true
     var fortschritt = 0.0
     var adresse: URL?
+    var fehler: String?
+    @ObservationIgnored var gescheitert: URL?
     @ObservationIgnored weak var webView: WKWebView?
+
+    /// Nach einem Fehler steht im Browser keine Seite, die er selbst neu laden könnte.
+    func neuLaden(sonst: URL) {
+        guard let webView else { return }
+        if fehler == nil, webView.url != nil {
+            webView.reload()
+        } else {
+            fehler = nil
+            webView.load(URLRequest(url: gescheitert ?? sonst))
+        }
+    }
 }
 
 /// Dienste öffnen sich in der App statt in Safari: Die App bringt die
@@ -129,6 +142,18 @@ struct DienstBrowser: View {
                             .tint(HubFarbe.akzent)
                     }
                 }
+                .overlay {
+                    if let fehler = zustand.fehler {
+                        ContentUnavailableView {
+                            Label("\(dienst.titel) lädt nicht", systemImage: "wifi.exclamationmark")
+                        } description: {
+                            Text(fehler)
+                        } actions: {
+                            Button("Nochmal versuchen") { zustand.neuLaden(sonst: dienst.url) }.buttonStyle(.glass)
+                        }
+                        .background(Color(.systemBackground))
+                    }
+                }
                 .navigationTitle(zustand.titel.isEmpty ? dienst.titel : zustand.titel)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -141,7 +166,7 @@ struct DienstBrowser: View {
                         Button("Vor", systemImage: "chevron.forward") { zustand.webView?.goForward() }
                             .disabled(!zustand.vor)
                         Spacer()
-                        Button("Neu laden", systemImage: "arrow.clockwise") { zustand.webView?.reload() }
+                        Button("Neu laden", systemImage: "arrow.clockwise") { zustand.neuLaden(sonst: dienst.url) }
                         Button("In Safari öffnen", systemImage: "safari") {
                             oeffnen(zustand.adresse ?? dienst.url)
                         }
@@ -173,6 +198,7 @@ private struct WebAnsicht: UIViewRepresentable {
         web.isOpaque = false
         web.backgroundColor = .clear
         web.uiDelegate = context.coordinator
+        web.navigationDelegate = context.coordinator
         context.coordinator.beobachte(web)
         zustand.webView = web
 
@@ -194,7 +220,7 @@ private struct WebAnsicht: UIViewRepresentable {
     }
 
     @MainActor
-    final class Koordinator: NSObject, WKUIDelegate {
+    final class Koordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
         let zustand: BrowserZustand
         var beobachtungen: [NSKeyValueObservation] = []
 
@@ -225,6 +251,91 @@ private struct WebAnsicht: UIViewRepresentable {
                 webView.load(navigationAction.request)
             }
             return nil
+        }
+
+        // MARK: Laden
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            zustand.fehler = nil
+            zustand.gescheitert = nil
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+            merke(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+            merke(error)
+        }
+
+        /// iOS beendet Webseiten im Hintergrund, wenn der Speicher knapp wird — zurück bliebe eine leere Seite.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.reload()
+        }
+
+        private func merke(_ error: any Error) {
+            let fehler = error as NSError
+            // Abgebrochen (neue Seite gewählt) oder von WebKit selbst umgeleitet: kein Fehler.
+            guard fehler.domain == NSURLErrorDomain, fehler.code != NSURLErrorCancelled else { return }
+            zustand.gescheitert = fehler.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+            zustand.fehler = error.localizedDescription
+        }
+
+        /// Adressen wie „mailto:“ oder „jellyfin://“ gehören einer anderen App.
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard let url = navigationAction.request.url, let schema = url.scheme?.lowercased(),
+                  !["http", "https", "about", "blob", "data", "javascript", "file"].contains(schema) else { return .allow }
+            draussen(url)
+            return .cancel
+        }
+
+        /// Dateien, die sich nicht anzeigen lassen, lädt Safari herunter.
+        func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            guard !navigationResponse.canShowMIMEType, navigationResponse.isForMainFrame,
+                  let url = navigationResponse.response.url, url.scheme?.hasPrefix("http") == true else { return .allow }
+            draussen(url)
+            return .cancel
+        }
+
+        private func draussen(_ url: URL) {
+            UIApplication.shared.open(url)
+        }
+
+        // MARK: Rückfragen der Seite
+
+        // Ohne diese drei verpufft jedes „Wirklich löschen?“ einer Webseite still.
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo) async {
+            _ = await frage(webView, message, abbrechen: false)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo) async -> Bool {
+            await frage(webView, message, abbrechen: true) != nil
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                     initiatedByFrame frame: WKFrameInfo) async -> String? {
+            await frage(webView, prompt, abbrechen: true, vorgabe: defaultText ?? "")
+        }
+
+        /// `nil` heißt abgebrochen.
+        private func frage(_ web: WKWebView, _ text: String, abbrechen: Bool, vorgabe: String? = nil) async -> String? {
+            var glied: UIResponder? = web
+            while let naechstes = glied, !(naechstes is UIViewController) { glied = naechstes.next }
+            guard let seite = glied as? UIViewController, seite.presentedViewController == nil else { return nil }
+            return await withCheckedContinuation { antwort in
+                let blatt = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+                if let vorgabe { blatt.addTextField { $0.text = vorgabe } }
+                if abbrechen {
+                    blatt.addAction(UIAlertAction(title: "Abbrechen", style: .cancel) { _ in antwort.resume(returning: nil) })
+                }
+                blatt.addAction(UIAlertAction(title: "OK", style: .default) { [weak blatt] _ in
+                    antwort.resume(returning: blatt?.textFields?.first?.text ?? "")
+                })
+                seite.present(blatt, animated: true)
+            }
         }
     }
 }

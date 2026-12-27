@@ -79,7 +79,13 @@ struct WidgetStand: Codable, Equatable {
     var downloadText: String {
         if downloads.count == 0 { return "Keine Downloads" }
         if downloads.paused { return "\(downloads.count) pausiert" }
-        return "\(downloads.count) · \(downloads.speed)B/s"
+        return "\(downloads.count) · \(tempo)"
+    }
+
+    /// „38.4 M“ von SABnzbd → „38,4 MB/s“.
+    private var tempo: String {
+        let zahl = downloads.speed.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ".", with: ",")
+        return zahl + (zahl.last?.isLetter == true ? "B/s" : " B/s")
     }
 
     /// Ein Satz für Siri und Kurzbefehle.
@@ -90,7 +96,7 @@ struct WidgetStand: Codable, Equatable {
         if let disk { teile.append("Platte \(Int(disk.rounded())) % belegt.") }
         if let power { teile.append("Der Prozessor zieht \(Self.watt(power)).") }
         if downloads.count > 0 {
-            teile.append(downloads.paused ? "Downloads pausiert." : "\(downloads.count) Download\(downloads.count == 1 ? "" : "s") mit \(downloads.speed)B/s.")
+            teile.append(downloads.paused ? "Downloads pausiert." : "\(downloads.count) Download\(downloads.count == 1 ? "" : "s") mit \(tempo).")
         }
         if !topWarning.isEmpty, services.disturbed + warnings > 0 { teile.append(topWarning + ".") }
         return teile.joined(separator: " ")

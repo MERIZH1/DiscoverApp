@@ -65,9 +65,9 @@ struct StromAnsicht: View {
             if let stand {
                 kennzahlen(stand)
                 verlauf(stand)
-                if hub.istAdmin, tarif != nil { tarifAbschnitt(stand) }
+                if hub.istAdmin { tarifAbschnitt(stand) }
             } else {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
@@ -187,7 +187,7 @@ struct StromAnsicht: View {
             Stepper(value: bindung.extraWatts, in: 0...60, step: 1) {
                 LabeledContent("Zuschlag", value: Self.watt(bindung.wrappedValue.extraWatts))
             }
-            if tarif != stand.tariff {
+            if let tarif, tarif != stand.tariff {
                 ArbeitsKnopf {
                     await speichern()
                 } label: {
@@ -220,7 +220,6 @@ struct StromAnsicht: View {
     private func speichern() async {
         guard let tarif else { return }
         if await hub.aktion("/api/power/settings", methode: "PATCH", body: tarif.json, erfolg: "Tarif gespeichert.") {
-            stand = nil
             self.tarif = nil
             await laden()
         }

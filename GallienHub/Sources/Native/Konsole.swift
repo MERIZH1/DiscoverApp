@@ -283,7 +283,15 @@ struct KonsoleAnsicht: View {
             while Date() < ende {
                 try await Task.sleep(for: .milliseconds(pause))
                 pause = min(pause + 200, 1_500)
-                let stand = try await hub.frisch("/api/host/console/\(id)", als: KonsolenErgebnis.self)
+                let stand: KonsolenErgebnis
+                do {
+                    stand = try await hub.frisch("/api/host/console/\(id)")
+                } catch HubFehler.offline {
+                    // Kurz kein Empfang: Der Befehl läuft auf dem Server weiter.
+                    continue
+                } catch HubFehler.keineAntwort {
+                    continue
+                }
                 guard stand.done else { continue }
                 setze(eintrag.id) {
                     $0.ausgabe = (stand.output ?? "").trimmingCharacters(in: .newlines)

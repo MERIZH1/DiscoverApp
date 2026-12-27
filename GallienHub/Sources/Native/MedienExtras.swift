@@ -381,11 +381,11 @@ struct KalenderAnsicht: View {
         .navigationTitle("Demnächst")
         .overlay {
             if tage.isEmpty {
-                if geladen {
+                if geladen, hub.ladeFehler[.termine] == nil {
                     LeerHinweis(titel: "Nichts angekündigt", symbol: "calendar",
                                 text: "In den nächsten 30 Tagen erscheint nichts, was Sonarr oder Radarr beobachten.")
                 } else {
-                    ProgressView()
+                    LadeStand(fehler: hub.ladeFehler[.termine]) { await hub.ladeTermine() }
                 }
             }
         }
@@ -524,11 +524,7 @@ struct AufraeumenAnsicht: View {
         .navigationTitle("Speicher aufräumen")
         .overlay {
             if daten == nil {
-                if let fehler {
-                    LeerHinweis(titel: "Nicht erreichbar", symbol: "externaldrive.badge.exclamationmark", text: fehler)
-                } else {
-                    ProgressView()
-                }
+                LadeStand(fehler: fehler) { await laden() }
             } else if eintraege.isEmpty {
                 LeerHinweis(titel: filter == "vorschlaege" ? "Nichts vorzuschlagen" : "Leer", symbol: "sparkles",
                             text: filter == "vorschlaege" ? "Alles, was da liegt, schaut gerade jemand – oder es ist noch frisch." : "Hier liegt nichts.")
@@ -552,7 +548,9 @@ struct AufraeumenAnsicht: View {
             daten = try await hub.laden("/api/media/cleanup")
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if daten != nil { hub.melde(error) }
         }
     }
 
@@ -597,15 +595,12 @@ struct MedienMeldenSchalter: View {
     @State private var an: Bool?
 
     var body: some View {
-        Toggle("Neue Folgen und Filme melden", isOn: Binding(
-            get: { an ?? true },
-            set: { neu in
-                an = neu
-                Task { await hub.aktion("/api/media/notify", methode: "PATCH", body: ["enabled": neu]) }
-            }
-        ))
+        SofortSchalter("Neue Folgen und Filme melden", an: an ?? true) { neu in
+            if await hub.aktion("/api/media/notify", methode: "PATCH", body: ["enabled": neu]) { an = neu }
+        }
         .disabled(an == nil)
-        .task {
+        .task(id: hub.offlineStand == nil) {
+            guard an == nil else { return }
             if let stand: MedienMelden = try? await hub.laden("/api/media/notify") { an = stand.enabled }
         }
     }

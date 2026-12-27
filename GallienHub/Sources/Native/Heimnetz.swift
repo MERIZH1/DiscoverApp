@@ -42,11 +42,10 @@ struct HeimnetzAbschnitt: View {
 
     var body: some View {
         Section {
-            if stand == nil {
-                ProgressView()
-            } else if stand?.available != true {
-                Text("WatchYourLAN antwortet gerade nicht.").font(.subheadline).foregroundStyle(.secondary)
+            if stand?.available != true {
+                LadeZeile(fehler: stand == nil ? nil : "WatchYourLAN antwortet gerade nicht.") { await laden() }
             } else {
+                if geraete.isEmpty { Text("Keine Geräte gefunden.").font(.subheadline).foregroundStyle(.secondary) }
                 ForEach(alle ? geraete : Array(geraete.prefix(10))) { zeile($0) }
                 if geraete.count > 10 {
                     Button(alle ? "Weniger zeigen" : "Alle \(geraete.count) zeigen") {

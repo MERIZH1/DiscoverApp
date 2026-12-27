@@ -6,7 +6,6 @@ import SwiftUI
 struct GallienHubApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var hub: HubStore
-    @State private var updater = HubAppUpdater()
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -41,15 +40,14 @@ struct GallienHubApp: App {
                         HubNotificationCoordinator.shared.scheduleBackgroundRefresh()
                     } else if neu == .active {
                         Task {
-                            await updater.checkForUpdate()
-                            if hub.anmeldung == .bereit { await hub.allesLaden() }
+                            await HubAppUpdater.shared.checkForUpdate()
+                            if hub.anmeldung == .bereit { await hub.allesLaden() } else { await hub.nochmalStarten() }
                         }
                     }
                 }
                 .onAppear {
                     HubNotificationCoordinator.shared.openControlHandler = {
-                        hub.bereich = .start
-                        hub.zentraleOffen = true
+                        if let link = URL(string: "gallienhub://zentrale") { hub.oeffne(link: link) }
                     }
                 }
         }
@@ -133,6 +131,11 @@ struct AnmeldeAnsicht: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 28)
                 }
+                if hub.startGescheitert {
+                    ArbeitsKnopf("Nochmal versuchen") { await hub.nochmalStarten() }
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                }
                 Button {
                     anmeldung.start { ergebnis in
                         switch ergebnis {
@@ -202,7 +205,14 @@ struct HauptAnsicht: View {
         // iPad: Leiste oben, auf Wunsch als Seitenleiste. iPhone unverändert.
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .fullScreenCover(item: $hub.offenerDienst) { DienstBrowser(dienst: $0) }
+        .fullScreenCover(item: $hub.offenerDienst) { DienstBrowser(dienst: $0).mitHinweisen() }
+        .rueckfrage("\(hub.stoppFrage?.titel ?? "Dienst") stoppen?",
+                    isPresented: Binding(get: { hub.stoppFrage != nil }, set: { if !$0 { hub.stoppFrage = nil } }),
+                    presenting: hub.stoppFrage) { dienst in
+            Button("Stoppen", role: .destructive) { Task { await hub.steuere(dienst, "stop") } }
+        } message: { _ in
+            Text("Der Dienst bleibt aus, bis du ihn wieder startest – auch nach einem Neustart des Servers.")
+        }
         .alert("Server neu starten?", isPresented: $hub.neustartFragen) {
             Button("Neu starten", role: .destructive) {
                 Task { await hub.neustartAusloesen() }

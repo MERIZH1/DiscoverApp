@@ -30,7 +30,11 @@ enum Schnellaktion {
     private static var empfaenger: ((URL) -> Void)?
 
     static func ausloesen(_ eintrag: UIApplicationShortcutItem) {
-        guard let link = URL(string: eintrag.type) else { return }
+        if let link = URL(string: eintrag.type) { ausloesen(link) }
+    }
+
+    /// Auch für Kurzbefehle, die die App öffnen.
+    static func ausloesen(_ link: URL) {
         if let empfaenger { empfaenger(link) } else { wartend = link }
     }
 

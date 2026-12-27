@@ -26,15 +26,14 @@ struct ServerVerwaltung: View {
             if let stand, !stand.ready {
                 einrichten
             } else if stand == nil {
-                Section {
-                    if let fehler {
-                        Text(fehler).foregroundStyle(.secondary)
-                    } else {
-                        HStack(spacing: 12) { ProgressView(); Text("Server wird gefragt …").foregroundStyle(.secondary) }
-                    }
-                }
-                .glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             } else {
+                if let fehler {
+                    Section {
+                        Label(fehler, systemImage: "wifi.exclamationmark").font(.subheadline).foregroundStyle(HubFarbe.bernstein)
+                    }
+                    .glasZeile()
+                }
                 auftrag
                 zustand
                 dienste
@@ -109,7 +108,8 @@ struct ServerVerwaltung: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(stand?.bezeichnung(letzte.task, letzte.arg) ?? "Aufgabe").font(.body.weight(.medium))
                             if let ende = letzte.finished {
-                                Text("\(letzte.ok == true ? "Erledigt" : "Fehlgeschlagen") \(Format.vor(ende)) · \(letzte.by ?? "")")
+                                Text(["\(letzte.ok == true ? "Erledigt" : "Fehlgeschlagen") \(Format.vor(ende))", letzte.by ?? ""]
+                                    .filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -213,11 +213,23 @@ struct ServerVerwaltung: View {
                 .foregroundStyle(gut ? HubFarbe.gruen : zustand == "failed" ? HubFarbe.rot : .secondary)
             Text(name).font(.subheadline)
             Spacer()
-            Text(zustand == "active" ? "läuft" : zustand == "failed" ? "ausgefallen" : zustand)
+            Text(Self.deutsch(zustand))
                 .font(.caption).foregroundStyle(.secondary)
         }
         .swipeActions { neustartKnopf(name).tint(HubFarbe.akzent) }
         .contextMenu { neustartKnopf(name) }
+    }
+
+    private static func deutsch(_ zustand: String) -> String {
+        switch zustand {
+        case "active": "läuft"
+        case "failed": "ausgefallen"
+        case "inactive": "aus"
+        case "activating", "reloading": "startet"
+        case "deactivating": "stoppt"
+        case "unknown", "": "unbekannt"
+        default: zustand
+        }
     }
 
     private func neustartKnopf(_ name: String) -> some View {

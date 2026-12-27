@@ -6,7 +6,11 @@ struct SuchAnsicht: View {
     @Environment(\.openURL) private var oeffnen
     @State private var text = ""
     @State private var funde: [Fundstueck] = []
+    /// Der Begriff, zu dem `funde` gehört.
+    @State private var gesucht: String?
+    @State private var fehler: String?
     @State private var angefragt: Set<String> = []
+    @State private var unterwegs: Set<String> = []
 
     private var begriff: String { text.trimmingCharacters(in: .whitespaces) }
 
@@ -34,7 +38,43 @@ struct SuchAnsicht: View {
         let id: String
         let titel: String
         let symbol: String
+        var auch = ""
         let aktion: (HubStore) -> Void
+    }
+
+    private var zuletzt: [Container] {
+        Array(hub.zuletzt.compactMap { hub.dienst(namens: $0.containerName) }.prefix(5))
+    }
+
+    private func suchen(sofort: Bool = false) async {
+        let text = begriff
+        fehler = nil
+        guard text.count >= 2 else {
+            funde = []
+            gesucht = nil
+            return
+        }
+        if !sofort { try? await Task.sleep(for: .milliseconds(400)) }
+        guard !Task.isCancelled else { return }
+        do {
+            let antwort: Suchergebnis = try await hub.laden("/api/media/discover?q=\(HubAdresse.wert(text))")
+            guard !Task.isCancelled else { return }
+            funde = antwort.results
+            gesucht = text
+        } catch {
+            guard !Task.isCancelled, !error.istAbbruch else { return }
+            funde = []
+            fehler = error.localizedDescription
+        }
+    }
+
+    private func frageAn(_ fund: Fundstueck) async {
+        guard unterwegs.insert(fund.id).inserted else { return }
+        defer { unterwegs.remove(fund.id) }
+        if await hub.aktion("/api/media/request", body: ["tmdb_id": fund.tmdbId, "media_type": "movie", "title": fund.title ?? ""]) {
+            angefragt.insert(fund.id)
+            await hub.ladeMedien(neu: true)
+        }
     }
 
     private var ziele: [Ziel] {
@@ -45,23 +85,19 @@ struct SuchAnsicht: View {
             Ziel(id: "appstore", titel: "App-Store", symbol: "bag") { $0.diensteAbschnitt = 1; $0.bereich = .dienste },
             Ziel(id: "updates", titel: "Updates", symbol: "arrow.triangle.2.circlepath") { $0.diensteAbschnitt = 2; $0.bereich = .dienste },
             Ziel(id: "dateien", titel: "Dateien", symbol: "folder") { $0.vorfuehren("dateien") },
-            Ziel(id: "server", titel: "Hardware", symbol: "cpu") { $0.bereich = .server },
+            Ziel(id: "server", titel: "Server", symbol: "cpu", auch: "Hardware") { $0.bereich = .server },
         ]
             .filter { $0.id != "dateien" || hub.istAdmin }
         guard !begriff.isEmpty else { return alle }
-        return alle.filter { $0.titel.localizedCaseInsensitiveContains(begriff) }
+        return alle.filter { $0.titel.localizedCaseInsensitiveContains(begriff) || $0.auch.localizedCaseInsensitiveContains(begriff) }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if begriff.isEmpty, !hub.zuletzt.isEmpty {
+                if begriff.isEmpty, !zuletzt.isEmpty {
                     Section("Zuletzt geöffnet") {
-                        ForEach(Array(hub.zuletzt.prefix(5).enumerated()), id: \.offset) { _, eintrag in
-                            if let dienst = hub.dienst(namens: eintrag.containerName) {
-                                DienstTreffer(dienst: dienst)
-                            }
-                        }
+                        ForEach(zuletzt) { DienstTreffer(dienst: $0) }
                     }
                     .glasZeile()
                 }
@@ -93,23 +129,21 @@ struct SuchAnsicht: View {
                                 } label: {
                                     FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
                                 }
-                                .disabled(fund.known == true || angefragt.contains(fund.id))
+                                .disabled(angefragt.contains(fund.id))
                             } else {
-                                Button {
-                                    Task {
-                                        let ok = await hub.aktion("/api/media/request",
-                                                                  body: ["tmdb_id": fund.tmdbId, "media_type": "movie", "title": fund.title ?? ""])
-                                        if ok { angefragt.insert(fund.id); await hub.ladeMedien(neu: true) }
-                                    }
-                                } label: {
-                                    FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
+                                Button { Task { await frageAn(fund) } } label: {
+                                    FundZeile(fund: fund, angefragt: angefragt.contains(fund.id), laeuft: unterwegs.contains(fund.id))
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(fund.known == true || angefragt.contains(fund.id))
+                                .disabled(angefragt.contains(fund.id) || unterwegs.contains(fund.id))
                             }
                         }
                     }
                     .glasZeile()
+                }
+
+                if begriff.count >= 2, gesucht != begriff {
+                    Section("Filme und Serien") { LadeZeile(fehler: fehler) { await suchen(sofort: true) } }.glasZeile()
                 }
 
                 if !ziele.isEmpty {
@@ -125,7 +159,8 @@ struct SuchAnsicht: View {
             }
             .hubGrund()
             .overlay {
-                if !begriff.isEmpty, dienste.isEmpty, wuensche.isEmpty, funde.isEmpty, ziele.isEmpty {
+                if !begriff.isEmpty, gesucht == begriff || begriff.count < 2,
+                   dienste.isEmpty, wuensche.isEmpty, funde.isEmpty, ziele.isEmpty {
                     ContentUnavailableView.search(text: begriff)
                 }
             }
@@ -133,12 +168,8 @@ struct SuchAnsicht: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $text, prompt: "Dienste, Filme, Serien …")
             .task(id: begriff) {
-                guard begriff.count >= 2 else { funde = []; return }
-                try? await Task.sleep(for: .milliseconds(400))
-                guard !Task.isCancelled else { return }
-                let pfad = "/api/media/discover?q=\(HubAdresse.wert(begriff))"
-                let antwort: Suchergebnis? = try? await hub.laden(pfad)
-                funde = antwort?.results ?? []
+                // Zurück aus einer Unterseite: Die Treffer stehen noch.
+                if gesucht != begriff { await suchen() }
             }
         }
     }

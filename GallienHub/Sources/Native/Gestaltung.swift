@@ -127,7 +127,29 @@ extension View {
 
     /// Zeilenhintergrund für Listen auf dem Farbgrund.
     func glasZeile() -> some View {
-        listRowBackground(Color.white.opacity(0.07))
+        listRowBackground(ZeilenGrund())
+    }
+}
+
+/// Beim Wischen rückt die Zeile zur Seite; ihre freie Kante wird dann rund
+/// statt mitten im Bild gerade abgeschnitten.
+private struct ZeilenGrund: View {
+    /// -1 nach links gewischt, 1 nach rechts, 0 in Ruhe.
+    @State private var gewischt = 0
+
+    var body: some View {
+        Color.white.opacity(0.07)
+            .clipShape(.rect(topLeadingRadius: gewischt > 0 ? 24 : 0,
+                             bottomLeadingRadius: gewischt > 0 ? 24 : 0,
+                             bottomTrailingRadius: gewischt < 0 ? 24 : 0,
+                             topTrailingRadius: gewischt < 0 ? 24 : 0))
+            .onGeometryChange(for: Int.self) { zeile in
+                guard let liste = zeile.bounds(of: .scrollView) else { return 0 }
+                if liste.minX > 1 { return -1 }
+                return liste.maxX < zeile.size.width - 1 ? 1 : 0
+            } action: { neu in
+                withAnimation(.snappy(duration: 0.2)) { gewischt = neu }
+            }
     }
 }
 
@@ -290,6 +312,11 @@ struct GallienLogo: View {
 // MARK: - Formatierung
 
 enum Format {
+    /// „1 Folge“, „3 Folgen“.
+    static func anzahl(_ wert: Int, _ eins: String, _ viele: String) -> String {
+        "\(wert) \(wert == 1 ? eins : viele)"
+    }
+
     static func bytes(_ wert: Int64?) -> String {
         guard let wert else { return "–" }
         return ByteCountFormatter.string(fromByteCount: wert, countStyle: .binary)
@@ -299,6 +326,12 @@ enum Format {
     static func deutsch(_ text: String?) -> String {
         guard let text, !text.isEmpty else { return "–" }
         return text.replacing(/(\d)\.(\d)/) { "\($0.output.1),\($0.output.2)" }
+    }
+
+    /// Tempo von SABnzbd: „38.4 M“ → „38,4 MB/s“, „0“ → „0 B/s“.
+    static func tempo(_ text: String?) -> String {
+        guard let roh = text?.trimmingCharacters(in: .whitespaces), !roh.isEmpty else { return "–" }
+        return deutsch(roh) + (roh.last?.isLetter == true ? "B/s" : " B/s")
     }
 
     /// Docker schreibt „6.2GB (33%)“ → „6,2 GB (33 %)“.
@@ -335,14 +368,16 @@ enum Format {
 
     static func prozent(_ wert: Double?) -> String {
         guard let wert else { return "–" }
-        return wert.formatted(.number.precision(.fractionLength(wert < 10 ? 1 : 0))) + " %"
+        // 9,96 würde sonst zu „10,0 %“.
+        return wert.formatted(.number.precision(.fractionLength(wert < 9.95 ? 1 : 0))) + " %"
     }
 
-    static func laufzeit(_ sekunden: Double?) -> String {
+    /// `nachSeit`: „seit 3 Tagen“ statt „3 Tage“.
+    static func laufzeit(_ sekunden: Double?, nachSeit: Bool = false) -> String {
         guard let sekunden, sekunden > 0 else { return "–" }
         let tage = Int(sekunden) / 86_400
         let stunden = (Int(sekunden) % 86_400) / 3_600
-        if tage > 0 { return "\(tage) \(tage == 1 ? "Tag" : "Tage"), \(stunden) Std." }
+        if tage > 0 { return "\(anzahl(tage, "Tag", nachSeit ? "Tagen" : "Tage")), \(stunden) Std." }
         let minuten = (Int(sekunden) % 3_600) / 60
         return stunden > 0 ? "\(stunden) Std., \(minuten) Min." : "\(minuten) Min."
     }
@@ -579,7 +614,9 @@ struct HinweisLeiste: View {
                     .padding(.bottom, unten)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: hinweis.id) {
-                        try? await Task.sleep(for: .seconds(hinweis.fehler ? 5 : 3))
+                        // Im Vorführmodus länger, damit die Tests sie in Ruhe finden.
+                        try? await Task.sleep(for: .seconds(hub.demo ? 9 : hinweis.fehler ? 5 : 3))
+                        guard !Task.isCancelled else { return }
                         withAnimation(.snappy) { if hub.hinweis?.id == hinweis.id { hub.hinweis = nil } }
                     }
                     .onTapGesture { withAnimation(.snappy) { hub.hinweis = nil } }
@@ -606,6 +643,77 @@ struct LeerHinweis: View {
         } description: {
             if let text { Text(text) }
         }
+    }
+}
+
+/// Platzhalter, solange nichts da ist: Entweder lädt es noch, oder es ging
+/// schief — dann mit Grund und Knopf statt eines endlosen Ladekreises.
+struct LadeStand: View {
+    let fehler: String?
+    let nochmal: () async -> Void
+
+    var body: some View {
+        if let fehler {
+            ContentUnavailableView {
+                Label("Nicht geladen", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(fehler)
+            } actions: {
+                ArbeitsKnopf("Nochmal versuchen") { await nochmal() }.buttonStyle(.glass)
+            }
+        } else {
+            ProgressView()
+        }
+    }
+}
+
+/// Dasselbe als Zeile einer Liste.
+struct LadeZeile: View {
+    let fehler: String?
+    let nochmal: () async -> Void
+
+    var body: some View {
+        if let fehler {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(fehler).foregroundStyle(.secondary)
+                ArbeitsKnopf("Nochmal versuchen") { await nochmal() }.buttonStyle(.borderless)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Schalter, der sofort umspringt und danach am Server speichert. Bis die
+/// Antwort da ist, bleibt er in der neuen Stellung; lehnt der Server ab,
+/// springt er auf den echten Stand zurück.
+struct SofortSchalter<Inhalt: View>: View {
+    private let an: Bool
+    private let sichern: @MainActor (Bool) async -> Void
+    private let inhalt: Inhalt
+    @State private var gewollt: Bool?
+
+    init(an: Bool, sichern: @escaping @MainActor (Bool) async -> Void, @ViewBuilder label: () -> Inhalt) {
+        self.an = an
+        self.sichern = sichern
+        inhalt = label()
+    }
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { gewollt ?? an }, set: { neu in
+            guard gewollt == nil else { return }
+            gewollt = neu
+            Task { @MainActor in
+                await sichern(neu)
+                gewollt = nil
+            }
+        })) { inhalt }
+    }
+}
+
+extension SofortSchalter where Inhalt == Text {
+    init(_ titel: String, an: Bool, sichern: @escaping @MainActor (Bool) async -> Void) {
+        self.init(an: an, sichern: sichern) { Text(titel) }
     }
 }
 

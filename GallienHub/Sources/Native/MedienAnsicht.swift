@@ -127,15 +127,24 @@ struct WunschListe: View {
                     }
                 }
                 if eintraege.isEmpty, hub.medien != nil {
-                    LeerHinweis(titel: "Keine Wünsche", symbol: "film.stack", text: "Tippe auf +, um einen Film oder eine Serie anzufragen.")
+                    if filter == "alle" {
+                        LeerHinweis(titel: "Keine Wünsche", symbol: "film.stack", text: "Tippe auf +, um einen Film oder eine Serie anzufragen.")
+                            .listRowBackground(Color.clear)
+                    } else {
+                        ContentUnavailableView {
+                            Label("Nichts im Filter", systemImage: "line.3.horizontal.decrease.circle")
+                        } actions: {
+                            Button("Alle zeigen") { filter = "alle" }.buttonStyle(.glass)
+                        }
                         .listRowBackground(Color.clear)
+                    }
                 }
             }
             .glasZeile()
         }
         .animation(.snappy, value: eintraege.map(\.id))
         .refreshable { await hub.ladeMedien(neu: true) }
-        .overlay { if hub.medien == nil { ProgressView() } }
+        .overlay { if hub.medien == nil { LadeStand(fehler: hub.ladeFehler[.medien]) { await hub.ladeMedien() } } }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -326,7 +335,9 @@ struct ReleaseAuswahl: View {
     @State private var nurPassende = true
     @State private var sprache = "all"
     @State private var aufloesung = "all"
-    @State private var filterGeladen = false
+    /// Was der Hub schon kennt — nur Änderungen daran werden gespeichert.
+    @State private var gespeichert: [String]?
+    @State private var fehler: String?
     @State private var zusammengestellt: Set<String> = []
     @State private var zusammenstellenFragen = false
     @State private var auswahl: Release?
@@ -339,6 +350,8 @@ struct ReleaseAuswahl: View {
                 && (aufloesung == "all" || release.quality?.resolution.map(String.init) == aufloesung)
         }
     }
+
+    fileprivate var filterStand: [String] { [nurPassende ? "1" : "0", sprache, aufloesung] }
 
     struct Wahl: Hashable {
         let wert: String
@@ -397,7 +410,7 @@ struct ReleaseAuswahl: View {
                     }
                 }
                 .glasZeile()
-                .onChange(of: [nurPassende ? "1" : "0", sprache, aufloesung]) { speichereFilter() }
+                .onChange(of: filterStand) { speichereFilter() }
 
                 if let staffel {
                     let marke = "\(arrId):\(staffel)"
@@ -422,13 +435,15 @@ struct ReleaseAuswahl: View {
                 }
 
                 Section {
-                    if treffer == nil {
+                    if let fehler {
+                        LadeZeile(fehler: fehler) { await suchen() }
+                    } else if treffer == nil {
                         HStack(spacing: 12) {
                             ProgressView()
-                            Text("Indexer werden durchsucht …").foregroundStyle(.secondary)
+                            Text("Alle Quellen werden durchsucht …").foregroundStyle(.secondary)
                         }
                     } else if sichtbar.isEmpty {
-                        Text(treffer?.isEmpty == true ? "Keine passenden Treffer bei den Indexern." : "Alle Treffer sind ausgeblendet.")
+                        Text(treffer?.isEmpty == true ? "Nichts gefunden." : "Alle Treffer sind ausgeblendet.")
                             .foregroundStyle(.secondary)
                     }
                     if fremd > 0 {
@@ -488,32 +503,35 @@ struct ReleaseAuswahl: View {
     private func suchen() async {
         guard !ziel.isEmpty || ziele.isEmpty else { return }
         treffer = nil
+        fehler = nil
         let pfad = "/api/media/\(quelle)/\(arrId)/releases?target=\(HubAdresse.wert(ziel))"
         do {
             let antwort: Releases = try await hub.laden(pfad)
-            if !filterGeladen, let filter = antwort.settings {
-                nurPassende = filter.allowedOnly ?? nurPassende
-                sprache = filter.language ?? "all"
-                aufloesung = filter.resolution ?? "all"
+            if gespeichert == nil {
+                let passend = antwort.settings?.allowedOnly ?? nurPassende
+                let gewaehlteSprache = antwort.settings?.language ?? "all"
+                let gewaehlteAufloesung = antwort.settings?.resolution ?? "all"
+                gespeichert = [passend ? "1" : "0", gewaehlteSprache, gewaehlteAufloesung]
+                nurPassende = passend
+                sprache = gewaehlteSprache
+                aufloesung = gewaehlteAufloesung
             }
-            filterGeladen = true
             zusammengestellt = Set(antwort.assembled ?? [])
             fremd = antwort.hiddenForeign ?? 0
             treffer = antwort.results
         } catch {
             // Neues Suchziel gewählt: Die nächste Suche läuft schon.
             guard !error.istAbbruch else { return }
-            treffer = []
-            hub.melde(error)
+            fehler = error.localizedDescription
         }
     }
 }
 
 extension ReleaseAuswahl {
-    /// Merkt sich die Filter auf dem Hub — kurz verzögert, damit nicht jeder
-    /// Zwischenschritt gespeichert wird.
+    /// Merkt sich die Filter auf dem Hub, damit sie auf jedem Gerät gelten.
     fileprivate func speichereFilter() {
-        guard filterGeladen else { return }
+        guard gespeichert != nil, gespeichert != filterStand else { return }
+        gespeichert = filterStand
         let werte: [String: Any] = ["language": sprache, "resolution": aufloesung, "allowed_only": nurPassende]
         Task {
             _ = try? await hub.senden("/api/media/release-settings", methode: "PATCH", body: werte, als: Leer.self)
@@ -590,8 +608,44 @@ struct AnfrageAnsicht: View {
     @Environment(\.dismiss) private var schliessen
     @State private var suche = ""
     @State private var treffer: [Fundstueck] = []
-    @State private var sucht = false
+    /// Der Begriff, zu dem `treffer` gehört.
+    @State private var gesucht: String?
+    @State private var fehler: String?
     @State private var angefragt: Set<String> = []
+    @State private var unterwegs: Set<String> = []
+
+    private var begriff: String { suche.trimmingCharacters(in: .whitespaces) }
+
+    private func suchen(sofort: Bool = false) async {
+        let text = begriff
+        fehler = nil
+        guard text.count >= 2 else {
+            treffer = []
+            gesucht = nil
+            return
+        }
+        if !sofort { try? await Task.sleep(for: .milliseconds(350)) }
+        guard !Task.isCancelled else { return }
+        do {
+            let antwort: Suchergebnis = try await hub.laden("/api/media/discover?q=\(HubAdresse.wert(text))")
+            guard !Task.isCancelled else { return }
+            treffer = antwort.results
+            gesucht = text
+        } catch {
+            guard !Task.isCancelled, !error.istAbbruch else { return }
+            treffer = []
+            fehler = error.localizedDescription
+        }
+    }
+
+    private func frageAn(_ fund: Fundstueck) async {
+        guard unterwegs.insert(fund.id).inserted else { return }
+        defer { unterwegs.remove(fund.id) }
+        if await hub.aktion("/api/media/request", body: ["tmdb_id": fund.tmdbId, "media_type": "movie", "title": fund.title ?? ""]) {
+            angefragt.insert(fund.id)
+            await hub.ladeMedien(neu: true)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -605,22 +659,13 @@ struct AnfrageAnsicht: View {
                         } label: {
                             FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
                         }
-                        .disabled(fund.known == true || angefragt.contains(fund.id))
+                        .disabled(angefragt.contains(fund.id))
                     } else {
-                        Button {
-                            Task {
-                                let ok = await hub.aktion("/api/media/request",
-                                                          body: ["tmdb_id": fund.tmdbId, "media_type": "movie", "title": fund.title ?? ""])
-                                if ok {
-                                    angefragt.insert(fund.id)
-                                    await hub.ladeMedien(neu: true)
-                                }
-                            }
-                        } label: {
-                            FundZeile(fund: fund, angefragt: angefragt.contains(fund.id))
+                        Button { Task { await frageAn(fund) } } label: {
+                            FundZeile(fund: fund, angefragt: angefragt.contains(fund.id), laeuft: unterwegs.contains(fund.id))
                         }
                         .buttonStyle(.plain)
-                        .disabled(fund.known == true || angefragt.contains(fund.id))
+                        .disabled(angefragt.contains(fund.id) || unterwegs.contains(fund.id))
                     }
                 }
                 .glasZeile()
@@ -628,25 +673,22 @@ struct AnfrageAnsicht: View {
             .animation(.snappy, value: treffer.map(\.id))
             .hubGrund()
             .overlay {
-                if sucht {
-                    ProgressView()
+                if begriff.count < 2 {
+                    LeerHinweis(titel: "Was möchtest du sehen?", symbol: "popcorn")
                 } else if treffer.isEmpty {
-                    LeerHinweis(titel: suche.count < 2 ? "Was möchtest du sehen?" : "Nichts gefunden",
-                                symbol: suche.count < 2 ? "popcorn" : "magnifyingglass")
+                    if gesucht == begriff {
+                        LeerHinweis(titel: "Nichts gefunden", symbol: "magnifyingglass")
+                    } else {
+                        LadeStand(fehler: fehler) { await suchen(sofort: true) }
+                    }
                 }
             }
             .navigationTitle("Anfragen")
             .kleinerTitel()
             .searchable(text: $suche, placement: .navigationBarDrawer(displayMode: .always), prompt: "Film oder Serie")
             .task(id: suche) {
-                let text = suche.trimmingCharacters(in: .whitespaces)
-                guard text.count >= 2 else { treffer = []; return }
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled else { return }
-                sucht = true
-                defer { sucht = false }
-                let pfad = "/api/media/discover?q=\(HubAdresse.wert(text))"
-                if let antwort: Suchergebnis = try? await hub.laden(pfad) { treffer = antwort.results }
+                // Zurück aus einer Unterseite: Die Treffer stehen noch.
+                if gesucht != begriff { await suchen() }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Fertig") { schliessen() } }
@@ -658,6 +700,7 @@ struct AnfrageAnsicht: View {
 struct FundZeile: View {
     let fund: Fundstueck
     let angefragt: Bool
+    var laeuft = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -672,7 +715,9 @@ struct FundZeile: View {
                 }
             }
             Spacer(minLength: 6)
-            if fund.known == true || angefragt {
+            if laeuft {
+                ProgressView()
+            } else if fund.known == true || angefragt {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(HubFarbe.gruen)
             } else {
                 Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(HubFarbe.akzent)
@@ -689,19 +734,45 @@ struct StaffelAuswahl: View {
     let erledigt: () -> Void
     @State private var staffeln: [Staffeln.Staffel]?
     @State private var gewaehlt: Set<Int> = []
+    @State private var fehler: String?
+
+    private static func stand(_ staffel: Staffeln.Staffel) -> String? {
+        switch staffel.status ?? "" {
+        // Seerr irrt sich da manchmal — deshalb bleibt die Staffel wählbar.
+        case "available": "laut Seerr vorhanden"
+        case "partial": "teilweise da"
+        case "pending": "schon angefragt"
+        case "processing": "wird gerade geholt"
+        default: nil
+        }
+    }
+
+    private static func unterwegs(_ staffel: Staffeln.Staffel) -> Bool {
+        ["pending", "processing"].contains(staffel.status ?? "")
+    }
+
+    private func laden() async {
+        fehler = nil
+        do {
+            let antwort: Staffeln = try await hub.laden("/api/media/seasons/\(fund.tmdbId)")
+            staffeln = antwort.seasons
+        } catch {
+            if !error.istAbbruch { fehler = error.localizedDescription }
+        }
+    }
 
     var body: some View {
         List {
             Section {
                 ForEach(staffeln ?? []) { staffel in
-                    let vorhanden = staffel.status == "available" || staffel.status == "requested"
                     Button {
                         if gewaehlt.contains(staffel.number) { gewaehlt.remove(staffel.number) } else { gewaehlt.insert(staffel.number) }
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(staffel.name ?? "Staffel \(staffel.number)").font(.body.weight(.medium))
-                                Text("\(staffel.episodes ?? 0) Folgen\(vorhanden ? " · schon da" : "")")
+                                Text([Format.anzahl(staffel.episodes ?? 0, "Folge", "Folgen"), Self.stand(staffel)]
+                                    .compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -713,40 +784,39 @@ struct StaffelAuswahl: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .disabled(vorhanden)
+                    .disabled(Self.unterwegs(staffel))
                 }
             } header: {
                 if let staffeln {
+                    let offen = Set(staffeln.filter { !Self.unterwegs($0) && $0.status != "available" }.map(\.number))
                     HStack {
-                        Text("\(staffeln.count) Staffeln")
+                        Text(Format.anzahl(staffeln.count, "Staffel", "Staffeln"))
                         Spacer()
-                        Button(gewaehlt.count == staffeln.count ? "Keine" : "Alle") {
-                            gewaehlt = gewaehlt.count == staffeln.count ? [] : Set(staffeln.map(\.number))
+                        if !offen.isEmpty {
+                            Button(gewaehlt == offen ? "Keine" : "Alle") { gewaehlt = gewaehlt == offen ? [] : offen }
+                                .font(.caption.weight(.semibold))
                         }
-                        .font(.caption.weight(.semibold))
                     }
                 }
             }
             .glasZeile()
         }
         .hubGrund()
-        .overlay { if staffeln == nil { ProgressView() } }
+        .overlay { if staffeln == nil { LadeStand(fehler: fehler) { await laden() } } }
         .navigationTitle(fund.title ?? "Staffeln")
         .kleinerTitel()
         .safeAreaInset(edge: .bottom) {
-            Button {
-                Task {
-                    let ok = await hub.aktion("/api/media/request",
-                                              body: ["tmdb_id": fund.tmdbId, "media_type": "tv", "title": fund.title ?? "",
-                                                     "seasons": gewaehlt.sorted()])
-                    if ok {
-                        erledigt()
-                        await hub.ladeMedien(neu: true)
-                        zurueck()
-                    }
+            ArbeitsKnopf(stil: .anstelle) {
+                let ok = await hub.aktion("/api/media/request",
+                                          body: ["tmdb_id": fund.tmdbId, "media_type": "tv", "title": fund.title ?? "",
+                                                 "seasons": gewaehlt.sorted()])
+                if ok {
+                    erledigt()
+                    await hub.ladeMedien(neu: true)
+                    zurueck()
                 }
             } label: {
-                Text(gewaehlt.isEmpty ? "Staffeln wählen" : gewaehlt.count == 1 ? "1 Staffel anfragen" : "\(gewaehlt.count) Staffeln anfragen")
+                Text(gewaehlt.isEmpty ? "Staffeln wählen" : "\(Format.anzahl(gewaehlt.count, "Staffel", "Staffeln")) anfragen")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
@@ -759,10 +829,7 @@ struct StaffelAuswahl: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
         }
-        .task {
-            let antwort: Staffeln? = try? await hub.laden("/api/media/seasons/\(fund.tmdbId)")
-            staffeln = antwort?.seasons ?? []
-        }
+        .task { await laden() }
     }
 }
 
@@ -804,37 +871,41 @@ struct DownloadListe: View {
         let verarbeitet = hub.downloads?.verarbeitet ?? []
         let nurVerarbeitung = (queue?.count ?? 0) == 0 && !verarbeitet.isEmpty
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(nurVerarbeitung ? (verarbeitet.first?.label ?? "Wird entpackt") : pausiert ? "Pausiert"
-                             : (queue?.count ?? 0) == 0 ? "Alles geladen" : "\(Format.deutsch(queue?.speed ?? "0 "))B/s")
-                            .font((nurVerarbeitung ? Font.title : .largeTitle).weight(.bold).monospacedDigit())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .contentTransition(.numericText())
-                            .animation(.snappy, value: queue?.speed)
-                        Spacer()
-                        ArbeitsKnopf(stil: .anstelle) {
-                            if await hub.aktion("/api/integrations/sabnzbd/\(pausiert ? "resume" : "pause")") { await hub.ladeDownloads() }
-                        } label: {
-                            Image(systemName: pausiert ? "play.fill" : "pause.fill")
-                                .font(.title3)
-                                .frame(width: 30, height: 30)
+            if hub.downloads?.available == true {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(nurVerarbeitung ? (verarbeitet.first?.label ?? "Wird entpackt") : pausiert ? "Pausiert"
+                                 : (queue?.count ?? 0) == 0 ? "Alles geladen" : Format.tempo(queue?.speed))
+                                .font((nurVerarbeitung ? Font.title : .largeTitle).weight(.bold).monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .contentTransition(.numericText())
+                                .animation(.snappy, value: queue?.speed)
+                            Spacer()
+                            if hub.istAdmin {
+                                ArbeitsKnopf(stil: .anstelle) {
+                                    if await hub.aktion("/api/integrations/sabnzbd/\(pausiert ? "resume" : "pause")") { await hub.ladeDownloads() }
+                                } label: {
+                                    Image(systemName: pausiert ? "play.fill" : "pause.fill")
+                                        .font(.title3)
+                                        .frame(width: 30, height: 30)
+                                }
+                                .accessibilityLabel(pausiert ? "Downloads fortsetzen" : "Downloads pausieren")
+                                .buttonStyle(.glass)
+                                .buttonBorderShape(.circle)
+                            }
                         }
-                        .accessibilityLabel(pausiert ? "Downloads fortsetzen" : "Downloads pausieren")
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.circle)
+                        HStack(spacing: 18) {
+                            Kennzahl(wert: "\(queue?.count ?? 0)", titel: "in der Schlange")
+                            Kennzahl(wert: queue?.timeLeft ?? "–", titel: "Restzeit")
+                            Kennzahl(wert: Format.bytes(queue?.diskFreeGb.map { Int64($0 * 1_073_741_824) }), titel: "frei")
+                        }
                     }
-                    HStack(spacing: 18) {
-                        Kennzahl(wert: "\(queue?.count ?? 0)", titel: "in der Schlange")
-                        Kennzahl(wert: queue?.timeLeft ?? "–", titel: "Restzeit")
-                        Kennzahl(wert: Format.bytes(queue?.diskFreeGb.map { Int64($0 * 1_073_741_824) }), titel: "frei")
-                    }
+                    .padding(.vertical, 6)
                 }
-                .padding(.vertical, 6)
+                .glasZeile()
             }
-            .glasZeile()
 
             if !verarbeitet.isEmpty {
                 Section("Entpacken & Einsortieren") {
@@ -872,7 +943,7 @@ struct DownloadListe: View {
                                 HStack {
                                     Text(Self.status(auftrag.status))
                                     Spacer()
-                                    Text(((auftrag.percentage ?? 0) > 0 ? "\((auftrag.percentage ?? 0).formatted(.number.precision(.fractionLength(1)))) % · " : "") + "noch \(Format.deutsch(auftrag.sizeLeft))")
+                                    Text(((auftrag.percentage ?? 0) > 0 ? "\(Int(auftrag.percentage ?? 0)) % · " : "") + "noch \(Format.deutsch(auftrag.sizeLeft))")
                                         .monospacedDigit()
                                 }
                                 .font(.caption2)
@@ -910,8 +981,12 @@ struct DownloadListe: View {
             if hub.downloads?.configured == false {
                 LeerHinweis(titel: "SABnzbd nicht verbunden", symbol: "arrow.down.circle", text: "Der Hub findet keinen Zugang zu SABnzbd.")
                     .listRowBackground(Color.clear)
+            } else if hub.downloads?.available == false {
+                LadeStand(fehler: "SABnzbd antwortet gerade nicht.") { await hub.ladeDownloads() }
+                    .listRowBackground(Color.clear)
             }
         }
+        .overlay { if hub.downloads == nil { LadeStand(fehler: hub.ladeFehler[.downloads]) { await hub.ladeDownloads() } } }
         .animation(.snappy, value: hub.downloads?.aufbau)
         .refreshable { await hub.ladeDownloads() }
         .task { await hub.ladeDownloads() }
@@ -999,7 +1074,6 @@ struct QualitaetsListe: View {
     @Environment(HubStore.self) private var hub
     @State private var mindestens = 1080
     @State private var deutsch = true
-    @State private var bereit = false
 
     var body: some View {
         List {
@@ -1016,52 +1090,65 @@ struct QualitaetsListe: View {
                 Text("Titel unter diesen Vorgaben tauchen unten als Fund auf.")
             }
             .glasZeile()
+            .disabled(hub.qualitaet?.settings == nil)
 
-            Section {
-                ForEach(hub.qualitaet?.items ?? []) { fund in
-                    NavigationLink(value: TitelZiel(quelle: fund.source ?? "radarr", arrId: fund.arrId ?? 0, titel: fund.title ?? "Titel")) {
-                        HStack(spacing: 12) {
-                            Image(systemName: fund.missing == true ? "questionmark.folder.fill" : fund.partial == true ? "circle.lefthalf.filled" : "arrow.up.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(fund.missing == true ? HubFarbe.rot : HubFarbe.bernstein)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(fund.title ?? "Titel").font(.subheadline.weight(.semibold))
-                                Text((fund.reasons ?? []).joined(separator: " · "))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
+            if hub.qualitaet == nil {
+                Section { LadeZeile(fehler: hub.ladeFehler[.qualitaet]) { await laden() } }.glasZeile()
+            } else {
+                Section {
+                    ForEach(hub.qualitaet?.items ?? []) { fund in
+                        NavigationLink(value: TitelZiel(quelle: fund.source ?? "radarr", arrId: fund.arrId ?? 0, titel: fund.title ?? "Titel")) {
+                            HStack(spacing: 12) {
+                                Image(systemName: fund.missing == true ? "questionmark.folder.fill" : fund.partial == true ? "circle.lefthalf.filled" : "arrow.up.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(fund.missing == true ? HubFarbe.rot : HubFarbe.bernstein)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(fund.title ?? "Titel").font(.subheadline.weight(.semibold))
+                                    Text((fund.reasons ?? []).joined(separator: " · "))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
                             }
+                            .contentShape(.rect)
                         }
-                        .contentShape(.rect)
                     }
+                    if let qualitaet = hub.qualitaet, qualitaet.items.isEmpty {
+                        Label("Alles erfüllt deine Vorgaben.", systemImage: "checkmark.seal.fill").foregroundStyle(HubFarbe.gruen)
+                    }
+                } header: {
+                    Text("Funde · \(hub.qualitaet?.summary?.findings ?? hub.qualitaet?.items.count ?? 0)")
                 }
-                if let qualitaet = hub.qualitaet, qualitaet.items.isEmpty {
-                    Label("Alles erfüllt deine Vorgaben.", systemImage: "checkmark.seal.fill").foregroundStyle(HubFarbe.gruen)
-                }
-            } header: {
-                Text("Funde · \(hub.qualitaet?.summary?.findings ?? hub.qualitaet?.items.count ?? 0)")
+                .glasZeile()
             }
-            .glasZeile()
         }
         .refreshable { await hub.ladeQualitaet(neu: true) }
-        .overlay { if hub.qualitaet == nil { ProgressView() } }
-        .task {
-            await hub.ladeQualitaet()
-            mindestens = hub.qualitaet?.settings?.minimumResolution ?? 1080
-            deutsch = hub.qualitaet?.settings?.requireGerman ?? true
-            bereit = true
-        }
-        .onChange(of: mindestens) { _, _ in speichern() }
-        .onChange(of: deutsch) { _, _ in speichern() }
+        .task { await laden() }
+        .onChange(of: mindestens) { speichern() }
+        .onChange(of: deutsch) { speichern() }
     }
 
+    private func laden() async {
+        await hub.ladeQualitaet()
+        uebernehmen()
+    }
+
+    private func uebernehmen() {
+        guard let stand = hub.qualitaet?.settings else { return }
+        mindestens = stand.minimumResolution ?? 1080
+        deutsch = stand.requireGerman ?? true
+    }
+
+    /// Nur was vom Stand des Servers abweicht — das Laden selbst ändert die Regler auch.
     private func speichern() {
-        guard bereit else { return }
+        guard let stand = hub.qualitaet?.settings,
+              mindestens != stand.minimumResolution ?? 1080 || deutsch != stand.requireGerman ?? true else { return }
         Task {
             if await hub.aktion("/api/media/quality/settings", methode: "PATCH",
                                 body: ["minimum_resolution": mindestens, "require_german": deutsch], erfolg: "Vorgaben gespeichert.") {
                 await hub.ladeQualitaet(neu: true)
             }
+            uebernehmen()
         }
     }
 }

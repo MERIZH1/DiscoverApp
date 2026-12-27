@@ -97,7 +97,7 @@ struct WatchtowerAnsicht: View {
                 LeerHinweis(titel: "Kein Watchtower", symbol: "moon.zzz", text: "Auf dem Server läuft kein Container namens watchtower.")
                     .listRowBackground(Color.clear)
             } else {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
@@ -231,7 +231,7 @@ struct WatchtowerAnsicht: View {
             }
             let auftrag = await HostAuftrag.ergebnis(hub, id: id)
             await laden()
-            if let auftrag, auftrag.ok != true {
+            if let auftrag, auftrag.ok == false {
                 ergebnis = auftrag
                 return
             }

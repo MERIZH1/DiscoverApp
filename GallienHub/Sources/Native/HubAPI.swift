@@ -7,6 +7,8 @@ enum HubFehler: LocalizedError, Equatable {
     case server(String)
     case unerwartet
     case offline
+    /// Verschickt, aber keine Antwort — es kann trotzdem geklappt haben.
+    case keineAntwort
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +16,7 @@ enum HubFehler: LocalizedError, Equatable {
         case .server(let text): text
         case .unerwartet: "Der Server hat unerwartet geantwortet."
         case .offline: "Der Server ist gerade nicht erreichbar – weder über Tailscale noch im Heimnetz."
+        case .keineAntwort: "Der Server hat nicht geantwortet. Schau kurz nach, ob es trotzdem geklappt hat."
         }
     }
 }
@@ -158,9 +161,18 @@ struct NetzTransport: HubTransport {
     }
 
     func senden(_ methode: String, _ pfad: String, body: Data?, typ: String, csrf: String?) async throws -> Data {
+        // Aktionen dürfen nur einmal ankommen, und manche Abfragen dauern lange.
+        // Beides verträgt kein „nach fünf Sekunden den anderen Weg versuchen“:
+        // erst nachsehen, welcher Weg steht, dann genau einmal mit Geduld senden.
+        if methode != "GET" || Self.dauertLange(pfad) {
+            let index = try await Self.erreichbarerWeg()
+            let daten = try await senden(an: Self.wege[index], methode, pfad, body: body, typ: typ, csrf: csrf, frist: 100)
+            Self.bevorzugt = index
+            return daten
+        }
         for index in Self.reihenfolge {
             do {
-                let daten = try await senden(an: Self.wege[index], methode, pfad, body: body, typ: typ, csrf: csrf)
+                let daten = try await senden(an: Self.wege[index], methode, pfad, body: body, typ: typ, csrf: csrf, frist: nil)
                 Self.bevorzugt = index
                 return daten
             } catch HubFehler.offline {
@@ -171,12 +183,28 @@ struct NetzTransport: HubTransport {
     }
 
     func herunterladen(_ pfad: String, als name: String, melden: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        for index in Self.reihenfolge {
+        let index = try await Self.erreichbarerWeg()
+        let ort = try await herunterladen(von: Self.wege[index], pfad, als: name, melden: melden)
+        Self.bevorzugt = index
+        return ort
+    }
+
+    /// Die Release-Suche fragt alle Quellen ab, die Datenplatte schläft
+    /// manchmal und braucht gut zehn Sekunden zum Anlaufen.
+    static func dauertLange(_ pfad: String) -> Bool {
+        pfad.hasPrefix("/api/files") || pfad.contains("/releases?") || pfad.hasPrefix("/api/logs/search")
+    }
+
+    /// Der erste Weg, auf dem wirklich der Hub antwortet.
+    private static func erreichbarerWeg() async throws -> Int {
+        for index in reihenfolge {
+            guard let url = URL(string: "/healthz", relativeTo: wege[index]) else { continue }
+            var anfrage = URLRequest(url: url)
+            anfrage.timeoutInterval = wege[index] == HubAdresse.lanBasis ? 4 : 12
             do {
-                let ort = try await herunterladen(von: Self.wege[index], pfad, als: name, melden: melden)
-                Self.bevorzugt = index
-                return ort
-            } catch HubFehler.offline {
+                let (daten, antwort) = try await sitzung.data(for: anfrage)
+                if (antwort as? HTTPURLResponse)?.statusCode == 200, daten.first == UInt8(ascii: "{") { return index }
+            } catch let fehler as URLError where fehler.code != .cancelled {
                 continue
             }
         }
@@ -188,16 +216,14 @@ struct NetzTransport: HubTransport {
         return [zuerst] + wege.indices.filter { $0 != zuerst }
     }
 
-    private static func anfrage(an basis: URL, _ methode: String, _ pfad: String) throws -> URLRequest {
+    private static func anfrage(an basis: URL, _ methode: String, _ pfad: String, frist: TimeInterval?) throws -> URLRequest {
         guard let url = URL(string: pfad, relativeTo: basis) else { throw HubFehler.unerwartet }
         _ = einmalHergestellt
         spiegleSitzung(nach: basis)
         var anfrage = URLRequest(url: url)
         anfrage.httpMethod = methode
-        let daheim = basis == HubAdresse.lanBasis
-        // Das Heimnetz ist entweder sofort da oder gar nicht. Nur die Datenplatte
-        // schläft manchmal und braucht gut zehn Sekunden zum Anlaufen.
-        anfrage.timeoutInterval = pfad.hasPrefix("/api/files") ? (daheim ? 20 : 60) : (daheim ? 5 : 20)
+        // Das Heimnetz ist entweder sofort da oder gar nicht.
+        anfrage.timeoutInterval = frist ?? (basis == HubAdresse.lanBasis ? 6 : 20)
         anfrage.setValue("application/json", forHTTPHeaderField: "Accept")
         return anfrage
     }
@@ -211,13 +237,15 @@ struct NetzTransport: HubTransport {
                let text = fehler.error ?? fehler.message {
                 throw HubFehler.server(text)
             }
+            // Nur Tailscale antwortet, der Hub dahinter ist weg (Neustart, Update).
+            if (502...504).contains(http.statusCode) { throw HubFehler.offline }
             throw HubFehler.server("Der Server meldet Fehler \(http.statusCode).")
         }
         return http
     }
 
     private func herunterladen(von basis: URL, _ pfad: String, als name: String, melden: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let anfrage = try Self.anfrage(an: basis, "GET", pfad)
+        let anfrage = try Self.anfrage(an: basis, "GET", pfad, frist: 100)
         let ort: URL
         let antwort: URLResponse
         do {
@@ -232,8 +260,8 @@ struct NetzTransport: HubTransport {
         return ziel
     }
 
-    private func senden(an basis: URL, _ methode: String, _ pfad: String, body: Data?, typ: String, csrf: String?) async throws -> Data {
-        var anfrage = try Self.anfrage(an: basis, methode, pfad)
+    private func senden(an basis: URL, _ methode: String, _ pfad: String, body: Data?, typ: String, csrf: String?, frist: TimeInterval?) async throws -> Data {
+        var anfrage = try Self.anfrage(an: basis, methode, pfad, frist: frist)
         if let body {
             anfrage.httpBody = body
             anfrage.setValue(typ, forHTTPHeaderField: "Content-Type")
@@ -247,6 +275,8 @@ struct NetzTransport: HubTransport {
         do {
             (daten, antwort) = try await Self.sitzung.data(for: anfrage)
         } catch let fehler as URLError where fehler.code != .cancelled {
+            // Unterwegs abgerissen: Bei einer Aktion ist offen, ob sie ankam.
+            if methode != "GET", [.timedOut, .networkConnectionLost].contains(fehler.code) { throw HubFehler.keineAntwort }
             throw HubFehler.offline
         }
 

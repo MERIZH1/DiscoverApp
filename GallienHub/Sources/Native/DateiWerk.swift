@@ -383,7 +383,7 @@ final class DateiUpload {
                 let neu = try await hub.stueck("/api/files/upload/\(stand.id)?offset=\(stand.received)", stueck, als: Stand.self)
                 wartet = false
                 return neu
-            } catch HubFehler.offline where pause <= 64 {
+            } catch let fehler as HubFehler where (fehler == .offline || fehler == .keineAntwort) && pause <= 64 {
                 try Task.checkCancellation()
                 wartet = true
                 try await Task.sleep(for: .seconds(pause))

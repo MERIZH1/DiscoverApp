@@ -34,8 +34,13 @@ struct DienstEintrag: AppEntity {
 }
 
 extension DienstEintrag {
+    /// Der Name bleibt nach einem Update gleich, die Kennung des Containers nicht.
     init(_ dienst: Container) {
-        self.init(id: dienst.id, name: dienst.titel)
+        self.init(id: dienst.name ?? dienst.id, name: dienst.titel)
+    }
+
+    var link: URL? {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed).flatMap { URL(string: "gallienhub://dienst/\($0)") }
     }
 }
 
@@ -52,7 +57,7 @@ enum Spotlight {
         let stichworte: [String]
 
         init(_ dienst: Container) {
-            id = dienst.id
+            id = dienst.name ?? dienst.id
             titel = dienst.titel
             text = dienst.description ?? "Dienst auf dem Gallienserver"
             stichworte = [dienst.name, dienst.titel, dienst.category, "Gallien", "Dienst"].compactMap { $0 }
@@ -97,8 +102,10 @@ struct DienstOeffnen: OpenIntent {
     @Parameter(title: "Dienst")
     var target: DienstEintrag
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(URL(string: "gallienhub://dienst/\(target.id)")!))
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let link = target.link { Schnellaktion.ausloesen(link) }
+        return .result()
     }
 }
 
@@ -143,7 +150,11 @@ struct DienstNeuStarten: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let text = try await HubDirekt.ausfuehren("/api/containers/\(HubAdresse.pfad(dienst.id))/restart")
+        let liste: ContainerListe = try await HubDirekt.laden("/api/containers")
+        guard let ziel = liste.containers.first(where: { $0.name == dienst.id || $0.id == dienst.id }) else {
+            throw HubFehler.server("\(dienst.name) gibt es auf dem Server nicht mehr.")
+        }
+        let text = try await HubDirekt.ausfuehren("/api/containers/\(HubAdresse.pfad(ziel.id))/restart")
         return .result(dialog: "\(text)")
     }
 }
@@ -171,9 +182,12 @@ struct DownloadsFortsetzen: AppIntent {
 struct ZentraleOeffnen: AppIntent {
     static let title: LocalizedStringResource = "Zentrale öffnen"
     static let description = IntentDescription("Öffnet die offenen Hinweise in Gallien Hub.")
+    static let openAppWhenRun = true
 
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(URL(string: "gallienhub://zentrale")!))
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let link = URL(string: "gallienhub://zentrale") { Schnellaktion.ausloesen(link) }
+        return .result()
     }
 }
 

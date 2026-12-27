@@ -80,12 +80,12 @@ struct KontenAnsicht: View {
     @State private var fehler: String?
     @State private var neuOffen = false
     @State private var passwort: EinmalPasswort?
+    /// Wartet, bis das Blatt „Neues Konto“ ganz zu ist — sonst ginge das nächste gar nicht auf.
+    @State private var wartend: EinmalPasswort?
 
     var body: some View {
         List {
-            if let fehler {
-                Section { Text(fehler).foregroundStyle(.secondary) }.glasZeile()
-            } else if let stand, !stand.ready {
+            if let stand, !stand.ready {
                 LeerHinweis(titel: "Noch nicht eingerichtet", symbol: "person.2.slash",
                             text: "Der Hub hat noch keinen Schlüssel für Authentik.")
                     .listRowBackground(Color.clear)
@@ -109,7 +109,7 @@ struct KontenAnsicht: View {
                     .glasZeile()
                 }
             } else {
-                Section { ProgressView() }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
@@ -123,11 +123,14 @@ struct KontenAnsicht: View {
         }
         .task { await laden() }
         .refreshable { await laden() }
-        .sheet(isPresented: $neuOffen) {
+        .sheet(isPresented: $neuOffen, onDismiss: {
+            passwort = wartend
+            wartend = nil
+        }) {
             NavigationStack {
                 NeuesKontoAnsicht(gruppen: stand?.groups ?? []) { neu in
+                    wartend = neu
                     neuOffen = false
-                    passwort = neu
                     Task { await laden() }
                 }
             }
@@ -168,7 +171,9 @@ struct KontenAnsicht: View {
             stand = try await hub.frisch("/api/accounts", als: KontenStand.self)
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
         }
     }
 }
@@ -231,10 +236,9 @@ struct KontoDetail: View {
 
                 Section {
                     ForEach(gruppen) { gruppe in
-                        Toggle(isOn: Binding(
-                            get: { (konto.groups ?? []).contains { $0.pk == gruppe.pk } },
-                            set: { an in Task { await gruppeSetzen(gruppe, an) } }
-                        )) {
+                        SofortSchalter(an: (konto.groups ?? []).contains { $0.pk == gruppe.pk }, sichern: { an in
+                            await gruppeSetzen(gruppe, an)
+                        }) {
                             HStack(spacing: 6) {
                                 Text(gruppe.name)
                                 if gruppe.superuser == true {
@@ -252,11 +256,8 @@ struct KontoDetail: View {
                 .glasZeile()
 
                 Section {
-                    Toggle("Konto aktiv", isOn: Binding(
-                        get: { konto.active },
-                        set: { an in Task { await aendern(["active": an]) } }
-                    ))
-                    .disabled(arbeit || eigenes)
+                    SofortSchalter("Konto aktiv", an: konto.active) { an in await aendern(["active": an]) }
+                        .disabled(arbeit || eigenes)
                     Button { frage = .passwort } label: { Label("Neues Passwort", systemImage: "key.fill") }
                     Button { frage = .abmelden } label: {
                         Label("Überall abmelden (\((konto.sessions ?? []).count))", systemImage: "rectangle.portrait.and.arrow.right")
@@ -304,7 +305,7 @@ struct KontoDetail: View {
                     .glasZeile()
                 }
             } else {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
@@ -342,8 +343,11 @@ struct KontoDetail: View {
         }
     }
 
-    private func uebernehmen(_ neu: Konto) {
+    /// Was du bei Name und E-Mail schon getippt, aber nicht gespeichert hast, bleibt stehen.
+    private func uebernehmen(_ neu: Konto, gespeichert: Bool = false) {
+        let getippt = konto.map { name != ($0.name ?? "") || email != ($0.email ?? "") } ?? false
         konto = neu
+        if getippt, !gespeichert { return }
         name = neu.name ?? ""
         email = neu.email ?? ""
     }
@@ -353,7 +357,9 @@ struct KontoDetail: View {
             uebernehmen(try await hub.frisch("/api/accounts/\(pk)", als: Konto.self))
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if konto != nil { hub.melde(error) }
         }
     }
 
@@ -361,7 +367,8 @@ struct KontoDetail: View {
         arbeit = true
         defer { arbeit = false }
         do {
-            uebernehmen(try await hub.senden("/api/accounts/\(pk)", methode: "PATCH", body: werte, als: Konto.self))
+            uebernehmen(try await hub.senden("/api/accounts/\(pk)", methode: "PATCH", body: werte, als: Konto.self),
+                        gespeichert: werte["name"] != nil)
             hub.zeige("Gespeichert.")
             await geaendert()
         } catch {

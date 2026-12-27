@@ -216,6 +216,7 @@ struct VerlaufKarte: View {
     @State private var fein: Messverlauf?
     @State private var auswahl: Date?
     @State private var fenster: LastFenster?
+    @State private var geladen = false
 
     private static let bereiche: [(kennung: String, titel: String, sekunden: TimeInterval)] = [
         ("24h", "24 Std.", 86_400), ("7d", "7 Tage", 604_800), ("30d", "30 Tage", 2_592_000),
@@ -336,10 +337,16 @@ struct VerlaufKarte: View {
             }
 
             if reihe.isEmpty {
-                Text(hub.verlauf.isEmpty ? "Lade Verlauf …" : "Für diesen Messwert gibt es keine Daten.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 170)
+                Group {
+                    if hub.verlauf.isEmpty, !geladen || hub.ladeFehler[.verlauf] != nil {
+                        LadeZeile(fehler: hub.ladeFehler[.verlauf]) { await hub.ladeVerlauf() }
+                    } else {
+                        Text(hub.verlauf.isEmpty ? "Noch keine Aufzeichnung." : "Für diesen Messwert gibt es keine Daten.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 170)
             } else {
                 diagramm
             }
@@ -348,7 +355,10 @@ struct VerlaufKarte: View {
         }
         .glasKarte(radius: 26)
         .padding(.horizontal, 2)
-        .task(id: hub.verlaufBereich) { await hub.ladeVerlauf() }
+        .task(id: hub.verlaufBereich) {
+            await hub.ladeVerlauf()
+            if !Task.isCancelled { geladen = true }
+        }
         .task(id: feinSchluessel) { await ladeFein() }
         .task(id: detailSchluessel) { await ladeDetails() }
         .onChange(of: hub.verlaufBereich) { _, _ in
@@ -570,24 +580,29 @@ struct NetzwerkAnsicht: View {
                 .glasZeile()
             }
 
-            Section("Geräte") {
-                ForEach(geraete) { geraet in
-                    NavigationLink { GeraetAnsicht(geraet: geraet) } label: {
-                        HStack(spacing: 12) {
-                            ZustandsPunkt(farbe: geraet.online == true ? HubFarbe.gruen : Color.secondary.opacity(0.5))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(geraet.titel).font(.subheadline.weight(.semibold))
-                                Text(geraet.lastDomain ?? geraet.ip).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if hub.netzwerk != nil {
+                Section("Geräte") {
+                    if geraete.isEmpty {
+                        Text(suche.isEmpty ? "Keine Geräte." : "Kein Gerät passt zu „\(suche)“.").foregroundStyle(.secondary)
+                    }
+                    ForEach(geraete) { geraet in
+                        NavigationLink { GeraetAnsicht(geraet: geraet) } label: {
+                            HStack(spacing: 12) {
+                                ZustandsPunkt(farbe: geraet.online == true ? HubFarbe.gruen : Color.secondary.opacity(0.5))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(geraet.titel).font(.subheadline.weight(.semibold))
+                                    Text(geraet.lastDomain ?? geraet.ip).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                Text((geraet.queries ?? 0).formatted(.number.notation(.compactName)))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Text((geraet.queries ?? 0).formatted(.number.notation(.compactName)))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
                         }
                     }
                 }
+                .glasZeile()
             }
-            .glasZeile()
 
             if let plattformen = hub.netzwerk?.platforms, !plattformen.isEmpty {
                 Section("Meistgenutzt") {
@@ -607,7 +622,7 @@ struct NetzwerkAnsicht: View {
         .searchable(text: $suche, prompt: "Gerät oder IP")
         .refreshable { await hub.ladeNetzwerk() }
         .task { await hub.ladeNetzwerk() }
-        .overlay { if hub.netzwerk == nil { ProgressView() } }
+        .overlay { if hub.netzwerk == nil { LadeStand(fehler: hub.ladeFehler[.netzwerk]) { await hub.ladeNetzwerk() } } }
     }
 }
 
@@ -615,21 +630,33 @@ struct GeraetAnsicht: View {
     @Environment(HubStore.self) private var hub
     let geraet: Netzwerk.Geraet
     @State private var name = ""
+    @State private var gespeichert = ""
+    @State private var gelesen = false
+
+    private var neuerName: String { name.trimmingCharacters(in: .whitespaces) }
+
+    private func speichern() async {
+        let neu = neuerName
+        guard neu != gespeichert else { return }
+        if await hub.aktion("/api/network/alias", body: ["ip": geraet.ip, "name": neu], erfolg: "Name gespeichert.") {
+            gespeichert = neu
+            await hub.ladeNetzwerk()
+        }
+    }
 
     var body: some View {
         List {
-            Section("Name") {
-                TextField("Eigener Name", text: $name)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        Task {
-                            if await hub.aktion("/api/network/alias", body: ["ip": geraet.ip, "name": name], erfolg: "Name gespeichert.") {
-                                await hub.ladeNetzwerk()
-                            }
-                        }
+            if hub.istAdmin {
+                Section("Name") {
+                    TextField("Eigener Name", text: $name)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await speichern() } }
+                    if neuerName != gespeichert {
+                        ArbeitsKnopf("Speichern") { await speichern() }
                     }
+                }
+                .glasZeile()
             }
-            .glasZeile()
             Section("Details") {
                 LabeledContent("IP-Adresse", value: geraet.ip)
                 if let host = geraet.host { LabeledContent("Hostname", value: host) }
@@ -640,9 +667,14 @@ struct GeraetAnsicht: View {
             .glasZeile()
         }
         .hubGrund()
-        .navigationTitle(geraet.titel)
+        .navigationTitle(gespeichert.isEmpty ? geraet.host ?? geraet.ip : gespeichert)
         .kleinerTitel()
-        .onAppear { name = geraet.name ?? "" }
+        .onAppear {
+            guard !gelesen else { return }
+            gelesen = true
+            name = geraet.name ?? ""
+            gespeichert = name
+        }
     }
 }
 
@@ -656,33 +688,37 @@ struct SicherungsAnsicht: View {
         let daten = hub.sicherungen
         let status = daten?.summary?.status
         List {
-            Section {
-                HStack(spacing: 16) {
-                    Gauge(value: Double(daten?.summary?.score ?? 0), in: 0...100) {
-                        EmptyView()
-                    } currentValueLabel: {
-                        Text("\(daten?.summary?.score ?? 0)").font(.title3.weight(.bold))
+            if daten != nil {
+                Section {
+                    HStack(spacing: 16) {
+                        Gauge(value: Double(daten?.summary?.score ?? 0), in: 0...100) {
+                            EmptyView()
+                        } currentValueLabel: {
+                            Text("\(daten?.summary?.score ?? 0)").font(.title3.weight(.bold))
+                        }
+                        .gaugeStyle(.accessoryCircularCapacity)
+                        .tint(status == "ready" ? HubFarbe.gruen : status == "attention" ? HubFarbe.bernstein : HubFarbe.rot)
+                        .scaleEffect(1.2)
+                        .frame(width: 70, height: 70)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(status == "ready" ? "Gut abgesichert" : status == "attention" ? "Fast vollständig" : "Lücken im Backup")
+                                .font(.title3.weight(.bold))
+                            Text("\(daten?.summary?.count ?? 0) Sicherungspunkte · \(daten?.summary?.verified ?? 0) geprüft")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    .gaugeStyle(.accessoryCircularCapacity)
-                    .tint(status == "ready" ? HubFarbe.gruen : status == "attention" ? HubFarbe.bernstein : HubFarbe.rot)
-                    .scaleEffect(1.2)
-                    .frame(width: 70, height: 70)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(status == "ready" ? "Gut abgesichert" : status == "attention" ? "Fast vollständig" : "Lücken im Backup")
-                            .font(.title3.weight(.bold))
-                        Text("\(daten?.summary?.count ?? 0) Sicherungspunkte · \(daten?.summary?.verified ?? 0) geprüft")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+                    ForEach(daten?.summary?.checks ?? [], id: \.self) { pruefung in
+                        Label(pruefung.label ?? "", systemImage: pruefung.ok == true ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(pruefung.ok == true ? HubFarbe.gruen : HubFarbe.bernstein)
                     }
                 }
-                .padding(.vertical, 6)
-                ForEach(daten?.summary?.checks ?? [], id: \.self) { pruefung in
-                    Label(pruefung.label ?? "", systemImage: pruefung.ok == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(pruefung.ok == true ? HubFarbe.gruen : HubFarbe.bernstein)
-                }
+                .glasZeile()
+            } else {
+                Section { LadeZeile(fehler: hub.ladeFehler[.sicherungen]) { await hub.ladeSicherungen() } }.glasZeile()
             }
-            .glasZeile()
 
             if hub.istAdmin {
                 Section {
@@ -701,46 +737,66 @@ struct SicherungsAnsicht: View {
                 .glasZeile()
             }
 
-            Section("Sicherungspunkte") {
-                ForEach(daten?.points ?? []) { punkt in
-                    HStack(spacing: 12) {
-                        Image(systemName: symbol(fuer: punkt))
-                            .foregroundStyle(punkt.verification?.status == "ok" ? HubFarbe.gruen : .secondary)
-                            .frame(width: 24)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(punkt.name ?? punkt.id).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text("\(Format.bytes(punkt.size)) · \(alter(punkt.ageSeconds))\(pruefText(punkt))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+            if let punkte = daten?.points {
+                Section("Sicherungspunkte") {
+                    if punkte.isEmpty { Text("Noch keine Sicherungen.").foregroundStyle(.secondary) }
+                    ForEach(punkte) { punkt in
+                        HStack(spacing: 12) {
+                            Image(systemName: symbol(fuer: punkt))
+                                .foregroundStyle(punkt.verification?.status == "ok" ? HubFarbe.gruen : .secondary)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(punkt.name ?? punkt.id).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Text("\(Format.bytes(punkt.size)) · \(alter(punkt.ageSeconds))\(pruefText(punkt))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if prueft == punkt.id { ProgressView() }
                         }
-                        Spacer()
-                        if prueft == punkt.id { ProgressView() }
-                    }
-                    .swipeActions {
-                        if hub.istAdmin { pruefKnopf(punkt.id).tint(HubFarbe.akzent) }
-                    }
-                    .contextMenu {
-                        if hub.istAdmin { pruefKnopf(punkt.id) }
+                        .swipeActions {
+                            if hub.istAdmin { pruefKnopf(punkt.id).tint(HubFarbe.akzent) }
+                        }
+                        .contextMenu {
+                            if hub.istAdmin { pruefKnopf(punkt.id) }
+                        }
                     }
                 }
+                .glasZeile()
             }
-            .glasZeile()
         }
         .hubGrund()
         .navigationTitle("Backup")
         .refreshable { await hub.ladeSicherungen() }
         .task { await hub.ladeSicherungen() }
-        .overlay { if daten == nil { ProgressView() } }
     }
 
     private func pruefKnopf(_ id: String) -> some View {
         Button("Prüfen", systemImage: "checkmark.shield") {
+            guard prueft == nil else { return }
             prueft = id
             Task {
-                await hub.aktion("/api/resilience/backups/\(HubAdresse.pfad(id))/verify", erfolg: "Prüfung abgeschlossen.")
+                await pruefe(id)
                 await hub.ladeSicherungen()
                 prueft = nil
             }
+        }
+        .disabled(prueft != nil)
+    }
+
+    private struct PruefErgebnis: Decodable { let verification: Sicherungen.Pruefstand? }
+
+    private func pruefe(_ id: String) async {
+        do {
+            let antwort: PruefErgebnis = try await hub.senden("/api/resilience/backups/\(HubAdresse.pfad(id))/verify")
+            let ergebnis = antwort.verification
+            switch ergebnis?.status ?? "" {
+            case "failed", "error": hub.zeige(ergebnis?.message ?? "Diese Sicherung ist beschädigt.", fehler: true)
+            case "partial": hub.zeige(ergebnis?.message ?? "Nur teilweise geprüft.")
+            default: hub.zeige(ergebnis?.message ?? "Sicherung ist in Ordnung.")
+            }
+        } catch {
+            hub.melde(error)
         }
     }
 
@@ -812,7 +868,7 @@ struct LandkartenAnsicht: View {
         .navigationTitle("Landkarte")
         .refreshable { await hub.ladeLandkarte() }
         .task { await hub.ladeLandkarte() }
-        .overlay { if hub.landkarte == nil { ProgressView() } }
+        .overlay { if hub.landkarte == nil { LadeStand(fehler: hub.ladeFehler[.landkarte]) { await hub.ladeLandkarte() } } }
     }
 }
 
@@ -820,6 +876,7 @@ struct LandkartenAnsicht: View {
 
 struct AktivitaetsAnsicht: View {
     @Environment(HubStore.self) private var hub
+    @State private var geladen = false
 
     var body: some View {
         List {
@@ -830,7 +887,7 @@ struct AktivitaetsAnsicht: View {
                         Spacer()
                         Text(Format.vor(eintrag.ts)).font(.caption2).foregroundStyle(.tertiary)
                     }
-                    Text("\(eintrag.username ?? "System") · \(eintrag.target ?? "")")
+                    Text([eintrag.username ?? "System", eintrag.target ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -841,9 +898,18 @@ struct AktivitaetsAnsicht: View {
         .hubGrund()
         .navigationTitle("Aktivität")
         .refreshable { await hub.ladeProtokoll() }
-        .task { await hub.ladeProtokoll() }
+        .task {
+            await hub.ladeProtokoll()
+            geladen = true
+        }
         .overlay {
-            if hub.protokoll.isEmpty { LeerHinweis(titel: "Noch nichts passiert", symbol: "clock") }
+            if hub.protokoll.isEmpty {
+                if geladen, hub.ladeFehler[.protokoll] == nil {
+                    LeerHinweis(titel: "Noch nichts passiert", symbol: "clock")
+                } else {
+                    LadeStand(fehler: hub.ladeFehler[.protokoll]) { await hub.ladeProtokoll() }
+                }
+            }
         }
     }
 }

@@ -151,16 +151,27 @@ enum HostAuftrag {
         }
     }
 
+    /// `ok` bleibt leer, wenn sich nicht mehr sagen lässt, wie es ausging. `nil` nur, wenn niemand mehr wartet.
     static func ergebnis(_ hub: HubStore, id: String, hoechstens: Duration = .seconds(1_200)) async -> HostUebersicht.Auftrag? {
+        func unklar(_ text: String) -> HostUebersicht.Auftrag {
+            HostUebersicht.Auftrag(id: id, task: nil, arg: nil, by: nil, started: nil, ts: nil, ok: nil, output: text, finished: nil)
+        }
         let ende = ContinuousClock.now + hoechstens
+        var ohneSpur = 0
         while ContinuousClock.now < ende, !Task.isCancelled {
             try? await Task.sleep(for: .seconds(2))
             // Bei Änderungen am Hub selbst ist er kurz weg — einfach weiter fragen.
             guard let stand = try? await hub.frisch("/api/host", als: HostUebersicht.self) else { continue }
-            if stand.running?.id == id { continue }
             if let letzte = stand.last, letzte.id == id { return letzte }
+            if stand.running?.id == id {
+                ohneSpur = 0
+                continue
+            }
+            // Der Server merkt sich nur das letzte Ergebnis.
+            ohneSpur += 1
+            if ohneSpur >= 5 { return unklar("Fertig, aber inzwischen lief schon die nächste Aufgabe. Das Ergebnis ist nicht mehr da.") }
         }
-        return nil
+        return Task.isCancelled ? nil : unklar("Das dauert länger als gedacht. Der Server arbeitet weiter.")
     }
 }
 
@@ -170,9 +181,9 @@ struct AuftragsErgebnis: View {
 
     var body: some View {
         Section {
-            Label(auftrag.ok == true ? "Erledigt" : "Nicht geklappt",
-                  systemImage: auftrag.ok == true ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(auftrag.ok == true ? HubFarbe.gruen : HubFarbe.bernstein)
+            Label(auftrag.ok == true ? "Erledigt" : auftrag.ok == false ? "Nicht geklappt" : "Ausgang unbekannt",
+                  systemImage: auftrag.ok == true ? "checkmark.circle.fill" : auftrag.ok == false ? "exclamationmark.triangle.fill" : "questionmark.circle.fill")
+                .foregroundStyle(auftrag.ok == true ? HubFarbe.gruen : auftrag.ok == false ? HubFarbe.bernstein : Color.secondary)
                 .font(.subheadline.weight(.semibold))
             if let text = auftrag.output, !text.isEmpty {
                 Text(text)
@@ -218,6 +229,7 @@ struct DienstEinstellungenAnsicht: View {
     @State private var fragen = false
     @State private var zuruecknehmen = false
     @State private var entfernen = false
+    @State private var entfernt = false
     @State private var arbeit: String?
     @State private var ergebnis: HostUebersicht.Auftrag?
 
@@ -235,20 +247,25 @@ struct DienstEinstellungenAnsicht: View {
 
     var body: some View {
         List {
-            if let stand {
+            if entfernt {
+                if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
+                Section {
+                    NavigationLink { AenderungenAnsicht() } label: { Label("Letzte Änderungen", systemImage: "clock.arrow.circlepath") }
+                } footer: {
+                    Text("Dort holst du den Dienst zurück.")
+                }
+                .glasZeile()
+            } else if let stand {
                 inhalt(stand)
-            } else if let fehler {
-                Section { Text(fehler).foregroundStyle(.secondary) }.glasZeile()
             } else {
-                Section { HStack(spacing: 12) { ProgressView(); Text("Einstellungen werden gelesen …").foregroundStyle(.secondary) } }
-                    .glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
         .navigationTitle("Einstellungen")
         .kleinerTitel()
         .toolbar {
-            if stand?.editable == true {
+            if stand?.editable == true, !entfernt {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Übernehmen") { fragen = true }
                         .disabled(!geaendert || arbeit != nil)
@@ -309,6 +326,7 @@ struct DienstEinstellungenAnsicht: View {
         Section {
             TextField("Image", text: $image)
                 .font(.callout.monospaced())
+                .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .disabled(sperre || stand.build == true)
@@ -419,6 +437,7 @@ struct DienstEinstellungenAnsicht: View {
         VStack(alignment: .leading, spacing: 4) {
             TextField("NAME", text: zeile.key)
                 .font(.caption.monospaced().weight(.semibold))
+                .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .disabled(gesperrt || zeile.wrappedValue.behalten)
@@ -426,7 +445,7 @@ struct DienstEinstellungenAnsicht: View {
                 if zeile.wrappedValue.behalten {
                     Text("••••••••").font(.callout.monospaced()).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Anzeigen") { Task { await zeigeGeheimnis(zeile) } }
+                    Button("Anzeigen") { Task { await zeigeGeheimnis(zeile.wrappedValue) } }
                         .font(.caption.weight(.semibold))
                         .buttonStyle(.borderless)
                     if !gesperrt {
@@ -440,6 +459,7 @@ struct DienstEinstellungenAnsicht: View {
                 } else {
                     TextField(zeile.wrappedValue.leer ? "aus der Umgebung" : "Wert", text: zeile.value, axis: .vertical)
                         .font(.callout.monospaced())
+                        .keyboardType(.asciiCapable)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .disabled(gesperrt)
@@ -463,31 +483,33 @@ struct DienstEinstellungenAnsicht: View {
 
     // MARK: Laden und Übernehmen
 
-    private func laden() async {
+    private func laden(allesNeu: Bool = false) async {
         do {
             let neu = try await hub.frisch("/api/host/compose/\(HubAdresse.pfad(name))", als: DienstEinstellungen.self)
+            // Was du schon geändert hast, bleibt stehen.
+            let behalten = geaendert && !allesNeu
             stand = neu
             fehler = nil
-            image = neu.image ?? ""
-            neustart = neu.restart ?? ""
-            variablen = (neu.environment ?? []).map {
-                Zeile(key: $0.key, value: $0.value ?? "", geheim: $0.secret == true, behalten: $0.secret == true, leer: $0.empty == true)
-            }
-            ports = (neu.ports ?? []).map { PortZeile(wert: $0) }
+            if behalten { return }
+            verwerfen()
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
         }
     }
 
-    private func zeigeGeheimnis(_ zeile: Binding<Zeile>) async {
+    private func zeigeGeheimnis(_ zeile: Zeile) async {
         struct Wert: Decodable { let value: String? }
-        let pfad = "/api/host/compose/\(HubAdresse.pfad(name))/secret/\(HubAdresse.pfad(zeile.wrappedValue.key))"
+        let pfad = "/api/host/compose/\(HubAdresse.pfad(name))/secret/\(HubAdresse.pfad(zeile.key))"
         guard let wert = try? await hub.frisch(pfad, als: Wert.self) else {
             hub.zeige("Der Wert ließ sich nicht lesen.", fehler: true)
             return
         }
-        zeile.wrappedValue.value = wert.value ?? ""
-        zeile.wrappedValue.behalten = false
+        // Die Zeile kann inzwischen gelöscht oder verschoben sein.
+        guard let stelle = variablen.firstIndex(where: { $0.id == zeile.id }) else { return }
+        variablen[stelle].value = wert.value ?? ""
+        variablen[stelle].behalten = false
     }
 
     private func uebernehmen() async {
@@ -511,10 +533,13 @@ struct DienstEinstellungenAnsicht: View {
         defer { arbeit = nil }
         guard let id = await HostAuftrag.starte(hub, "/api/host/compose/\(HubAdresse.pfad(name))", methode: "DELETE", body: [:]) else { return }
         ergebnis = await HostAuftrag.ergebnis(hub, id: id)
+        if ergebnis?.ok == true { withAnimation { entfernt = true } }
         await hub.ladeContainer()
     }
 
     private func rueckgaengig() async {
+        // Zurück auf den alten Stand: Angefangene Änderungen gelten dann nicht mehr.
+        verwerfen()
         await fuehreAus(pfad: "/api/host/tasks", body: ["task": "compose-undo", "arg": name], text: "Alte Einstellungen werden eingespielt …")
     }
 
@@ -524,8 +549,23 @@ struct DienstEinstellungenAnsicht: View {
         defer { arbeit = nil }
         guard let id = await HostAuftrag.starte(hub, pfad, body: body) else { return }
         ergebnis = await HostAuftrag.ergebnis(hub, id: id)
-        await laden()
+        // Hat es nicht geklappt, bleiben deine Eingaben zum Verbessern stehen.
+        await laden(allesNeu: ergebnis?.ok == true)
         await hub.ladeContainer()
+    }
+
+    private func verwerfen() {
+        guard let stand else { return }
+        image = stand.image ?? ""
+        neustart = stand.restart ?? ""
+        variablen = Self.zeilen(stand)
+        ports = (stand.ports ?? []).map { PortZeile(wert: $0) }
+    }
+
+    private static func zeilen(_ stand: DienstEinstellungen) -> [Zeile] {
+        (stand.environment ?? []).map {
+            Zeile(key: $0.key, value: $0.value ?? "", geheim: $0.secret == true, behalten: $0.secret == true, leer: $0.empty == true)
+        }
     }
 }
 
@@ -566,10 +606,7 @@ struct WiederherstellenAnsicht: View {
                 .glasZeile()
             }
             if stand == nil {
-                Section {
-                    if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() }
-                }
-                .glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             } else if gruppen.isEmpty {
                 LeerHinweis(titel: "Keine Sicherungen", symbol: "externaldrive.badge.xmark",
                             text: stand?.ready == false ? "Der Server-Helfer antwortet gerade nicht." : "Der Server hat noch keine nächtlichen Sicherungen angelegt.")
@@ -625,7 +662,9 @@ struct WiederherstellenAnsicht: View {
             stand = try await hub.frisch("/api/host/restore", als: Wiederherstellung.self)
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
         }
     }
 
@@ -678,7 +717,7 @@ struct PlattenAnsicht: View {
     var body: some View {
         List {
             if stand == nil {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             } else if (stand?.disks ?? []).isEmpty {
                 LeerHinweis(titel: "Keine Daten", symbol: "internaldrive",
                             text: "Den Plattenzustand liefert der Server-Helfer ab Fassung 3 — unter Server-Verwaltung aktualisieren.")
@@ -736,7 +775,9 @@ struct PlattenAnsicht: View {
             stand = try await hub.frisch("/api/host/disks", als: PlattenZustand.self)
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
         }
     }
 }
@@ -761,7 +802,7 @@ struct SicherheitAnsicht: View {
     var body: some View {
         List {
             if stand == nil {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             } else {
                 Section {
                     HStack {
@@ -852,7 +893,9 @@ struct SicherheitAnsicht: View {
             stand = try await hub.frisch("/api/security", als: SicherheitsLage.self)
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
         }
     }
 }
@@ -876,11 +919,12 @@ struct ComposeAbschnittAnsicht: View {
             if let arbeit { Section { ArbeitsZeile(text: arbeit) }.glasZeile() }
             if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
             if stand == nil {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             } else {
                 Section {
                     TextEditor(text: $text)
                         .font(.caption.monospaced())
+                        .keyboardType(.asciiCapable)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .frame(minHeight: 360)
@@ -902,7 +946,7 @@ struct ComposeAbschnittAnsicht: View {
                     .disabled(stand == nil || arbeit != nil || text.trimmingCharacters(in: .whitespacesAndNewlines) == (stand?.block ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
             }
         }
-        .task { await laden() }
+        .task { if stand == nil { await laden() } }
         .rueckfrage("\(titel) mit dem neuen Abschnitt starten?", isPresented: $fragen) {
             Button("Übernehmen und neu starten") { Task { await uebernehmen() } }
         }
@@ -915,7 +959,9 @@ struct ComposeAbschnittAnsicht: View {
             text = neu.block ?? ""
             fehler = nil
         } catch {
-            if !error.istAbbruch { fehler = error.localizedDescription }
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
         }
     }
 
@@ -954,7 +1000,8 @@ struct ComposeDateien: Decodable {
 
 struct NeuerDienstAnsicht: View {
     @Environment(HubStore.self) private var hub
-    @State private var dateien: [ComposeDateien.Datei] = []
+    @State private var dateien: [ComposeDateien.Datei]?
+    @State private var fehler: String?
     @State private var datei = ""
     @State private var dienst = ""
     @State private var text = ""
@@ -972,13 +1019,18 @@ struct NeuerDienstAnsicht: View {
             if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
             Section {
                 TextField("name (klein, ohne Leerzeichen)", text: $dienst)
+                    .keyboardType(.asciiCapable)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onChange(of: dienst) { _, neu in if !vorlageAngefasst { text = Self.vorlage(neu) } }
-                Picker("Compose-Datei", selection: $datei) {
-                    ForEach(dateien, id: \.file) { eintrag in
-                        Text("\(eintrag.file.replacingOccurrences(of: "/home/clouduser/", with: "~/")) (\(eintrag.services ?? 0))").tag(eintrag.file)
+                if let dateien {
+                    Picker("Compose-Datei", selection: $datei) {
+                        ForEach(dateien, id: \.file) { eintrag in
+                            Text("\(eintrag.file.replacingOccurrences(of: "/home/clouduser/", with: "~/")) (\(eintrag.services ?? 0))").tag(eintrag.file)
+                        }
                     }
+                } else {
+                    LadeZeile(fehler: fehler) { await laden() }
                 }
             } header: {
                 Text("Dienst")
@@ -987,6 +1039,7 @@ struct NeuerDienstAnsicht: View {
             Section {
                 TextEditor(text: Binding(get: { text }, set: { text = $0; vorlageAngefasst = true }))
                     .font(.caption.monospaced())
+                    .keyboardType(.asciiCapable)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .frame(minHeight: 300)
@@ -1006,12 +1059,18 @@ struct NeuerDienstAnsicht: View {
                     .disabled(!gueltig || arbeit != nil)
             }
         }
-        .task {
-            if let stand = try? await hub.frisch("/api/host/compose-files", als: ComposeDateien.self) {
-                dateien = stand.files ?? []
-                if datei.isEmpty { datei = dateien.first?.file ?? "" }
-            }
-            if text.isEmpty { text = Self.vorlage(dienst) }
+        .onAppear { if text.isEmpty { text = Self.vorlage(dienst) } }
+        .task { if dateien == nil { await laden() } }
+    }
+
+    private func laden() async {
+        fehler = nil
+        do {
+            let liste = try await hub.frisch("/api/host/compose-files", als: ComposeDateien.self).files ?? []
+            dateien = liste
+            if datei.isEmpty { datei = liste.first?.file ?? "" }
+        } catch {
+            if !error.istAbbruch { fehler = error.localizedDescription }
         }
     }
 
@@ -1035,6 +1094,7 @@ struct NeuerDienstAnsicht: View {
 struct AenderungenAnsicht: View {
     @Environment(HubStore.self) private var hub
     @State private var stand: ComposeDateien?
+    @State private var fehler: String?
     @State private var auswahl: ComposeDateien.Aenderung?
     @State private var arbeit: String?
     @State private var ergebnis: HostUebersicht.Auftrag?
@@ -1044,8 +1104,10 @@ struct AenderungenAnsicht: View {
             if let arbeit { Section { ArbeitsZeile(text: arbeit) }.glasZeile() }
             if let ergebnis { AuftragsErgebnis(auftrag: ergebnis) }
             Section {
-                if (stand?.changes ?? []).isEmpty {
-                    Text(stand == nil ? "Wird geladen …" : "Noch keine Änderungen über den Hub.").foregroundStyle(.secondary)
+                if stand == nil {
+                    LadeZeile(fehler: fehler) { await laden() }
+                } else if (stand?.changes ?? []).isEmpty {
+                    Text("Noch keine Änderungen über den Hub.").foregroundStyle(.secondary)
                 }
                 ForEach(stand?.changes ?? []) { eintrag in
                     Button { auswahl = eintrag } label: {
@@ -1064,7 +1126,7 @@ struct AenderungenAnsicht: View {
                             }
                         }
                     }
-                    .disabled(arbeit != nil)
+                    .disabled(arbeit != nil || eintrag.container == nil)
                 }
             }
             .glasZeile()
@@ -1108,7 +1170,14 @@ struct AenderungenAnsicht: View {
     }
 
     private func laden() async {
-        stand = try? await hub.frisch("/api/host/compose-files", als: ComposeDateien.self)
+        do {
+            stand = try await hub.frisch("/api/host/compose-files", als: ComposeDateien.self)
+            fehler = nil
+        } catch {
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if stand != nil { hub.melde(error) }
+        }
     }
 
     private func zuruecknehmen(_ eintrag: ComposeDateien.Aenderung) async {
@@ -1154,19 +1223,30 @@ struct NachtwartungAnsicht: View {
     @Environment(HubStore.self) private var hub
     @State private var stand: Wartung?
     @State private var fehler: String?
+    /// Gerade gedrehte Uhrzeit, bis der Server sie hat.
+    @State private var neueZeit: String?
 
     private var uhrzeit: Binding<Date> {
         Binding {
-            let teile = (stand?.time ?? "04:30").split(separator: ":").compactMap { Int($0) }
+            let teile = (neueZeit ?? stand?.time ?? "04:30").split(separator: ":").compactMap { Int($0) }
             return Calendar.current.date(bySettingHour: teile.first ?? 4, minute: teile.last ?? 30, second: 0, of: .now) ?? .now
         } set: { neu in
             let teile = Calendar.current.dateComponents([.hour, .minute], from: neu)
-            Task { await setze(["time": String(format: "%02d:%02d", teile.hour ?? 4, teile.minute ?? 30)]) }
+            let text = String(format: "%02d:%02d", teile.hour ?? 4, teile.minute ?? 30)
+            guard text != neueZeit ?? stand?.time else { return }
+            neueZeit = text
+            // Beim Drehen am Rad erst senden, wenn die Uhrzeit steht.
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard neueZeit == text else { return }
+                await setze(["time": text])
+                if neueZeit == text { neueZeit = nil }
+            }
         }
     }
 
-    private func schalter(_ titel: String, _ feld: String, _ wert: Bool?) -> some View {
-        Toggle(titel, isOn: Binding(get: { wert ?? false }, set: { neu in Task { await setze([feld: neu]) } }))
+    private func schalter(_ titel: String, _ feld: String, _ wert: Bool) -> some View {
+        SofortSchalter(titel, an: wert) { neu in await setze([feld: neu]) }
     }
 
     var body: some View {
@@ -1248,7 +1328,7 @@ struct NachtwartungAnsicht: View {
                 }
                 .glasZeile()
             } else {
-                Section { if let fehler { Text(fehler).foregroundStyle(.secondary) } else { ProgressView() } }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await laden() } }.glasZeile()
             }
         }
         .hubGrund()
@@ -1272,10 +1352,10 @@ struct NachtwartungAnsicht: View {
     }
 
     private func setze(_ werte: [String: Any]) async {
-        if let neu = try? await hub.senden("/api/maintenance", methode: "PATCH", body: werte, als: Wartung.self) {
-            stand = neu
-        } else {
-            hub.zeige("Ließ sich nicht speichern.", fehler: true)
+        do {
+            stand = try await hub.senden("/api/maintenance", methode: "PATCH", body: werte, als: Wartung.self)
+        } catch {
+            hub.melde(error)
             await laden()
         }
     }
@@ -1308,7 +1388,7 @@ struct ProtokollSuche: View {
             if sucht {
                 Section { ArbeitsZeile(text: "Protokolle aller Dienste werden durchsucht …") }.glasZeile()
             } else if let fehler {
-                Section { Text(fehler).foregroundStyle(.secondary) }.glasZeile()
+                Section { LadeZeile(fehler: fehler) { await suchen() } }.glasZeile()
             } else if let stand {
                 Section {
                     if (stand.results ?? []).isEmpty {

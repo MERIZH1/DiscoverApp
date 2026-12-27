@@ -33,7 +33,7 @@ struct LiveLeistung: View {
     @State private var messung: LiveMessung?
 
     private var punkte: [LiveMessung.Punkt] { (messung?.history ?? []).filter { $0.w != nil } }
-    private var watt: Double { messung?.powerWatts ?? hub.messwerte?.powerWatts ?? 0 }
+    private var watt: Double? { messung?.powerWatts ?? hub.messwerte?.powerWatts }
     private var ende: Date { punkte.last?.zeit ?? .now }
     /// Auf volle 10 W gerundet: Die Skala wechselt nur, wenn die Kurve wirklich anstößt.
     private var hoechstwert: Double { max(10, ((punkte.compactMap(\.w).max() ?? 0) * 1.15 / 10).rounded(.up) * 10) }
@@ -48,10 +48,10 @@ struct LiveLeistung: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(HubFarbe.bernstein)
                 Spacer()
-                Text(watt, format: .number.precision(.fractionLength(1)))
+                Text(watt.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–")
                     .font(.system(size: 34, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: watt))
+                    .contentTransition(.numericText(value: watt ?? 0))
                 Text("W")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.secondary)

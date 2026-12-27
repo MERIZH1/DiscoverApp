@@ -190,7 +190,12 @@ struct DemoTransport: HubTransport {
             }
             return ["logs": zeilen.joined(separator: "\n")]
         }
-        if weg.hasPrefix("/api/catalog/jobs/") { return ["status": "done", "message": "Installation abgeschlossen."] }
+        if weg.hasPrefix("/api/catalog/jobs/") {
+            return ["job": ["id": "demo", "status": "running", "message": "Installation abgeschlossen."] as [String: Any]]
+        }
+        if weg.hasPrefix("/api/updates/operations/") {
+            return ["job": ["id": "demo", "status": "completed", "message": "Alles geprüft."] as [String: Any]]
+        }
         return ["ok": true]
     }
 
@@ -226,7 +231,15 @@ struct DemoTransport: HubTransport {
             }
             return Self.konto(2, "sam", "Sam")
         }
-        if weg.hasSuffix("/install") { return ["job_id": "demo", "status": "running", "message": "Installation läuft …"] }
+        if weg.hasSuffix("/install") {
+            return ["job": ["id": "demo", "status": "queued", "message": "Installation läuft …"] as [String: Any]]
+        }
+        if weg == "/api/updates/scan" || (weg.hasPrefix("/api/updates/") && weg.hasSuffix("/apply")) {
+            return ["job": ["id": "demo", "status": "queued", "message": "Wird vorbereitet …"] as [String: Any]]
+        }
+        if weg.hasPrefix("/api/resilience/backups/"), weg.hasSuffix("/verify") {
+            return ["verification": ["status": "ok", "message": "Sicherung ist in Ordnung."] as [String: Any]]
+        }
         let meldungen: [(String, String)] = [
             ("/restart", "Neustart ausgelöst."), ("/stop", "Dienst gestoppt."), ("/start", "Dienst gestartet."),
             ("/pause", "Downloads pausiert."), ("/resume", "Downloads laufen weiter."), ("/request", "Wunsch angelegt."),

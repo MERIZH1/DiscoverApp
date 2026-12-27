@@ -55,7 +55,7 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
 
         let openAction = UNNotificationAction(
             identifier: "OPEN_CONTROL",
-            title: "Im Kontrollzentrum öffnen",
+            title: "Zentrale öffnen",
             options: [.foreground]
         )
         let category = UNNotificationCategory(
@@ -159,7 +159,6 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
             content.subtitle = event.severity == "critical" ? "Kritischer Serverhinweis" : "Serverhinweis"
             content.body = event.detail
             content.sound = .default
-            content.badge = 1
             content.threadIdentifier = event.source
             content.categoryIdentifier = "GALLIEN_SERVER_EVENT"
             content.userInfo = ["view": "control"]
@@ -186,8 +185,26 @@ final class HubNotificationCoordinator: NSObject, ObservableObject, UNUserNotifi
             )
         }
         UserDefaults.standard.set(history, forKey: notificationHistoryKey)
-        let openCount = events.filter { $0.state == "open" }.count
-        try? await notificationCenter.setBadgeCount(min(openCount, 99))
+        abgleichen(offen: Set(events.filter { $0.state == "open" && $0.severity != "info" }.map(\.notificationKey)))
+    }
+
+    /// Abzeichen und alte Mitteilungen an den Stand des Servers anpassen:
+    /// Was erledigt ist, verschwindet. `offen` enthält „id-geöffnet“ je Warnung.
+    func abgleichen(offen: Set<String>) {
+        let ueberNtfy = UserDefaults.standard.bool(forKey: Self.ueberNtfyKey)
+        notificationCenter.setBadgeCount(ueberNtfy ? 0 : min(offen.count, 99), withCompletionHandler: nil)
+        Self.raeumeAuf(offen: offen)
+    }
+
+    private nonisolated static func raeumeAuf(offen: Set<String>) {
+        let zentrale = UNUserNotificationCenter.current()
+        zentrale.getDeliveredNotifications { mitteilungen in
+            let erledigt = mitteilungen.map(\.request.identifier).filter { kennung in
+                kennung.hasPrefix("gallien-event-") && !offen.contains(String(kennung.dropFirst("gallien-event-".count)))
+            }
+            guard !erledigt.isEmpty else { return }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: erledigt)
+        }
     }
 
     nonisolated func userNotificationCenter(

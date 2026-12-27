@@ -35,7 +35,7 @@ struct DiensteAnsicht: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
-            .navigationDestination(for: Container.self) { DienstDetail(dienstID: $0.id) }
+            .navigationDestination(for: Container.self) { DienstDetail(dienstID: $0.id, name: $0.name) }
             .navigationDestination(for: Katalog.App.self) { KatalogDetail(app: $0) }
         }
     }
@@ -147,8 +147,17 @@ struct DiensteAnsicht: View {
             }
 
             if gruppen.isEmpty, abgeschaltet.isEmpty, !hub.container.isEmpty {
-                LeerHinweis(titel: "Nichts gefunden", symbol: "magnifyingglass", text: "Kein Dienst passt zu „\(suche)“.")
+                if suche.isEmpty {
+                    ContentUnavailableView {
+                        Label("Keine Probleme", systemImage: "checkmark.seal")
+                    } actions: {
+                        Button("Alle zeigen") { nurProbleme = false }.buttonStyle(.glass)
+                    }
                     .listRowBackground(Color.clear)
+                } else {
+                    LeerHinweis(titel: "Nichts gefunden", symbol: "magnifyingglass", text: "Kein Dienst passt zu „\(suche)“.")
+                        .listRowBackground(Color.clear)
+                }
             }
         }
         .animation(.snappy, value: abgeschaltet.map(\.id))
@@ -170,7 +179,7 @@ struct DiensteAnsicht: View {
         .navigationDestination(isPresented: $neuOffen) { NeuerDienstAnsicht() }
         .overlay {
             if hub.container.isEmpty {
-                ProgressView()
+                LadeStand(fehler: hub.ladeFehler[.container]) { await hub.ladeContainer() }
             }
         }
     }
@@ -246,7 +255,7 @@ struct DienstMenue: View {
             Divider()
             if dienst.laeuft {
                 Button { Task { await hub.steuere(dienst, "restart") } } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
-                Button(role: .destructive) { Task { await hub.steuere(dienst, "stop") } } label: { Label("Stoppen", systemImage: "stop.fill") }
+                Button(role: .destructive) { hub.stoppFrage = dienst } label: { Label("Stoppen …", systemImage: "stop.fill") }
             } else {
                 Button { Task { await hub.steuere(dienst, "start") } } label: { Label("Starten", systemImage: "play.fill") }
             }
@@ -260,17 +269,22 @@ struct DienstDetail: View {
     @Environment(HubStore.self) private var hub
     @Environment(\.openURL) private var oeffnen
     let dienstID: String
+    var name: String?
     @State private var statistik: ContainerStatistik?
     @State private var frage: String?
 
-    private var dienst: Container? { hub.container.first { $0.id == dienstID } }
+    private var dienst: Container? { hub.dienst(id: dienstID, name: name) }
 
     var body: some View {
         Group {
             if let dienst {
                 inhalt(dienst)
+            } else if hub.container.isEmpty {
+                LadeStand(fehler: hub.ladeFehler[.container]) { await hub.ladeContainer() }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 LeerHinweis(titel: "Dienst nicht gefunden", symbol: "shippingbox")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .hubGrund()
@@ -420,11 +434,12 @@ struct ProtokollAnsicht: View {
     @Environment(HubStore.self) private var hub
     let dienst: Container
     @State private var text: String?
+    @State private var fehler: String?
 
     var body: some View {
         ScrollView {
             ScrollViewReader { leser in
-                MarkierbarerText(text: text ?? "Lade Protokoll …", stil: .protokoll)
+                MarkierbarerText(text: text ?? "", stil: .protokoll)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .id("text")
@@ -432,12 +447,13 @@ struct ProtokollAnsicht: View {
             }
         }
         .hubGrund()
+        .overlay { if text == nil { LadeStand(fehler: fehler) { await laden() } } }
         .navigationTitle("Protokoll")
         .kleinerTitel()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ArbeitsKnopf(stil: .anstelle) { await laden() } label: { Image(systemName: "arrow.clockwise") }
-                    .accessibilityLabel("Neu prüfen")
+                    .accessibilityLabel("Neu laden")
             }
             if let text {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -449,8 +465,15 @@ struct ProtokollAnsicht: View {
     }
 
     private func laden() async {
-        let antwort: ContainerProtokoll? = try? await hub.laden("/api/containers/\(HubAdresse.pfad(dienst.id))/logs?tail=300")
-        text = (antwort?.logs).flatMap { $0.isEmpty ? nil : $0 } ?? "Keine Einträge."
+        do {
+            let antwort: ContainerProtokoll = try await hub.frisch("/api/containers/\(HubAdresse.pfad(dienst.id))/logs?tail=300")
+            text = antwort.logs.flatMap { $0.isEmpty ? nil : $0 } ?? "Keine Einträge."
+            fehler = nil
+        } catch {
+            guard !error.istAbbruch else { return }
+            fehler = error.localizedDescription
+            if text != nil { hub.melde(error) }
+        }
     }
 }
 
@@ -495,18 +518,29 @@ struct KatalogListe: View {
         }
         .refreshable { await hub.ladeKatalog() }
         .task { if hub.katalog == nil { await hub.ladeKatalog() } }
-        .overlay { if hub.katalog == nil { ProgressView() } }
+        .overlay {
+            if hub.katalog == nil {
+                LadeStand(fehler: hub.ladeFehler[.katalog]) { await hub.ladeKatalog() }
+            } else if gruppen.isEmpty {
+                LeerHinweis(titel: "Nichts gefunden", symbol: "magnifyingglass", text: "Keine App passt zu „\(suche)“.")
+            }
+        }
     }
 }
 
 struct KatalogDetail: View {
     @Environment(HubStore.self) private var hub
     @Environment(\.openURL) private var oeffnen
-    let app: Katalog.App
+    private let vorlage: Katalog.App
     @State private var port = ""
-    @State private var laeuft = false
-    @State private var stand: String?
     @State private var entfernenFragen = false
+
+    init(app: Katalog.App) { vorlage = app }
+
+    /// Immer der frische Stand: Nach dem Installieren steht hier „Entfernen“.
+    private var app: Katalog.App { hub.katalog?.apps.first { $0.slug == vorlage.slug } ?? vorlage }
+    private var arbeit: String? { hub.installationen[vorlage.slug] }
+    private var gewuenschterPort: Int? { Int(port).flatMap { (1_024...65_535).contains($0) ? $0 : nil } }
 
     var body: some View {
         List {
@@ -527,7 +561,8 @@ struct KatalogDetail: View {
             Section {
                 if app.installiert {
                     Label("Über den Hub installiert", systemImage: "checkmark.seal.fill").foregroundStyle(HubFarbe.gruen)
-                    Button("Entfernen", role: .destructive) { entfernenFragen = true }
+                    Button(role: .destructive) { entfernenFragen = true } label: { RotesLabel("Entfernen …", symbol: "trash") }
+                        .tint(.red)
                 } else if app.vorhanden {
                     Label("Läuft bereits auf dem Server", systemImage: "checkmark.circle.fill").foregroundStyle(HubFarbe.gruen)
                 } else {
@@ -536,20 +571,27 @@ struct KatalogDetail: View {
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }
-                    Button {
-                        Task { await installieren() }
-                    } label: {
-                        HStack {
-                            Text(laeuft ? "Wird installiert …" : "Installieren").font(.headline)
-                            Spacer()
-                            if laeuft { ProgressView() } else { Image(systemName: "arrow.down.circle.fill") }
+                    .disabled(arbeit != nil)
+                    if let arbeit {
+                        ArbeitsZeile(text: arbeit)
+                    } else if hub.istAdmin {
+                        Button {
+                            guard let gewuenschterPort else { return }
+                            Task { await hub.installiere(app, port: gewuenschterPort) }
+                        } label: {
+                            HStack {
+                                Text("Installieren").font(.headline)
+                                Spacer()
+                                Image(systemName: "arrow.down.circle.fill")
+                            }
                         }
+                        .disabled(gewuenschterPort == nil)
                     }
-                    .disabled(laeuft)
                 }
-                if let stand { Text(stand).font(.footnote).foregroundStyle(.secondary) }
             } header: {
                 Text("Installation")
+            } footer: {
+                if !app.vorhanden, !app.installiert, gewuenschterPort == nil { Text("Erlaubt sind 1024 bis 65535.") }
             }
             .glasZeile()
 
@@ -569,42 +611,14 @@ struct KatalogDetail: View {
         .rueckfrage("\(app.name ?? app.slug) entfernen?", isPresented: $entfernenFragen) {
             Button("Entfernen", role: .destructive) {
                 Task {
-                    if await hub.aktion("/api/catalog/\(app.slug)/remove") { await hub.ladeKatalog() }
+                    if await hub.aktion("/api/catalog/\(HubAdresse.pfad(app.slug))/remove") {
+                        await hub.ladeKatalog()
+                        await hub.ladeContainer()
+                    }
                 }
             }
         } message: {
-            Text("Container und Einstellungen der App werden gelöscht. Deine Daten-Ordner bleiben erhalten.")
-        }
-    }
-
-    private func installieren() async {
-        let wunsch = Int(port) ?? app.defaultPort ?? 0
-        laeuft = true
-        defer { laeuft = false }
-        do {
-            stand = "Prüfe Voraussetzungen …"
-            let _: Meldung = try await hub.senden("/api/catalog/\(app.slug)/preflight", body: ["port": wunsch])
-            stand = "Installation läuft …"
-            let start: Auftragsstand = try await hub.senden("/api/catalog/\(app.slug)/install", body: ["port": wunsch])
-            if let kennung = start.kennung {
-                for _ in 0..<120 {
-                    try await Task.sleep(for: .seconds(2))
-                    let neu: Auftragsstand = try await hub.laden("/api/catalog/jobs/\(kennung)")
-                    stand = neu.message ?? stand
-                    if neu.fertig {
-                        hub.zeige(neu.fehlgeschlagen ? (neu.error ?? "Installation fehlgeschlagen.") : "\(app.name ?? app.slug) ist installiert.",
-                                  fehler: neu.fehlgeschlagen)
-                        break
-                    }
-                }
-            } else {
-                hub.zeige(start.message ?? "Installation gestartet.")
-            }
-            await hub.ladeKatalog()
-            await hub.ladeContainer()
-        } catch {
-            stand = nil
-            hub.melde(error)
+            Text("Der Container wird gelöscht. Die Daten der App bleiben liegen.")
         }
     }
 }
@@ -614,7 +628,6 @@ struct KatalogDetail: View {
 struct UpdateListe: View {
     @Environment(HubStore.self) private var hub
     let suche: String
-    @State private var prueft = false
     @State private var bestaetigen: Aktualisierungen.Eintrag?
     @State private var zuruecknehmen: Aktualisierungen.Eintrag?
     @State private var watchtowerZurueck: Aktualisierungen.Eintrag?
@@ -639,7 +652,9 @@ struct UpdateListe: View {
                     Kennzahl(wert: "\(hub.aktualisierungen?.summary?.managed ?? 0)", titel: "verwaltet")
                 }
                 .padding(.vertical, 4)
-                if let zuletzt = hub.aktualisierungen?.schedule?.lastScan {
+                if let suche = hub.updateSuche {
+                    ArbeitsZeile(text: suche)
+                } else if let zuletzt = hub.aktualisierungen?.schedule?.lastScan, zuletzt > 0 {
                     Text("Zuletzt geprüft \(Format.vor(zuletzt))").font(.caption).foregroundStyle(.secondary)
                 }
                 if hub.istAdmin {
@@ -716,10 +731,15 @@ struct UpdateListe: View {
                         }
                     }
                 }
+                if hub.aktualisierungen == nil {
+                    LadeZeile(fehler: hub.ladeFehler[.updates]) { await hub.ladeAktualisierungen() }
+                } else if eintraege.isEmpty {
+                    Text(suche.isEmpty ? "Noch nichts geprüft." : "Kein Container passt zu „\(suche)“.").foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Container")
             } footer: {
-                Text("Lange tippen für mehr.")
+                if !eintraege.isEmpty { Text("Lange tippen für mehr.") }
             }
             .glasZeile()
         }
@@ -749,19 +769,13 @@ struct UpdateListe: View {
         }
         .refreshable { await hub.ladeAktualisierungen() }
         .task { if hub.aktualisierungen == nil { await hub.ladeAktualisierungen() } }
-        .overlay { if hub.aktualisierungen == nil { ProgressView() } }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    prueft = true
-                    Task {
-                        await hub.aktion("/api/updates/scan", erfolg: "Suche nach Updates gestartet.")
-                        try? await Task.sleep(for: .seconds(3))
-                        await hub.ladeAktualisierungen()
-                        prueft = false
+            if hub.istAdmin {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await hub.sucheAktualisierungen() } } label: {
+                        if hub.updateSuche != nil { ProgressView() } else { Label("Jetzt prüfen", systemImage: "arrow.clockwise") }
                     }
-                } label: {
-                    if prueft { ProgressView() } else { Label("Jetzt prüfen", systemImage: "arrow.clockwise") }
+                    .disabled(hub.updateSuche != nil)
                 }
             }
         }
@@ -793,7 +807,7 @@ struct UpdateListe: View {
         guard let id = await HostAuftrag.starte(hub, pfad, body: body) else { return }
         if let ergebnis = await HostAuftrag.ergebnis(hub, id: id, hoechstens: .seconds(2_400)) {
             let zeile = (ergebnis.output ?? "").split(separator: "\n").first.map(String.init) ?? "Erledigt."
-            hub.zeige(zeile, fehler: ergebnis.ok != true)
+            hub.zeige(zeile, fehler: ergebnis.ok == false)
         }
         await hub.ladeAktualisierungen()
     }
