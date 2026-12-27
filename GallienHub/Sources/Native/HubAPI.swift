@@ -256,13 +256,13 @@ struct NetzTransport: HubTransport {
     }
 }
 
-/// Werte für Adressen. `.urlQueryAllowed` lässt „&“ und „+“ stehen, aus
+/// Suchbegriffe und andere Werte hinter dem Fragezeichen. `.urlQueryAllowed` lässt „&“ und „+“ stehen, aus
 /// „Tom & Jerry“ würde dann „Tom “.
-enum HubAdresse {
-    private static let erlaubt = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+extension HubAdresse {
+    private static let wertZeichen = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
     static func wert(_ text: String) -> String {
-        text.addingPercentEncoding(withAllowedCharacters: erlaubt) ?? ""
+        text.addingPercentEncoding(withAllowedCharacters: wertZeichen) ?? ""
     }
 }
 
