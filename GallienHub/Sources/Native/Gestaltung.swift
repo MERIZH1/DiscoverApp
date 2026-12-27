@@ -57,6 +57,38 @@ extension View {
             .scrollDismissesKeyboard(.interactively)
     }
 
+    /// Rückfrage mitten auf dem Schirm, „Abbrechen“ ist immer dabei. `confirmationDialog`
+    /// hängt sich seit iOS 26 als Sprechblase an die Liste und zeigt dann auf irgendetwas.
+    func rueckfrage<Knoepfe: View, Nachricht: View>(
+        _ titel: String, isPresented: Binding<Bool>,
+        @ViewBuilder actions: () -> Knoepfe, @ViewBuilder message: () -> Nachricht
+    ) -> some View {
+        alert(titel, isPresented: isPresented) {
+            actions()
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            message()
+        }
+    }
+
+    func rueckfrage<Knoepfe: View>(
+        _ titel: String, isPresented: Binding<Bool>, @ViewBuilder actions: () -> Knoepfe
+    ) -> some View {
+        rueckfrage(titel, isPresented: isPresented, actions: actions) { EmptyView() }
+    }
+
+    func rueckfrage<Wert, Knoepfe: View, Nachricht: View>(
+        _ titel: String, isPresented: Binding<Bool>, presenting wert: Wert?,
+        @ViewBuilder actions: @escaping (Wert) -> Knoepfe, @ViewBuilder message: @escaping (Wert) -> Nachricht
+    ) -> some View {
+        alert(titel, isPresented: isPresented, presenting: wert) { wert in
+            actions(wert)
+            Button("Abbrechen", role: .cancel) {}
+        } message: { wert in
+            message(wert)
+        }
+    }
+
     /// Zifferntastaturen haben keine Eingabetaste.
     func tastaturFertig() -> some View {
         toolbar {

@@ -398,9 +398,9 @@ struct DienstDetail: View {
         .titelBeimRollen(dienst.titel)
         .refreshable { await laden(dienst) }
         .task { await laden(dienst) }
-        .confirmationDialog(frage == "stop" ? "\(dienst.titel) stoppen?" : "\(dienst.titel) neu starten?",
+        .rueckfrage(frage == "stop" ? "\(dienst.titel) stoppen?" : "\(dienst.titel) neu starten?",
                             isPresented: Binding(get: { frage != nil }, set: { if !$0 { frage = nil } }),
-                            titleVisibility: .visible, presenting: frage) { aktion in
+                            presenting: frage) { aktion in
             Button(aktion == "stop" ? "Stoppen" : "Neu starten", role: aktion == "stop" ? .destructive : nil) {
                 Task { await hub.steuere(dienst, aktion) }
             }
@@ -566,7 +566,7 @@ struct KatalogDetail: View {
         .navigationTitle(app.name ?? app.slug)
         .kleinerTitel()
         .onAppear { if port.isEmpty, let standard = app.defaultPort { port = String(standard) } }
-        .confirmationDialog("\(app.name ?? app.slug) entfernen?", isPresented: $entfernenFragen, titleVisibility: .visible) {
+        .rueckfrage("\(app.name ?? app.slug) entfernen?", isPresented: $entfernenFragen) {
             Button("Entfernen", role: .destructive) {
                 Task {
                     if await hub.aktion("/api/catalog/\(app.slug)/remove") { await hub.ladeKatalog() }
@@ -723,9 +723,9 @@ struct UpdateListe: View {
             }
             .glasZeile()
         }
-        .confirmationDialog("Watchtower-Update von \(watchtowerZurueck?.name ?? "") zurücknehmen?",
+        .rueckfrage("Watchtower-Update von \(watchtowerZurueck?.name ?? "") zurücknehmen?",
                             isPresented: Binding(get: { watchtowerZurueck != nil }, set: { if !$0 { watchtowerZurueck = nil } }),
-                            titleVisibility: .visible, presenting: watchtowerZurueck) { eintrag in
+                            presenting: watchtowerZurueck) { eintrag in
             Button("Zurücknehmen", role: .destructive) {
                 Task {
                     await hostLauf(eintrag, "/api/watchtower/undo/\(HubAdresse.pfad(eintrag.containerName ?? ""))", [:],
@@ -737,9 +737,9 @@ struct UpdateListe: View {
                  ? "Der Container startet wieder mit dem Image von vorher. Damit Watchtower ihn nicht gleich wieder aktualisiert, danach ausnehmen."
                  : "Watchtower hat das alte Image vermutlich schon gelöscht. Unter Watchtower „Alte Images behalten“ einschalten, dann klappt es beim nächsten Mal.")
         }
-        .confirmationDialog("Letztes Update von \(zuruecknehmen?.name ?? "") zurücknehmen?",
+        .rueckfrage("Letztes Update von \(zuruecknehmen?.name ?? "") zurücknehmen?",
                             isPresented: Binding(get: { zuruecknehmen != nil }, set: { if !$0 { zuruecknehmen = nil } }),
-                            titleVisibility: .visible, presenting: zuruecknehmen) { eintrag in
+                            presenting: zuruecknehmen) { eintrag in
             Button("Zurücknehmen", role: .destructive) {
                 Task { await hostAufgabe(eintrag, "update-undo", "Altes Image wird eingesetzt …") }
             }
@@ -765,9 +765,9 @@ struct UpdateListe: View {
                 }
             }
         }
-        .confirmationDialog("\(bestaetigen?.name ?? "Container") aktualisieren?",
+        .rueckfrage("\(bestaetigen?.name ?? "Container") aktualisieren?",
                             isPresented: Binding(get: { bestaetigen != nil }, set: { if !$0 { bestaetigen = nil } }),
-                            titleVisibility: .visible, presenting: bestaetigen) { eintrag in
+                            presenting: bestaetigen) { eintrag in
             Button("Aktualisieren") {
                 if eintrag.hostUpdate == true {
                     Task { await hostAufgabe(eintrag, "compose-update", "Neues Image wird geladen …") }

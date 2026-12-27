@@ -74,8 +74,8 @@ struct StapelAnsicht: View {
         .navigationTitle("Stacks")
         .task { await laden() }
         .refreshable { await laden() }
-        .confirmationDialog("\(stoppen?.name ?? "") stoppen?", isPresented: Binding(get: { stoppen != nil }, set: { if !$0 { stoppen = nil } }),
-                            titleVisibility: .visible, presenting: stoppen) { stapel in
+        .rueckfrage("\(stoppen?.name ?? "") stoppen?", isPresented: Binding(get: { stoppen != nil }, set: { if !$0 { stoppen = nil } }),
+                            presenting: stoppen) { stapel in
             Button("Stoppen", role: .destructive) {
                 Task { await schalten(stapel, an: false) }
             }

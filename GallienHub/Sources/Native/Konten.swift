@@ -313,8 +313,8 @@ struct KontoDetail: View {
         .task { await laden() }
         .refreshable { await laden() }
         .sheet(item: $passwort) { PasswortAnzeige(passwort: $0) }
-        .confirmationDialog(titel(frage), isPresented: Binding(get: { frage != nil }, set: { if !$0 { frage = nil } }),
-                            titleVisibility: .visible, presenting: frage) { art in
+        .rueckfrage(titel(frage), isPresented: Binding(get: { frage != nil }, set: { if !$0 { frage = nil } }),
+                            presenting: frage) { art in
             switch art {
             case .passwort: Button("Neues Passwort setzen") { Task { await neuesPasswort() } }
             case .abmelden: Button("Abmelden", role: .destructive) { Task { await post("logout") } }

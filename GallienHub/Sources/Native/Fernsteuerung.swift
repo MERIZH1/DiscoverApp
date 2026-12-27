@@ -257,18 +257,18 @@ struct DienstEinstellungenAnsicht: View {
         }
         .task { await laden() }
         .refreshable { await laden() }
-        .confirmationDialog("\(titel) mit neuen Einstellungen starten?", isPresented: $fragen, titleVisibility: .visible) {
+        .rueckfrage("\(titel) mit neuen Einstellungen starten?", isPresented: $fragen) {
             Button("Übernehmen und neu starten") { Task { await uebernehmen() } }
         } message: {
             Text("Der Server sichert die Compose-Datei, trägt die Änderung ein und startet den Dienst neu. Startet er nicht, kommen die alten Einstellungen automatisch zurück."
                  + (stand?.protected == true ? "\n\nAchtung: geschützter Systemdienst. Ein Fehler kann den Zugang von unterwegs unterbrechen." : ""))
         }
-        .confirmationDialog("\(titel) entfernen?", isPresented: $entfernen, titleVisibility: .visible) {
+        .rueckfrage("\(titel) entfernen?", isPresented: $entfernen) {
             Button("Entfernen", role: .destructive) { Task { await wegnehmen() } }
         } message: {
             Text("Der Container wird gestoppt und aus der Compose-Datei ausgetragen. Ordner und Volumes bleiben liegen — unter Server-Verwaltung › Letzte Änderungen holst du ihn zurück.")
         }
-        .confirmationDialog("Letzte Änderung zurücknehmen?", isPresented: $zuruecknehmen, titleVisibility: .visible) {
+        .rueckfrage("Letzte Änderung zurücknehmen?", isPresented: $zuruecknehmen) {
             Button("Zurücknehmen", role: .destructive) { Task { await rueckgaengig() } }
         } message: {
             Text("\(titel) startet mit den Einstellungen von vor der letzten Änderung neu.")
@@ -589,8 +589,8 @@ struct WiederherstellenAnsicht: View {
         .navigationTitle("Wiederherstellen")
         .task { await laden() }
         .refreshable { await laden() }
-        .confirmationDialog(auswahl.map { "\($0.app ?? "Dienst") zurücksetzen?" } ?? "", isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
-                            titleVisibility: .visible, presenting: auswahl) { punkt in
+        .rueckfrage(auswahl.map { "\($0.app ?? "Dienst") zurücksetzen?" } ?? "", isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
+                            presenting: auswahl) { punkt in
             Button("Auf \(Self.datum(punkt)) zurücksetzen", role: .destructive) { Task { await zurueckspielen(punkt) } }
         } message: { punkt in
             Text("\(punkt.app ?? "Der Dienst") wird kurz gestoppt und bekommt den Stand vom \(Self.datum(punkt)). Alles danach Geänderte geht verloren — der jetzige Stand bleibt als Rückfallpunkt in dieser Liste.")
@@ -903,7 +903,7 @@ struct ComposeAbschnittAnsicht: View {
             }
         }
         .task { await laden() }
-        .confirmationDialog("\(titel) mit dem neuen Abschnitt starten?", isPresented: $fragen, titleVisibility: .visible) {
+        .rueckfrage("\(titel) mit dem neuen Abschnitt starten?", isPresented: $fragen) {
             Button("Übernehmen und neu starten") { Task { await uebernehmen() } }
         }
     }
@@ -1073,9 +1073,9 @@ struct AenderungenAnsicht: View {
         .navigationTitle("Letzte Änderungen")
         .task { await laden() }
         .refreshable { await laden() }
-        .confirmationDialog(auswahl.map { "\($0.container ?? "Dienst"): zurücknehmen?" } ?? "",
+        .rueckfrage(auswahl.map { "\($0.container ?? "Dienst"): zurücknehmen?" } ?? "",
                             isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
-                            titleVisibility: .visible, presenting: auswahl) { eintrag in
+                            presenting: auswahl) { eintrag in
             Button("Zurücknehmen", role: .destructive) { Task { await zuruecknehmen(eintrag) } }
         } message: { eintrag in
             Text(eintrag.kind == "remove" ? "Der Dienst kommt mit seinen Einstellungen zurück."

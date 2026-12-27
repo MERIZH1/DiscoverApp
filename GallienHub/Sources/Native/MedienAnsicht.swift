@@ -452,7 +452,7 @@ struct ReleaseAuswahl: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Schließen") { schliessen() } }
             }
             .task(id: ziel) { await suchen() }
-            .confirmationDialog("Staffel \(staffel ?? 0) zusammenstellen?", isPresented: $zusammenstellenFragen, titleVisibility: .visible) {
+            .rueckfrage("Staffel \(staffel ?? 0) zusammenstellen?", isPresented: $zusammenstellenFragen) {
                 Button("Zusammenstellen") {
                     guard let staffel else { return }
                     Task {
@@ -466,9 +466,9 @@ struct ReleaseAuswahl: View {
                 Text("Sonarr sucht für jede fehlende Folge einzeln den besten Treffer. Das dauert einige Minuten und kann viele Downloads auf einmal auslösen.")
             }
             .onAppear { if ziel.isEmpty { ziel = ziele.first?.id ?? "" } }
-            .confirmationDialog(auswahl?.title ?? "Release wählen",
+            .rueckfrage(auswahl?.title ?? "Release wählen",
                                 isPresented: Binding(get: { auswahl != nil }, set: { if !$0 { auswahl = nil } }),
-                                titleVisibility: .visible, presenting: auswahl) { release in
+                                presenting: auswahl) { release in
                 Button(release.allowed == true ? "Herunterladen" : "Trotzdem herunterladen") {
                         Task {
                             let ok = await hub.aktion("/api/media/releases/grab",

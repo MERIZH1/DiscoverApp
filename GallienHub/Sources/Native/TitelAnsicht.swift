@@ -259,7 +259,7 @@ struct TitelDetail: View {
             ReleaseAuswahl(titel: modell.ziel.titel, quelle: modell.ziel.quelle, arrId: modell.ziel.arrId, ziele: auswahl.ziele)
                 .mitHinweisen()
         }
-        .confirmationDialog("„\(modell.ziel.titel)“ löschen?", isPresented: $loeschenFragen, titleVisibility: .visible) {
+        .rueckfrage("„\(modell.ziel.titel)“ löschen?", isPresented: $loeschenFragen) {
             Button("Samt allen Dateien löschen", role: .destructive) {
                 Task {
                     let art = daten?.istSerie == true ? "tv" : "movie"
@@ -274,7 +274,7 @@ struct TitelDetail: View {
         } message: {
             Text("\(modell.ziel.quelle == "radarr" ? "Radarr" : "Sonarr") löscht den Eintrag und \(Format.bytes(daten?.sizeBytes)) auf der Platte. Seerr vergisst den Titel, er lässt sich später neu anfragen. Das lässt sich nicht rückgängig machen.")
         }
-        .confirmationDialog("Filmdatei löschen?", isPresented: $dateiFragen, titleVisibility: .visible) {
+        .rueckfrage("Filmdatei löschen?", isPresented: $dateiFragen) {
             Button("Löschen und neu herunterladen") { Task { await filmdatei(neu: true) } }
             Button("Nur löschen", role: .destructive) { Task { await filmdatei(neu: false) } }
         } message: {
@@ -681,10 +681,10 @@ struct StaffelAnsicht: View {
             ReleaseAuswahl(titel: modell.ziel.titel, quelle: "sonarr", arrId: modell.ziel.arrId, ziele: auswahl.ziele)
                 .mitHinweisen()
         }
-        .confirmationDialog(
+        .rueckfrage(
             loeschenFragen?.count == 1 ? "Datei von \(loeschenFragen?.first?.kennung ?? "") löschen?" : "\(loeschenFragen?.count ?? 0) Dateien löschen?",
             isPresented: Binding(get: { loeschenFragen != nil }, set: { if !$0 { loeschenFragen = nil } }),
-            titleVisibility: .visible, presenting: loeschenFragen
+            presenting: loeschenFragen
         ) { auswahl in
             Button("Löschen und neu herunterladen") { Task { await modell.folgen(hub, "replace", auswahl.map(\.id)) } }
             Button("Nur löschen", role: .destructive) { Task { await modell.folgen(hub, "delete", auswahl.map(\.id)) } }

@@ -516,7 +516,7 @@ struct EreignisKarte: View {
             .controlSize(.small)
         }
         .glasKarte(tint: ereignis.kritisch ? HubFarbe.rot : HubFarbe.bernstein)
-        .confirmationDialog(plan?.title ?? "Ausführen?", isPresented: $bestaetigen, titleVisibility: .visible) {
+        .rueckfrage(plan?.title ?? "Ausführen?", isPresented: $bestaetigen) {
             Button(plan?.confirmLabel ?? "Ausführen") {
                 if let plan {
                     Task {
@@ -656,7 +656,7 @@ struct ZentraleAnsicht: View {
             await hub.ladeEreignisse()
             await hub.ladeAutopilot()
         }
-        .confirmationDialog(plan?.title ?? "Ausführen?", isPresented: $bestaetigen, titleVisibility: .visible) {
+        .rueckfrage(plan?.title ?? "Ausführen?", isPresented: $bestaetigen) {
             Button(plan?.confirmLabel ?? "Ausführen") {
                 if let plan {
                     Task {
@@ -879,7 +879,7 @@ struct ProfilAnsicht: View {
                     Button("Fertig") { schliessen() }
                 }
             }
-            .confirmationDialog("Wirklich abmelden?", isPresented: $abmeldenFragen, titleVisibility: .visible) {
+            .rueckfrage("Wirklich abmelden?", isPresented: $abmeldenFragen) {
                 Button("Abmelden", role: .destructive) {
                     schliessen()
                     Task { await hub.abmelden() }

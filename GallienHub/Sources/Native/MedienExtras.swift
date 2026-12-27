@@ -179,7 +179,7 @@ struct WiedergabeKarte: View {
             }
         }
         .glasKarte()
-        .confirmationDialog("Wiedergabe von \(wiedergabe.user ?? "dieser Person") beenden?", isPresented: $stoppen, titleVisibility: .visible) {
+        .rueckfrage("Wiedergabe von \(wiedergabe.user ?? "dieser Person") beenden?", isPresented: $stoppen) {
             Button("Beenden", role: .destructive) {
                 Task {
                     if await hub.aktion("/api/media/now-playing/\(wiedergabe.id)/stop", erfolg: "Wiedergabe beendet.") {
@@ -536,9 +536,9 @@ struct AufraeumenAnsicht: View {
         }
         .task { await laden() }
         .refreshable { await laden() }
-        .confirmationDialog("„\(loeschen?.title ?? "")“ löschen?",
+        .rueckfrage("„\(loeschen?.title ?? "")“ löschen?",
                             isPresented: Binding(get: { loeschen != nil }, set: { if !$0 { loeschen = nil } }),
-                            titleVisibility: .visible, presenting: loeschen) { eintrag in
+                            presenting: loeschen) { eintrag in
             Button("Samt allen Dateien löschen", role: .destructive) {
                 Task { await entferne(eintrag) }
             }

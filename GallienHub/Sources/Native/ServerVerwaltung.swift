@@ -51,8 +51,8 @@ struct ServerVerwaltung: View {
                 try? await Task.sleep(for: .seconds(laeuft ? 3 : 20))
             }
         }
-        .confirmationDialog(frage?.titel ?? "", isPresented: Binding(get: { frage != nil }, set: { if !$0 { frage = nil } }),
-                            titleVisibility: .visible, presenting: frage) { frage in
+        .rueckfrage(frage?.titel ?? "", isPresented: Binding(get: { frage != nil }, set: { if !$0 { frage = nil } }),
+                            presenting: frage) { frage in
             Button(frage.titel, role: frage.gefaehrlich ? .destructive : nil) {
                 Task { await starte(frage.aufgabe, frage.argument) }
             }

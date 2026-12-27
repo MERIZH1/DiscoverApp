@@ -44,7 +44,10 @@ final class GallienHubUITests: XCTestCase {
         let loeschen = app.buttons["Löschen"].firstMatch
         XCTAssertTrue(loeschen.waitForExistence(timeout: 4), "Wischen zeigt kein Löschen")
         loeschen.tap()
-        XCTAssertTrue(app.buttons["Samt allen Dateien löschen"].waitForExistence(timeout: 4), "Rückfrage fehlt")
+        let frage = app.alerts["„Der lange Sommer“ löschen?"]
+        XCTAssertTrue(frage.waitForExistence(timeout: 4), "Rückfrage fehlt")
+        XCTAssertTrue(frage.buttons["Samt allen Dateien löschen"].exists)
+        frage.buttons["Abbrechen"].tap()
         XCTAssertTrue(zeile.exists, "Zeile verschwindet schon vor der Rückfrage")
     }
 
@@ -82,9 +85,10 @@ final class GallienHubUITests: XCTestCase {
         let kopieren = app.buttons["Ideen zu Gallien Hub kopieren"]
         XCTAssertTrue(kopieren.waitForExistence(timeout: 15), "Ideen fehlen")
         kopieren.tap()
-        let meldung = app.staticTexts["2 Ideen kopiert."].firstMatch
-        XCTAssertTrue(meldung.waitForExistence(timeout: 3), "Meldung fehlt im Blatt")
-        XCTAssertTrue(meldung.isHittable, "Meldung liegt hinter dem Blatt")
+        // Dieselbe Meldung steht auch in der App darunter; eine davon muss vorn liegen.
+        let meldungen = app.staticTexts.matching(identifier: "2 Ideen kopiert.")
+        XCTAssertTrue(meldungen.firstMatch.waitForExistence(timeout: 3), "Meldung fehlt im Blatt")
+        XCTAssertTrue(meldungen.allElementsBoundByIndex.contains { $0.isHittable }, "Meldung liegt hinter dem Blatt")
     }
 
     @MainActor
@@ -114,7 +118,9 @@ final class GallienHubUITests: XCTestCase {
         var versuche = 0
         while !knopf.exists || !knopf.isHittable, versuche < 8 { app.swipeUp(); versuche += 1 }
         knopf.tap()
-        XCTAssertTrue(app.staticTexts["Bazarr neu starten?"].waitForExistence(timeout: 5), "Rückfrage beim Dienst erscheint nicht")
+        let frage = app.alerts["Bazarr neu starten?"]
+        XCTAssertTrue(frage.waitForExistence(timeout: 5), "Rückfrage beim Dienst erscheint nicht")
+        XCTAssertTrue(frage.buttons["Abbrechen"].exists, "Abbrechen fehlt")
     }
 
     @MainActor
