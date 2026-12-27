@@ -101,6 +101,13 @@ struct HeimnetzAbschnitt: View {
                 name = geraet.name ?? ""
                 benennen = geraet
             }
+            if hub.pc?.mac?.lowercased() != geraet.mac.lowercased() {
+                Button("Als mein PC festlegen", systemImage: "desktopcomputer") {
+                    Task {
+                        if await hub.aktion("/api/pc", methode: "PUT", body: ["mac": geraet.mac, "name": geraet.name ?? ""]) { await hub.ladePC() }
+                    }
+                }
+            }
             Button("IP kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = geraet.ip }
             Button("MAC kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = geraet.mac }
         }

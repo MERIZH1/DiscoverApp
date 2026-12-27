@@ -49,6 +49,8 @@ struct TitelDaten: Decodable {
         let hasFile: Bool?
         let monitored: Bool?
         let file: Datei?
+        /// Gesetzt, wenn die Folge in Jellyfin liegt.
+        let jellyfin: JellyfinStand?
 
         var kennung: String { String(format: "S%02dE%02d", season, episode) }
         var datum: Date? { airDate.flatMap { try? Date($0, strategy: .iso8601) } }
@@ -219,7 +221,7 @@ struct TitelDetail: View {
     private var wunsch: MedienWunsch? {
         // Frischer Stand aus der Wunschliste, falls inzwischen neu geladen.
         guard let alt = modell.ziel.wunsch else { return nil }
-        return hub.wuensche.first { $0.requestId == alt.requestId && $0.arrId == alt.arrId } ?? alt
+        return hub.wuensche.first { $0.source == alt.source && $0.arrId == alt.arrId } ?? alt
     }
 
     var body: some View {
@@ -347,7 +349,7 @@ struct TitelDetail: View {
                 ArbeitsKnopf {
                     await hub.oeffneInJellyfin(stand, titel: daten.title ?? modell.ziel.titel)
                 } label: {
-                    Label(stand.started == true && stand.played != true ? "In Jellyfin weiterschauen" : "In Jellyfin anschauen",
+                    Label(stand.started == true && stand.played != true ? "In Jellyfin weiterschauen" : "In Jellyfin ansehen",
                           systemImage: "play.fill")
                         .font(.body.weight(.semibold))
                 }
@@ -371,13 +373,16 @@ struct TitelDetail: View {
 
     @ViewBuilder
     private func wunschStand(_ wunsch: MedienWunsch) -> some View {
+        let live = hub.live(wunsch)
         Section("Wunsch") {
             VStack(alignment: .leading, spacing: 4) {
-                Label(wunsch.stage?.label ?? "Unbekannt", systemImage: "circle.fill")
+                Label(live?.text ?? wunsch.stage?.label ?? "Unbekannt", systemImage: "circle.fill")
                     .labelStyle(PunktLabel())
-                    .font(.headline)
+                    .font(.headline.monospacedDigit())
                     .foregroundStyle(HubFarbe.ton(wunsch.ton))
-                if let detail = wunsch.stage?.detail, !detail.isEmpty {
+                if let anteil = live?.anteil {
+                    LiveBalken(anteil: anteil)
+                } else if let detail = wunsch.stage?.detail, !detail.isEmpty {
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -632,8 +637,13 @@ struct StaffelAnsicht: View {
 
                 Section("Folgen") {
                     ForEach(folgen) { folge in
-                        FolgenZeile(folge: folge)
-                            .contextMenu { if hub.istAdmin { menue(folge) } }
+                        FolgenZeile(folge: folge) { stand in await ansehen(folge, stand) }
+                            .contextMenu {
+                                if let stand = folge.jellyfin, stand.id != nil {
+                                    Button { Task { await ansehen(folge, stand) } } label: { Label("In Jellyfin ansehen", systemImage: "play.fill") }
+                                }
+                                if hub.istAdmin { menue(folge) }
+                            }
                             .swipeActions(edge: .trailing) {
                                 if hub.istAdmin, folge.aired == true {
                                     Button { Task { await modell.befehl(hub, "search", folgen: [folge.id]) } } label: {
@@ -667,6 +677,10 @@ struct StaffelAnsicht: View {
         }
     }
 
+    private func ansehen(_ folge: TitelDaten.Folge, _ stand: JellyfinStand) async {
+        await hub.oeffneInJellyfin(stand, titel: folge.title ?? folge.kennung)
+    }
+
     @ViewBuilder
     private func menue(_ folge: TitelDaten.Folge) -> some View {
         if folge.aired == true {
@@ -692,6 +706,7 @@ struct StaffelAnsicht: View {
 
 private struct FolgenZeile: View {
     let folge: TitelDaten.Folge
+    let ansehen: (JellyfinStand) async -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -706,7 +721,18 @@ private struct FolgenZeile: View {
                 Text(unterzeile).font(.caption).foregroundStyle(farbe == HubFarbe.rot ? HubFarbe.rot : .secondary)
             }
             Spacer(minLength: 6)
-            Image(systemName: symbol).foregroundStyle(farbe)
+            if let stand = folge.jellyfin, stand.id != nil {
+                ArbeitsKnopf(stil: .anstelle) {
+                    await ansehen(stand)
+                } label: {
+                    Image(systemName: "play.fill").font(.footnote).frame(width: 22, height: 22)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("\(folge.kennung) in Jellyfin ansehen")
+            } else {
+                Image(systemName: symbol).foregroundStyle(farbe)
+            }
         }
         .opacity(folge.monitored == false && folge.hasFile != true ? 0.55 : 1)
     }
@@ -726,7 +752,8 @@ private struct FolgenZeile: View {
     private var unterzeile: String {
         let datum = folge.datum?.formatted(date: .abbreviated, time: .omitted)
         if folge.hasFile == true {
-            return [datum, folge.file?.kurz].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            let gesehen = folge.jellyfin?.played == true ? "Gesehen" : folge.jellyfin?.started == true ? "Angefangen" : nil
+            return [gesehen, datum, folge.file?.kurz].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         }
         if folge.aired != true { return datum.map { "Kommt am \($0)" } ?? "Noch nicht gesendet" }
         return [datum, folge.monitored == true ? "Fehlt" : "Fehlt · nicht überwacht"].compactMap { $0 }.joined(separator: " · ")

@@ -21,7 +21,13 @@ struct SuchAnsicht: View {
 
     private var wuensche: [MedienWunsch] {
         guard !begriff.isEmpty else { return [] }
-        return (hub.medien?.items ?? []).filter { $0.titel.localizedCaseInsensitiveContains(begriff) }
+        return (hub.medien?.items ?? []).filter { $0.namen.contains { $0.localizedCaseInsensitiveContains(begriff) } }
+    }
+
+    /// Ohne das, was darüber schon unter den eigenen Wünschen steht.
+    private var weitere: [Fundstueck] {
+        let gezeigt = Set(wuensche.prefix(6).map { "\($0.mediaType ?? "x")-\($0.tmdbId ?? 0)" })
+        return funde.filter { !gezeigt.contains($0.id) }
     }
 
     private struct Ziel: Identifiable {
@@ -76,9 +82,9 @@ struct SuchAnsicht: View {
                     .glasZeile()
                 }
 
-                if !funde.isEmpty {
-                    Section("Neu anfragen") {
-                        ForEach(funde.prefix(8)) { fund in
+                if !weitere.isEmpty {
+                    Section("Filme und Serien") {
+                        ForEach(weitere.prefix(12)) { fund in
                             if fund.known == true {
                                 NavigationLink { TitelNachTmdb(fund: fund) } label: { FundZeile(fund: fund, angefragt: false) }
                             } else if fund.istSerie {

@@ -66,6 +66,15 @@ struct DemoTransport: HubTransport {
                                ["name": "Authentik", "container": "authentik", "bytes": 910_000_000]],
                     "summary": ["cpu_avg": 14.2, "cpu_max": 63.0, "memory_avg": 41.0, "memory_max": 44.0, "temperature_avg": 47.0, "temperature_max": 58.0]]
         case "/api/integrations/sabnzbd": return downloads()
+        case "/api/pc":
+            return ["configured": true, "available": true, "name": "Schreibtisch-PC", "mac": "02:00:00:00:00:07", "ip": "192.168.2.44", "online": false, "starting": false]
+        case "/api/ideas":
+            return ["projects": ["Gallien Hub", "Webseite", "Sonstiges"], "open": 3, "ideas": [
+                ["id": "i1", "text": "Widget mit den nächsten Folgen", "project": "Gallien Hub", "by": "alex", "created_at": jetzt - 1_800, "done_at": NSNull()],
+                ["id": "i2", "text": "Plakate größer zeigen, wenn das iPad quer liegt", "project": "Gallien Hub", "by": "alex", "created_at": jetzt - 90_000, "done_at": NSNull()],
+                ["id": "i3", "text": "Startseite kürzen", "project": "Webseite", "by": "alex", "created_at": jetzt - 200_000, "done_at": NSNull()],
+                ["id": "i4", "text": "Dunkles Design", "project": "Webseite", "by": "alex", "created_at": jetzt - 400_000, "done_at": jetzt - 50_000],
+            ] as [[String: Any]]]
         case "/api/files": return dateien(abfrage["path"] ?? "")
         case "/api/files/search":
             return ["entries": [Self.datei("Meine Dateien/Rezepte/Pizzateig.pdf", 240_000, "pdf", vor: 9)], "truncated": false]
@@ -372,11 +381,16 @@ struct DemoTransport: HubTransport {
                 "count": 2, "speed": "38.4 M", "speed_kbps": 39_321.0, "time_left": "0:04:12", "size_left": "9.6 GB",
                 "paused": false, "status": "Downloading", "disk_free_gb": 2_288.0,
                 "jobs": [
-                    ["name": "Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264", "category": "tv", "status": "Downloading",
+                    ["id": "a", "title": "Leuchtfeuer", "subtitle": "S3 E4 · Nebelhorn", "target": ["source": "sonarr", "arr_id": 36],
+                     "name": "Leuchtfeuer.S03E04.German.DL.1080p.WEB.h264", "category": "tv", "status": "Downloading",
                      "percentage": 64.0, "size_left": "1.2 GB", "time_left": "0:00:31"],
                     ["name": "Der.stille.Hafen.2025.German.DL.2160p.UHD.BluRay.x265", "category": "movies", "status": "Queued",
                      "percentage": 0.0, "size_left": "8.4 GB", "time_left": "0:03:41"],
                 ],
+            ],
+            "processing": [
+                ["id": "b", "title": "Polarnacht", "subtitle": "S4 E1 · Eisgang", "name": "Polarnacht.S04E01.German.DL.1080p.WEB.h264",
+                 "phase": "extracting", "label": "Wird entpackt", "progress": 62.0, "target": ["source": "sonarr", "arr_id": 21]],
             ],
             "history": [
                 ["name": "Leuchtfeuer.S03E03.German.DL.1080p.WEB.h264", "status": "Completed", "category": "tv", "size": "1.9 GB", "completed": jetzt - 1_500],
@@ -533,6 +547,7 @@ struct DemoTransport: HubTransport {
                 return ["id": n * 100 + e, "season": n, "episode": e, "title": "Kapitel \(e)",
                         "air_date": gesendet ? "202\(3 + n)-0\(min(e, 9))-1\(e % 9)T20:15:00Z" : "2027-03-0\(min(e, 9))T20:15:00Z",
                         "aired": gesendet, "has_file": da, "monitored": true,
+                        "jellyfin": da ? ["id": "0123456789abcdef0123456789abcdef", "played": n == 1, "started": n == 1, "percent": n == 1 ? 100.0 : 0.0] as [String: Any] : NSNull(),
                         "file": da ? ["quality": "WEBDL-1080p", "size": 2_100_000_000] as [String: Any] : NSNull()]
             }
             return ["season": n, "label": "Staffel \(n)", "monitored": true, "aired": n < 3 ? 8 : 0, "total": 8,

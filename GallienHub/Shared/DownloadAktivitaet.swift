@@ -18,5 +18,7 @@ struct DownloadAktivitaet: ActivityAttributes {
         var beginn: Date?
         var ende: Date?
         var abgeschlossen: Bool
+        /// „Wird entpackt“ und Ähnliches, sobald nichts mehr lädt.
+        var phase: String?
     }
 }

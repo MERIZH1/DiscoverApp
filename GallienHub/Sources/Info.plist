@@ -37,6 +37,11 @@
 	<array>
 		<string>com.gallien.hub.refresh</string>
 	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>swiftfin</string>
+		<string>org.jellyfin.expo</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>

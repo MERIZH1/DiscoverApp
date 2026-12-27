@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UIKit
 import WidgetKit
 
 enum Bereich: Hashable {
@@ -100,6 +101,7 @@ final class HubStore {
     }
     var hinweis: Hinweis?
     var medienAbschnitt = 0
+    var ideenOffen = false
     var diensteAbschnitt = 0
 
     var bootstrap: Bootstrap?
@@ -173,7 +175,25 @@ final class HubStore {
     func wunsch(zuRelease name: String) -> MedienWunsch? {
         let schluessel = ReleaseName.schluessel(ReleaseName(name).titel)
         guard !schluessel.isEmpty else { return nil }
-        return wuensche.first { ReleaseName.schluessel($0.titel) == schluessel }
+        return wuensche.first { $0.namen.contains { ReleaseName.schluessel($0) == schluessel } }
+    }
+
+    /// Was ein Wunsch in dieser Sekunde macht: „Lädt · 42 %“, „Wird entpackt · 80 %“.
+    func live(_ wunsch: MedienWunsch) -> (text: String, anteil: Double?)? {
+        func passt(_ ziel: Downloads.Ziel?) -> Bool {
+            ziel?.arrId != nil && ziel?.arrId == wunsch.arrId && ziel?.source == wunsch.source
+        }
+        if let auftrag = downloads?.queue?.jobs?.first(where: { passt($0.target) }) {
+            let wort = downloads?.queue?.paused == true ? "Pausiert" : DownloadListe.status(auftrag.status)
+            guard let prozent = auftrag.percentage, prozent > 0 else { return (wort, nil) }
+            return ("\(wort) · \(Int(prozent)) %", prozent / 100)
+        }
+        if let arbeit = downloads?.verarbeitet.first(where: { passt($0.target) }) {
+            let wort = arbeit.label ?? "Wird verarbeitet"
+            guard let prozent = arbeit.progress else { return (wort, nil) }
+            return ("\(wort) · \(Int(prozent)) %", prozent / 100)
+        }
+        return nil
     }
 
     // MARK: - Grundlagen
@@ -385,11 +405,12 @@ final class HubStore {
         async let f: Void = ladeZuletzt()
         async let g: Void = ladeWiedergaben()
         async let h: Void = ladeTermine()
+        async let i: Void = ladePC()
         // Nach einer Offline-Phase auch die Sitzungsdaten (CSRF) erneuern.
         if offlineStand != nil, !demo, let frisch: Bootstrap = try? await laden("/api/bootstrap") {
             bootstrap = frisch
         }
-        _ = await (a, b, c, d, e, f, g, h)
+        _ = await (a, b, c, d, e, f, g, h, i)
         await aktualisiereWidget()
         await sendeAbsturzberichte()
     }
@@ -493,9 +514,52 @@ final class HubStore {
 
     func ladeDownloads() async {
         if let werte: Downloads = await still({ try await laden("/api/integrations/sabnzbd") }) {
-            downloads = werte
-            if !demo { DownloadAnzeige.aktualisiere(werte) }
+            uebernehmen(werte)
         }
+    }
+
+    private func uebernehmen(_ werte: Downloads) {
+        let vorher = downloads?.kennungen
+        downloads = werte
+        if !demo { DownloadAnzeige.aktualisiere(werte) }
+        // Etwas kam dazu oder ist einen Schritt weiter: Wunschliste nachziehen.
+        if let vorher, vorher != werte.kennungen { Task { await ladeMedien(neu: true) } }
+    }
+
+    /// Hält die Downloads aktuell, solange die App offen ist: jede Sekunde,
+    /// wenn man sie gerade sieht und etwas läuft, sonst gemächlich.
+    func verfolgeDownloads() async {
+        while !Task.isCancelled {
+            let sichtbar = bereich == .start || bereich == .medien
+            let pause: Double = sichtbar ? (downloads?.bewegt == true ? 1 : 3) : 10
+            try? await Task.sleep(for: .seconds(pause))
+            guard !Task.isCancelled, !demo, anmeldung == .bereit else { continue }
+            if let werte: Downloads = try? await frisch("/api/integrations/sabnzbd") { uebernehmen(werte) }
+        }
+    }
+
+    // MARK: - PC
+
+    var pc: PCStand?
+
+    func ladePC() async {
+        guard istAdmin else { return }
+        if let stand: PCStand = try? await frisch("/api/pc") { pc = stand }
+    }
+
+    /// Weckt den PC und bleibt dran, bis er antwortet.
+    func pcStarten() async {
+        guard await aktion("/api/pc/wake") else { return }
+        for _ in 0..<60 {
+            await ladePC()
+            if pc?.online == true {
+                zeige("\(pc?.name ?? "PC") ist an.")
+                return
+            }
+            try? await Task.sleep(for: .seconds(3))
+            if Task.isCancelled { return }
+        }
+        zeige("\(pc?.name ?? "PC") hat nicht geantwortet.", fehler: true)
     }
 
     /// Ohne Zwischenspeicher: Eine alte „läuft gerade“-Liste wäre falsch.
@@ -667,6 +731,8 @@ final class HubStore {
         case "ordner": bereich = .server; dateienZiel = DateiWeg.eigene
         case "papierkorb": bereich = .server; dateienZiel = DateiWeg.papierkorb
         case "zentrale": zentraleOffen = true
+        case "ideen": bereich = .start; ideenOffen = true
+        case "titel": bereich = .start; startPfad = NavigationPath([TitelZiel(quelle: "sonarr", arrId: 7, titel: "Leuchtfeuer")])
         case "neustart": neustartSeit = .now.addingTimeInterval(-47); neustartPhase = .hoch
         case "anmeldung": anmeldung = .abgemeldet
         default: break
@@ -675,11 +741,23 @@ final class HubStore {
 
     // MARK: - Dienste öffnen
 
-    /// Öffnet einen Titel direkt auf seiner Jellyfin-Seite, angemeldet.
-    /// Die Jellyfin-Apps fürs iPhone bieten keinen Link auf einen einzelnen
-    /// Titel — deshalb im Browser der App, wo „Abspielen“ sofort geht.
+    private struct AppSprung: Decodable { let url: String? }
+
+    /// Öffnet einen Titel oder eine Folge in der Jellyfin-App. Swiftfin kennt
+    /// Links auf Titel. Der offiziellen App sagt der Server, was sie zeigen
+    /// soll, sobald sie sich meldet. Ohne App: im Browser des Hubs.
     func oeffneInJellyfin(_ stand: JellyfinStand, titel: String) async {
         guard let item = stand.id else { return }
+        let app = JellyfinApp.gewaehlt
+        if !demo, app != .hub {
+            do {
+                let sprung: AppSprung = try await senden("/api/media/jellyfin/show", body: ["item": item, "app": app.rawValue])
+                if let url = sprung.url.flatMap({ URL(string: $0) }), await UIApplication.shared.open(url) { return }
+            } catch {
+                zeige(error.localizedDescription, fehler: true)
+                return
+            }
+        }
         if container.isEmpty { await ladeContainer() }
         let kandidaten = container.filter { ($0.name ?? "").lowercased().contains("jellyfin") }
         guard let dienst = kandidaten.first(where: { $0.name?.lowercased() == "jellyfin" }) ?? kandidaten.first else {

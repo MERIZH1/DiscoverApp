@@ -155,10 +155,23 @@ struct WunschListe: View {
     }
 }
 
+/// Fortschritt, der zwischen zwei Abfragen gleichmäßig weiterläuft.
+struct LiveBalken: View {
+    let anteil: Double
+
+    var body: some View {
+        ProgressView(value: min(max(anteil, 0), 1))
+            .tint(HubFarbe.akzent)
+            .animation(.linear(duration: 1), value: anteil)
+    }
+}
+
 struct WunschZeile: View {
+    @Environment(HubStore.self) private var hub
     let wunsch: MedienWunsch
 
     var body: some View {
+        let live = hub.live(wunsch)
         HStack(spacing: 12) {
             Plakat(adresse: wunsch.plakat, titel: wunsch.titel, serie: wunsch.istSerie, breite: 42)
             VStack(alignment: .leading, spacing: 5) {
@@ -166,10 +179,14 @@ struct WunschZeile: View {
                     Text(wunsch.titel).font(.body.weight(.semibold)).lineLimit(1)
                     if let jahr = wunsch.year { Text(String(jahr)).font(.caption).foregroundStyle(.secondary) }
                 }
-                Text(wunsch.stage?.label ?? "Unbekannt")
-                    .font(.caption.weight(.semibold))
+                Text(live?.text ?? wunsch.stage?.label ?? "Unbekannt")
+                    .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(HubFarbe.ton(wunsch.ton))
-                StufenLeiste(schritt: wunsch.stage?.step ?? 0, farbe: HubFarbe.ton(wunsch.ton))
+                if let anteil = live?.anteil {
+                    LiveBalken(anteil: anteil).frame(maxWidth: 160)
+                } else {
+                    StufenLeiste(schritt: wunsch.stage?.step ?? 0, farbe: HubFarbe.ton(wunsch.ton))
+                }
             }
         }
         .padding(.vertical, 3)
@@ -757,12 +774,17 @@ struct DownloadListe: View {
     var body: some View {
         let queue = hub.downloads?.queue
         let pausiert = queue?.paused == true
+        let verarbeitet = hub.downloads?.verarbeitet ?? []
+        let nurVerarbeitung = (queue?.count ?? 0) == 0 && !verarbeitet.isEmpty
         List {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(pausiert ? "Pausiert" : (queue?.count ?? 0) == 0 ? "Alles geladen" : "\(queue?.speed ?? "0 ")B/s")
-                            .font(.largeTitle.weight(.bold).monospacedDigit())
+                        Text(nurVerarbeitung ? (verarbeitet.first?.label ?? "Wird entpackt") : pausiert ? "Pausiert"
+                             : (queue?.count ?? 0) == 0 ? "Alles geladen" : "\(queue?.speed ?? "0 ")B/s")
+                            .font((nurVerarbeitung ? Font.title : .largeTitle).weight(.bold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                             .contentTransition(.numericText())
                         Spacer()
                         ArbeitsKnopf(stil: .anstelle) {
@@ -786,17 +808,41 @@ struct DownloadListe: View {
             }
             .glasZeile()
 
+            if !verarbeitet.isEmpty {
+                Section("Entpacken & Einsortieren") {
+                    ForEach(Array(verarbeitet.enumerated()), id: \.offset) { _, arbeit in
+                        DownloadZeile(name: arbeit.name ?? "Download", titel: arbeit.title, unter: arbeit.subtitle, plakat: arbeit.poster) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                if let prozent = arbeit.progress { LiveBalken(anteil: prozent / 100) }
+                                HStack(spacing: 6) {
+                                    if arbeit.haengt {
+                                        Image(systemName: "hand.raised.fill").foregroundStyle(HubFarbe.bernstein)
+                                    } else if arbeit.progress == nil {
+                                        ProgressView().controlSize(.mini)
+                                    }
+                                    Text(arbeit.label ?? "Wird verarbeitet")
+                                    Spacer()
+                                    if let prozent = arbeit.progress { Text("\(Int(prozent)) %").monospacedDigit() }
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .glasZeile()
+            }
+
             if let jobs = queue?.jobs, !jobs.isEmpty {
                 Section("Warteschlange") {
                     ForEach(Array(jobs.enumerated()), id: \.offset) { _, auftrag in
-                        DownloadZeile(name: auftrag.name ?? "Download") {
+                        DownloadZeile(name: auftrag.name ?? "Download", titel: auftrag.title, unter: auftrag.subtitle, plakat: auftrag.poster) {
                             VStack(alignment: .leading, spacing: 5) {
-                                ProgressView(value: min(max((auftrag.percentage ?? 0) / 100, 0), 1))
-                                    .tint(HubFarbe.akzent)
+                                LiveBalken(anteil: (auftrag.percentage ?? 0) / 100)
                                 HStack {
                                     Text(Self.status(auftrag.status))
                                     Spacer()
-                                    Text("\(Int(auftrag.percentage ?? 0)) % · noch \(auftrag.sizeLeft ?? "–")")
+                                    Text("\((auftrag.percentage ?? 0).formatted(.number.precision(.fractionLength(1)))) % · noch \(auftrag.sizeLeft ?? "–")")
                                         .monospacedDigit()
                                 }
                                 .font(.caption2)
@@ -812,7 +858,7 @@ struct DownloadListe: View {
                 Section("Zuletzt fertig") {
                     ForEach(Array(verlauf.prefix(15).enumerated()), id: \.offset) { _, eintrag in
                         let geklappt = eintrag.status == "Completed"
-                        DownloadZeile(name: eintrag.name ?? "Download", klein: true) {
+                        DownloadZeile(name: eintrag.name ?? "Download", titel: eintrag.title, unter: eintrag.subtitle, plakat: eintrag.poster, klein: true) {
                             Label {
                                 Text(geklappt ? "\(eintrag.size ?? "") · \(Format.vor(eintrag.completed))" : "Fehlgeschlagen · \(Format.vor(eintrag.completed))")
                             } icon: {
@@ -833,12 +879,7 @@ struct DownloadListe: View {
             }
         }
         .refreshable { await hub.ladeDownloads() }
-        .task {
-            while !Task.isCancelled {
-                await hub.ladeDownloads()
-                try? await Task.sleep(for: .seconds(4))
-            }
-        }
+        .task { await hub.ladeDownloads() }
     }
 }
 
@@ -866,20 +907,32 @@ extension DownloadListe {
 struct DownloadZeile<Unten: View>: View {
     @Environment(HubStore.self) private var hub
     let name: String
+    /// Vom Server, sobald Radarr/Sonarr den Auftrag kennen.
+    var titel: String?
+    var unter: String?
+    var plakat: String?
     var klein = false
     @ViewBuilder let unten: Unten
+
+    private func zweiteZeile(_ release: ReleaseName) -> String {
+        guard let unter, !unter.isEmpty else { return release.zusatz }
+        return ([unter] + release.merkmale).joined(separator: " · ")
+    }
 
     var body: some View {
         let release = ReleaseName(name)
         let wunsch = hub.wunsch(zuRelease: name)
+        let anzeige = titel ?? wunsch?.titel ?? release.titel
+        let zusatz = zweiteZeile(release)
         HStack(spacing: 12) {
-            Plakat(adresse: wunsch?.plakat, titel: wunsch?.titel ?? release.titel, serie: release.folge != nil, breite: klein ? 30 : 40)
+            Plakat(adresse: plakat.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } ?? wunsch?.plakat,
+                   titel: anzeige, serie: release.folge != nil, breite: klein ? 30 : 40)
             VStack(alignment: .leading, spacing: 3) {
-                Text(wunsch?.titel ?? release.titel)
+                Text(anzeige)
                     .font(klein ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
                     .lineLimit(1)
-                if !release.zusatz.isEmpty {
-                    Text(release.zusatz)
+                if !zusatz.isEmpty {
+                    Text(zusatz)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

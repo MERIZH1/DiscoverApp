@@ -191,7 +191,15 @@ struct VorfuehrTests {
         let dienste = try await laden("/api/containers", als: ContainerListe.self)
         #expect(!dienste.containers.isEmpty)
         _ = try await laden("/api/metrics/current", als: Messwerte.self)
-        _ = try await laden("/api/integrations/sabnzbd", als: Downloads.self)
+        let downloads = try await laden("/api/integrations/sabnzbd", als: Downloads.self)
+        #expect(downloads.aktiv == 3 && downloads.bewegt)
+        #expect(downloads.verarbeitet.first?.label == "Wird entpackt")
+        let ideen = try await laden("/api/ideas", als: IdeenStand.self)
+        #expect(ideen.ideas.filter { !$0.erledigt }.count == 3)
+        let pc = try await laden("/api/pc", als: PCStand.self)
+        #expect(pc.configured == true && pc.online == false)
+        let serie = try await laden("/api/media/title/sonarr/7", als: TitelDaten.self)
+        #expect(serie.seasons?.first?.episodes?.first?.jellyfin?.id != nil)
         _ = try await laden("/api/control/events", als: Ereignisse.self)
         let medien = try await laden("/api/media/pipeline", als: MedienUebersicht.self)
         #expect(!medien.items.isEmpty)
@@ -271,6 +279,15 @@ struct DirektsprungTests {
         hub.oeffne(link: URL(string: "gallienhub://updates")!)
         #expect(hub.bereich == .dienste)
         #expect(hub.diensteAbschnitt == 2)
+    }
+
+    @Test func wunschZeigtDenDownloadLive() async {
+        let hub = HubStore(demo: true)
+        await hub.starte()
+        let laedt = hub.wuensche.first { $0.titel == "Leuchtfeuer" }
+        #expect(laedt.flatMap { hub.live($0) }?.text == "Lädt · 64 %")
+        let entpackt = hub.wuensche.first { $0.titel == "Polarnacht" }
+        #expect(entpackt.flatMap { hub.live($0) }?.text == "Wird entpackt · 62 %")
     }
 
     @Test func dienstLinkOeffnetDieDetailseite() async {

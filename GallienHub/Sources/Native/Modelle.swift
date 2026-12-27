@@ -292,7 +292,17 @@ struct LastFenster: Decodable, Hashable {
 // MARK: - Downloads
 
 struct Downloads: Decodable {
+    /// Titelseite, zu der ein Download gehört.
+    struct Ziel: Decodable, Hashable {
+        let source: String?
+        let arrId: Int?
+    }
     struct Auftrag: Decodable, Hashable {
+        let id: String?
+        let title: String?
+        let subtitle: String?
+        let poster: String?
+        let target: Ziel?
         let name: String?
         let category: String?
         let status: String?
@@ -311,7 +321,26 @@ struct Downloads: Decodable {
         let diskFreeGb: Double?
         let jobs: [Auftrag]?
     }
+    /// Fertig geladen, wird noch geprüft, entpackt oder einsortiert.
+    struct Verarbeitung: Decodable, Hashable {
+        let id: String?
+        let title: String?
+        let subtitle: String?
+        let poster: String?
+        let target: Ziel?
+        let name: String?
+        let phase: String?
+        let label: String?
+        let progress: Double?
+
+        /// Wartet auf eine Freigabe, statt von selbst weiterzulaufen.
+        var haengt: Bool { phase == "blocked" }
+    }
     struct Verlauf: Decodable, Hashable {
+        let id: String?
+        let title: String?
+        let subtitle: String?
+        let poster: String?
         let name: String?
         let status: String?
         let category: String?
@@ -321,9 +350,17 @@ struct Downloads: Decodable {
     let available: Bool?
     let configured: Bool?
     let queue: Warteschlange?
+    let processing: [Verarbeitung]?
     let history: [Verlauf]?
 
-    var aktiv: Int { queue?.count ?? 0 }
+    var verarbeitet: [Verarbeitung] { processing ?? [] }
+    var aktiv: Int { (queue?.count ?? 0) + verarbeitet.count }
+    /// Bewegt sich gerade etwas? Dann fragt die App jede Sekunde nach.
+    var bewegt: Bool { ((queue?.count ?? 0) > 0 && queue?.paused != true) || verarbeitet.contains { !$0.haengt } }
+    /// Welche Aufträge gerade unterwegs sind — ändert sich das, ändert sich auch die Wunschliste.
+    var kennungen: Set<String> {
+        Set((queue?.jobs ?? []).compactMap(\.id) + verarbeitet.map { "\($0.id ?? "")-\($0.phase ?? "")" })
+    }
 }
 
 // MARK: - Zentrale
@@ -424,6 +461,9 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
     let arrId: Int?
     let tmdbId: Int?
     let title: String?
+    /// Name in Radarr/Sonarr und Originaltitel — zum Finden, nicht zum Anzeigen.
+    let alias: String?
+    let originalTitle: String?
     let year: Int?
     let mediaType: String?
     let source: String?
@@ -443,6 +483,7 @@ struct MedienWunsch: Decodable, Identifiable, Hashable {
 
     var id: String { "\(source ?? "-")-\(arrId ?? 0)-\(requestId ?? 0)-\(title ?? "")" }
     var titel: String { title ?? "Unbekannt" }
+    var namen: [String] { [title, alias, originalTitle].compactMap { $0 } }
     var istSerie: Bool { mediaType == "tv" }
     var ton: String { stage?.tone ?? "neutral" }
     var plakat: URL? { poster.flatMap { $0.hasPrefix("https://") ? URL(string: $0) : nil } }

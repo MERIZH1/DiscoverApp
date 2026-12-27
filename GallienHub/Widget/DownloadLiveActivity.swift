@@ -62,7 +62,7 @@ struct DownloadSperrbild: View {
     let stand: DownloadAktivitaet.ContentState
 
     static func symbol(_ stand: DownloadAktivitaet.ContentState) -> String {
-        stand.abgeschlossen ? "checkmark.circle.fill" : stand.pausiert ? "pause.circle.fill" : "arrow.down.circle.fill"
+        stand.abgeschlossen ? "checkmark.circle.fill" : stand.phase != nil ? "shippingbox.fill" : stand.pausiert ? "pause.circle.fill" : "arrow.down.circle.fill"
     }
 
     static func unterzeile(_ stand: DownloadAktivitaet.ContentState) -> String {
@@ -76,7 +76,7 @@ struct DownloadSperrbild: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(stand.abgeschlossen ? "Downloads fertig" : stand.pausiert ? "Downloads pausiert" : "Lädt herunter",
+                Label(stand.abgeschlossen ? "Downloads fertig" : stand.phase ?? (stand.pausiert ? "Downloads pausiert" : "Lädt herunter"),
                       systemImage: Self.symbol(stand))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(stand.abgeschlossen ? gruen : akzent)
@@ -126,6 +126,8 @@ struct DownloadRestzeit: View {
         } else if !stand.pausiert, let ende = stand.ende, ende > .now {
             Text(timerInterval: Date.now...ende, countsDown: true)
                 .multilineTextAlignment(.trailing)
+        } else if stand.phase != nil, stand.prozent <= 0 {
+            Text("…")
         } else {
             Text(kurz ? "\(Int(stand.prozent))%" : "\(Int(stand.prozent)) %")
         }

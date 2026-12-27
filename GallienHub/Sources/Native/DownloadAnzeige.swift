@@ -17,6 +17,18 @@ enum DownloadAnzeige {
             beendeAlle()
             return
         }
+        if (downloads?.queue?.count ?? 0) == 0, let arbeit = downloads?.verarbeitet.first(where: { !$0.haengt }) {
+            zeige(DownloadAktivitaet.ContentState(
+                titel: titel(arbeit.title, arbeit.subtitle, arbeit.name),
+                anzahl: downloads?.verarbeitet.count ?? 1,
+                prozent: arbeit.progress ?? 0,
+                tempo: "",
+                pausiert: false,
+                abgeschlossen: false,
+                phase: arbeit.label ?? "Wird entpackt"
+            ), veraltet: .now.addingTimeInterval(30 * 60))
+            return
+        }
         guard let schlange = downloads?.queue,
               let auftrag = schlange.jobs?.first,
               (schlange.count ?? schlange.jobs?.count ?? 0) > 0
@@ -29,6 +41,7 @@ enum DownloadAnzeige {
                 stand.beginn = nil
                 stand.ende = nil
                 stand.anzahl = 0
+                stand.phase = nil
                 let kennung = aktivitaet.id
                 let schluss = stand
                 Task { await beende(kennung, stand: schluss, nach: 15 * 60) }
@@ -48,7 +61,7 @@ enum DownloadAnzeige {
             beginn = jetzt.addingTimeInterval(-(gesamt - rest))
         }
         let stand = DownloadAktivitaet.ContentState(
-            titel: schoen(auftrag.name ?? "Download"),
+            titel: titel(auftrag.title, auftrag.subtitle, auftrag.name),
             anzahl: schlange.count ?? schlange.jobs?.count ?? 1,
             prozent: prozent,
             tempo: pausiert ? "" : (schlange.speed ?? ""),
@@ -57,8 +70,17 @@ enum DownloadAnzeige {
             ende: ende,
             abgeschlossen: false
         )
-        let veraltet = (ende ?? .now).addingTimeInterval(30 * 60)
+        zeige(stand, veraltet: (ende ?? .now).addingTimeInterval(30 * 60))
+    }
 
+    private static func titel(_ titel: String?, _ unter: String?, _ name: String?) -> String {
+        guard let titel, !titel.isEmpty else { return schoen(name ?? "Download") }
+        return [titel, unter ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Aktualisiert die laufende Anzeige oder legt eine neue an.
+    private static func zeige(_ stand: DownloadAktivitaet.ContentState, veraltet: Date) {
+        let laufende = Activity<DownloadAktivitaet>.activities
         if let aktivitaet = laufende.first(where: { !$0.content.state.abgeschlossen }) {
             guard wesentlichAnders(aktivitaet.content.state, stand) else { return }
             let kennung = aktivitaet.id
@@ -95,7 +117,7 @@ enum DownloadAnzeige {
 
     /// Nicht bei jedem Abruf neu zeichnen lassen — das System drosselt sonst.
     private static func wesentlichAnders(_ alt: DownloadAktivitaet.ContentState, _ neu: DownloadAktivitaet.ContentState) -> Bool {
-        if alt.titel != neu.titel || alt.anzahl != neu.anzahl || alt.pausiert != neu.pausiert { return true }
+        if alt.titel != neu.titel || alt.phase != neu.phase || alt.anzahl != neu.anzahl || alt.pausiert != neu.pausiert { return true }
         if abs(alt.prozent - neu.prozent) >= 2 { return true }
         switch (alt.ende, neu.ende) {
         case let (a?, b?): return abs(a.timeIntervalSince(b)) > 45

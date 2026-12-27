@@ -27,12 +27,13 @@ struct StartAnsicht: View {
                 VStack(alignment: .leading, spacing: 26) {
                     kopf
                     kennzahlen
+                    if let pc = hub.pc, pc.configured == true { PCKarte(pc: pc) }
                     if !hub.offeneEreignisse.isEmpty { aufmerksamkeit }
                     if !hub.wiedergaben.isEmpty { LaeuftGeradeAbschnitt() }
                     if !regalEintraege.isEmpty { medienRegal }
                     if !DemnaechstRegal.eintraege(hub.termine).isEmpty { DemnaechstRegal() }
                     favoriten
-                    if !hub.zuletzt.isEmpty { zuletzt }
+                    if !zuletztOhneFavoriten.isEmpty { zuletzt }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
@@ -44,6 +45,12 @@ struct StartAnsicht: View {
             .navigationTitle(begruessung)
             .refreshable { await hub.allesLaden(erzwingen: true) }
             .toolbar {
+                if hub.istAdmin {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { hub.ideenOffen = true } label: { Image(systemName: "lightbulb") }
+                            .accessibilityLabel("Ideen")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         hub.zentraleOffen = true
@@ -73,6 +80,7 @@ struct StartAnsicht: View {
             .navigationDestination(for: KalenderZiel.self) { _ in KalenderAnsicht() }
             .navigationDestination(for: AufraeumenZiel.self) { _ in AufraeumenAnsicht() }
             .sheet(isPresented: $profilOffen) { ProfilAnsicht() }
+            .sheet(isPresented: $hub.ideenOffen) { IdeenAnsicht() }
             .task {
                 var takt = 0
                 while !Task.isCancelled {
@@ -80,7 +88,10 @@ struct StartAnsicht: View {
                     await hub.ladeMesswerte()
                     takt += 1
                     // Alle zehn Sekunden: wer schaut gerade was.
-                    if takt.isMultiple(of: 2) { await hub.ladeWiedergaben() }
+                    if takt.isMultiple(of: 2) {
+                        await hub.ladeWiedergaben()
+                        await hub.ladePC()
+                    }
                 }
             }
         }
@@ -175,13 +186,21 @@ struct StartAnsicht: View {
                                unter: "\(Format.bytes(platte?.free)) frei",
                                symbol: "internaldrive", anteil: (platte?.percent ?? 0) / 100) { hub.bereich = .server }
                 KennzahlKachel(titel: "Downloads", wert: hub.downloads?.aktiv == 0 ? "Ruhig" : "\(hub.downloads?.aktiv ?? 0) aktiv",
-                               unter: hub.downloads?.queue?.speed.map { "\($0)B/s · \(hub.downloads?.queue?.timeLeft ?? "")" } ?? "Keine Warteschlange",
+                               unter: downloadZeile,
                                symbol: "arrow.down.circle", anteil: nil) {
                     hub.medienAbschnitt = 1
                     hub.bereich = .medien
                 }
             }
         }
+    }
+
+    private var downloadZeile: String {
+        if (hub.downloads?.queue?.count ?? 0) == 0, let arbeit = hub.downloads?.verarbeitet.first {
+            return [arbeit.label, arbeit.progress.map { "\(Int($0)) %" }].compactMap { $0 }.joined(separator: " · ")
+        }
+        guard hub.downloads?.aktiv ?? 0 > 0, let tempo = hub.downloads?.queue?.speed else { return "Keine Warteschlange" }
+        return "\(tempo)B/s · \(hub.downloads?.queue?.timeLeft ?? "")"
     }
 
     /// Eine Aussage für die Statuskarte — passt immer zu dem, was darunter steht.
@@ -220,16 +239,19 @@ struct StartAnsicht: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(regalEintraege) { wunsch in
+                        let live = hub.live(wunsch)
                         NavigationLink(value: wunsch) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Plakat(adresse: wunsch.plakat, titel: wunsch.titel, serie: wunsch.istSerie, breite: 104)
                                 Text(wunsch.titel)
                                     .font(.footnote.weight(.semibold))
                                     .lineLimit(1)
-                                Text(wunsch.neu ? "Neu" : (wunsch.stage?.label ?? ""))
-                                    .font(.caption2.weight(.semibold))
+                                Text(live?.text ?? (wunsch.neu ? "Neu" : (wunsch.stage?.label ?? "")))
+                                    .font(.caption2.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(HubFarbe.ton(wunsch.ton))
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                if let anteil = live?.anteil { LiveBalken(anteil: anteil) }
                             }
                             .frame(width: 104, alignment: .leading)
                         }
@@ -293,11 +315,16 @@ struct StartAnsicht: View {
 
     // MARK: Zuletzt
 
+    /// Favoriten stehen schon darüber — hier nur, was sonst noch offen war.
+    private var zuletztOhneFavoriten: [ZuletztGeoeffnet.Eintrag] {
+        hub.zuletzt.filter { !hub.favoriten.contains($0.containerName ?? "") }
+    }
+
     private var zuletzt: some View {
         VStack(alignment: .leading, spacing: 12) {
             AbschnittsTitel(titel: "Zuletzt geöffnet")
             VStack(spacing: 0) {
-                ForEach(Array(hub.zuletzt.prefix(4).enumerated()), id: \.offset) { index, eintrag in
+                ForEach(Array(zuletztOhneFavoriten.prefix(4).enumerated()), id: \.offset) { index, eintrag in
                     let dienst = hub.dienst(namens: eintrag.containerName)
                     Button {
                         if let dienst { Task { await hub.oeffne(dienst, mit: oeffnen) } }
@@ -315,7 +342,7 @@ struct StartAnsicht: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    if index < min(hub.zuletzt.count, 4) - 1 { Divider().opacity(0.4) }
+                    if index < min(zuletztOhneFavoriten.count, 4) - 1 { Divider().opacity(0.4) }
                 }
             }
             .padding(.horizontal, 16)
@@ -770,6 +797,11 @@ struct ProfilAnsicht: View {
                         Text("In der ntfy-App diesen Server und dieses Thema abonnieren.")
                     }
                     .glasZeile()
+                }
+
+                if JellyfinApp.auswahl.count > 1 {
+                    Section("Jellyfin") { JellyfinAppWahl() }
+                        .glasZeile()
                 }
 
                 Section("Mitteilungen") {

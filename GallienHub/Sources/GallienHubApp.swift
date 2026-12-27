@@ -26,6 +26,7 @@ struct GallienHubApp: App {
                 // Große Schrift ja, aber nur so groß, dass Kacheln lesbar bleiben.
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .task { await hub.starte() }
+                .task { await hub.verfolgeDownloads() }
                 .onOpenURL { hub.oeffne(link: $0) }
                 .onContinueUserActivity(CSSearchableItemActionType) { aktivitaet in
                     if let link = Spotlight.link(fuer: aktivitaet) { hub.oeffne(link: link) }
