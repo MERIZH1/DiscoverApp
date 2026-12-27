@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 // MARK: - Farben
@@ -131,25 +132,139 @@ extension View {
     }
 }
 
-/// Beim Wischen rückt die Zeile zur Seite; ihre freie Kante wird dann rund
-/// statt mitten im Bild gerade abgeschnitten.
+/// Beim Wischen rückt die Zeile zur Seite; dann bekommt sie runde Ecken,
+/// statt mitten im Bild gerade abgeschnitten zu sein.
 private struct ZeilenGrund: View {
-    /// -1 nach links gewischt, 1 nach rechts, 0 in Ruhe.
-    @State private var gewischt = 0
+    @State private var gewischt = false
 
     var body: some View {
         Color.white.opacity(0.07)
-            .clipShape(.rect(topLeadingRadius: gewischt > 0 ? 24 : 0,
-                             bottomLeadingRadius: gewischt > 0 ? 24 : 0,
-                             bottomTrailingRadius: gewischt < 0 ? 24 : 0,
-                             topTrailingRadius: gewischt < 0 ? 24 : 0))
-            .onGeometryChange(for: Int.self) { zeile in
-                guard let liste = zeile.bounds(of: .scrollView) else { return 0 }
-                if liste.minX > 1 { return -1 }
-                return liste.maxX < zeile.size.width - 1 ? 1 : 0
-            } action: { neu in
-                withAnimation(.snappy(duration: 0.2)) { gewischt = neu }
-            }
+            .clipShape(.rect(cornerRadius: gewischt ? 24 : 0, style: .continuous))
+            .background { WischMelder(gewischt: $gewischt) }
+    }
+}
+
+/// SwiftUI verrät nicht, ob eine Listenzeile gerade weggewischt ist. Die Zelle darunter schon.
+private struct WischMelder: UIViewRepresentable {
+    @Binding var gewischt: Bool
+
+    func makeUIView(context: Context) -> WischFuehler { WischFuehler() }
+
+    func updateUIView(_ fuehler: WischFuehler, context: Context) {
+        let ziel = $gewischt
+        fuehler.melde = { neu in
+            withAnimation(.snappy(duration: 0.2)) { ziel.wrappedValue = neu }
+        }
+    }
+}
+
+private final class WischFuehler: UIView {
+    var melde: (@MainActor (Bool) -> Void)?
+    private weak var zelle: UICollectionViewCell?
+    private var beobachter: [NSKeyValueObservation] = []
+    private var zuletzt = false
+    private var nachpruefung: Task<Void, Never>?
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("nicht vorgesehen") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        verbinde()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        verbinde()
+    }
+
+    private func verbinde() {
+        guard window != nil else {
+            beobachter = []
+            zelle = nil
+            setze(false)
+            return
+        }
+        if let zelle, isDescendant(of: zelle) { return }
+        beobachter = []
+        var sicht = superview
+        while let hier = sicht, !(hier is UICollectionViewCell) { sicht = hier.superview }
+        guard let gefunden = sicht as? UICollectionViewCell else {
+            zelle = nil
+            WischProtokoll.notiere("keine Zelle gefunden")
+            return
+        }
+        zelle = gefunden
+        WischWache.an(gefunden).fuehler = self
+        beobachter = [
+            gefunden.layer.observe(\.position) { [weak self] _, _ in Task { @MainActor [weak self] in self?.pruefe("Lage") } },
+            gefunden.layer.observe(\.transform) { [weak self] _, _ in Task { @MainActor [weak self] in self?.pruefe("Verschiebung") } },
+        ]
+        pruefe("Start")
+    }
+
+    func pruefe(_ anlass: String) {
+        guard let zelle else { return setze(false) }
+        let neu = zelle.configurationState.isSwiped || istVerschoben(zelle)
+        if neu != zuletzt {
+            WischProtokoll.notiere("\(anlass): isSwiped \(zelle.configurationState.isSwiped), verschoben \(istVerschoben(zelle))")
+        }
+        setze(neu)
+        // Das Zurückgleiten meldet nicht jede Zelle; solange sie offen steht, ab und zu nachsehen.
+        guard neu, nachpruefung == nil else { return }
+        nachpruefung = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.nachpruefung = nil
+            self?.pruefe("Nachsehen")
+        }
+    }
+
+    /// Nur wo links und rechts gleich viel Rand ist, steht eine ruhende Zeile genau mittig.
+    private func istVerschoben(_ zelle: UICollectionViewCell) -> Bool {
+        var sicht = zelle.superview
+        while let hier = sicht, !(hier is UICollectionView) { sicht = hier.superview }
+        guard let liste = sicht, liste.safeAreaInsets.left == liste.safeAreaInsets.right else { return false }
+        return abs(zelle.convert(zelle.bounds, to: liste).midX - liste.bounds.midX) > 12
+    }
+
+    private func setze(_ neu: Bool) {
+        guard neu != zuletzt else { return }
+        zuletzt = neu
+        // Erst nach dem laufenden Aufbau melden, sonst ändert sich der Zustand mitten darin.
+        Task { [weak self] in self?.melde?(neu) }
+    }
+}
+
+/// Hängt sich einmal je Zelle an deren Zustandswechsel. Zellen werden wiederverwendet, der Fühler wechselt.
+@MainActor
+private final class WischWache {
+    private static let alle = NSMapTable<UICollectionViewCell, WischWache>.weakToStrongObjects()
+    weak var fuehler: WischFuehler?
+
+    static func an(_ zelle: UICollectionViewCell) -> WischWache {
+        if let schonDa = alle.object(forKey: zelle) { return schonDa }
+        let wache = WischWache()
+        let vorher = zelle.configurationUpdateHandler
+        zelle.configurationUpdateHandler = { zelle, zustand in
+            vorher?(zelle, zustand)
+            wache.fuehler?.pruefe("Zustand")
+        }
+        alle.setObject(wache, forKey: zelle)
+        return wache
+    }
+}
+
+/// Nur für den Prüflauf im Simulator.
+private enum WischProtokoll {
+    static func notiere(_ text: String) {
+        #if DEBUG
+        Logger(subsystem: "com.gallien.hub", category: "wischen").notice("\(text, privacy: .public)")
+        #endif
     }
 }
 

@@ -82,8 +82,8 @@ struct WunschListe: View {
                 let alle = hub.wuensche
                 Section {
                     HStack(spacing: 14) {
-                        Kennzahl(wert: "\(alle.count)", titel: "Wünsche")
-                        Kennzahl(wert: "\(hub.medienProbleme)", titel: "Probleme",
+                        Kennzahl(wert: "\(alle.count)", titel: alle.count == 1 ? "Wunsch" : "Wünsche")
+                        Kennzahl(wert: "\(hub.medienProbleme)", titel: hub.medienProbleme == 1 ? "Problem" : "Probleme",
                                  farbe: hub.medienProbleme > 0 ? HubFarbe.rot : .secondary)
                         Kennzahl(wert: "\(alle.filter(\.inArbeit).count)", titel: "in Arbeit", farbe: HubFarbe.akzent)
                         Kennzahl(wert: "\(alle.filter(\.fertig).count)", titel: "fertig", farbe: HubFarbe.gruen)

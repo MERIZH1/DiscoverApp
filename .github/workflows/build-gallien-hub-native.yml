@@ -156,6 +156,8 @@ jobs:
             -destination "id=$UDID" \
             -derivedDataPath build \
             CODE_SIGN_IDENTITY=- 2>&1 | tee test.log | grep -E "error:|✘|✔|Test run|Test Case|XCTAssert|TEST (SUCCEEDED|FAILED)" || true
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact \
+            --predicate 'subsystem == "com.gallien.hub"' > shots/app.log 2>/dev/null || true
           grep -q "TEST SUCCEEDED" test.log
 
       - name: Ergebnisse hochladen
