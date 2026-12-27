@@ -17,6 +17,7 @@ struct MedienAnsicht: View {
                 default: WunschListe()
                 }
             }
+            .contentMargins(.top, 10, for: .scrollContent)
             .hubGrund()
             .navigationTitle("Medien")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -92,6 +93,7 @@ struct WunschListe: View {
                         let gestoert = dienste.filter { $0.value.configured == true && $0.value.available == false }.map(\.key)
                         if !gestoert.isEmpty {
                             Label("\(gestoert.map { $0.capitalized }.joined(separator: ", ")) nicht erreichbar", systemImage: "exclamationmark.triangle.fill")
+                                .labelStyle(.kompakt)
                                 .font(.caption)
                                 .foregroundStyle(HubFarbe.bernstein)
                         }
@@ -547,6 +549,8 @@ struct ReleaseZeile: View {
                 Label(Format.alter(stunden: release.ageHours), systemImage: "clock")
                 Label(release.indexer ?? "–", systemImage: "magnifyingglass")
             }
+            .labelStyle(.kompakt)
+            .lineLimit(1)
             .font(.caption2)
             .foregroundStyle(.secondary)
             if release.allowed != true, let gruende = release.rejections, !gruende.isEmpty {
@@ -781,7 +785,7 @@ struct DownloadListe: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(nurVerarbeitung ? (verarbeitet.first?.label ?? "Wird entpackt") : pausiert ? "Pausiert"
-                             : (queue?.count ?? 0) == 0 ? "Alles geladen" : "\(queue?.speed ?? "0 ")B/s")
+                             : (queue?.count ?? 0) == 0 ? "Alles geladen" : "\(Format.deutsch(queue?.speed ?? "0 "))B/s")
                             .font((nurVerarbeitung ? Font.title : .largeTitle).weight(.bold).monospacedDigit())
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -801,7 +805,7 @@ struct DownloadListe: View {
                     HStack(spacing: 18) {
                         Kennzahl(wert: "\(queue?.count ?? 0)", titel: "in der Schlange")
                         Kennzahl(wert: queue?.timeLeft ?? "–", titel: "Restzeit")
-                        Kennzahl(wert: queue?.diskFreeGb.map { "\(Int($0)) GB" } ?? "–", titel: "frei")
+                        Kennzahl(wert: Format.bytes(queue?.diskFreeGb.map { Int64($0 * 1_073_741_824) }), titel: "frei")
                     }
                 }
                 .padding(.vertical, 6)
@@ -842,7 +846,7 @@ struct DownloadListe: View {
                                 HStack {
                                     Text(Self.status(auftrag.status))
                                     Spacer()
-                                    Text("\((auftrag.percentage ?? 0).formatted(.number.precision(.fractionLength(1)))) % · noch \(auftrag.sizeLeft ?? "–")")
+                                    Text("\((auftrag.percentage ?? 0).formatted(.number.precision(.fractionLength(1)))) % · noch \(Format.deutsch(auftrag.sizeLeft))")
                                         .monospacedDigit()
                                 }
                                 .font(.caption2)
@@ -860,11 +864,12 @@ struct DownloadListe: View {
                         let geklappt = eintrag.status == "Completed"
                         DownloadZeile(name: eintrag.name ?? "Download", titel: eintrag.title, unter: eintrag.subtitle, plakat: eintrag.poster, klein: true) {
                             Label {
-                                Text(geklappt ? "\(eintrag.size ?? "") · \(Format.vor(eintrag.completed))" : "Fehlgeschlagen · \(Format.vor(eintrag.completed))")
+                                Text(geklappt ? "\(Format.deutsch(eintrag.size)) · \(Format.vor(eintrag.completed))" : "Fehlgeschlagen · \(Format.vor(eintrag.completed))")
                             } icon: {
                                 Image(systemName: geklappt ? "checkmark.circle.fill" : "xmark.octagon.fill")
                                     .foregroundStyle(geklappt ? HubFarbe.gruen : HubFarbe.rot)
                             }
+                            .labelStyle(.kompakt)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         }

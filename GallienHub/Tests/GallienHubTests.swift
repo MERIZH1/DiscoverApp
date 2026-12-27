@@ -186,6 +186,12 @@ struct VorfuehrTests {
         return try HubJSON.decoder.decode(T.self, from: daten)
     }
 
+    @Test func zahlenVonSabnzbdAufDeutsch() {
+        #expect(Format.deutsch("38.4 M") == "38,4 M")
+        #expect(Format.deutsch("1.2 GB") == "1,2 GB")
+        #expect(Format.deutsch(nil) == "–")
+    }
+
     @Test func suchbegriffeKommenVollstaendigAn() {
         #expect(HubAdresse.wert("Tom & Jerry") == "Tom%20%26%20Jerry")
         #expect(HubAdresse.wert("Hör+mal") == "H%C3%B6r%2Bmal")

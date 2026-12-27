@@ -4,6 +4,7 @@ import UserNotifications
 
 struct StartAnsicht: View {
     @Environment(HubStore.self) private var hub
+    @Environment(\.dynamicTypeSize) private var schrift
     @Environment(\.openURL) private var oeffnen
     @Environment(\.horizontalSizeClass) private var breite
     @State private var profilOffen = false
@@ -104,7 +105,9 @@ struct StartAnsicht: View {
             Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
+            // Bei großer Schrift untereinander statt abgeschnitten.
+            let zeile = schrift.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+            zeile {
                 if let stand = hub.offlineStand {
                     ZustandsPunkt(farbe: HubFarbe.bernstein)
                     Text("Offline · Stand \(stand.formatted(.relative(presentation: .named)))")
@@ -112,16 +115,19 @@ struct StartAnsicht: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 } else {
-                    ZustandsPunkt(farbe: hub.messwerte == nil ? HubFarbe.bernstein : HubFarbe.gruen)
-                    Text(hub.messwerte == nil ? "Verbinde mit dem Server …" : "Gallienserver ist online")
-                        .font(.subheadline.weight(.semibold))
+                    HStack(spacing: 8) {
+                        ZustandsPunkt(farbe: hub.messwerte == nil ? HubFarbe.bernstein : HubFarbe.gruen)
+                        Text(hub.messwerte == nil ? "Verbinde mit dem Server …" : "Gallienserver ist online")
+                            .font(.subheadline.weight(.semibold))
+                    }
                 }
                 if !hub.container.isEmpty, hub.offlineStand == nil {
                     let aktiv = hub.aktiveDienste
                     // Läuft, aber ungesund, zählt nicht als „in Ordnung“ — sonst
                     // widerspricht die Zeile der Statuskarte darunter.
                     let gut = aktiv.filter { $0.laeuft && !$0.gestoert }.count
-                    Text(gut == aktiv.count ? "· alle \(aktiv.count) Dienste laufen" : "· \(gut) von \(aktiv.count) in Ordnung")
+                    Text((schrift.isAccessibilitySize ? "" : "· ")
+                         + (gut == aktiv.count ? "alle \(aktiv.count) Dienste laufen" : "\(gut) von \(aktiv.count) in Ordnung"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -200,7 +206,7 @@ struct StartAnsicht: View {
             return [arbeit.label, arbeit.progress.map { "\(Int($0)) %" }].compactMap { $0 }.joined(separator: " · ")
         }
         guard hub.downloads?.aktiv ?? 0 > 0, let tempo = hub.downloads?.queue?.speed else { return "Keine Warteschlange" }
-        return "\(tempo)B/s · \(hub.downloads?.queue?.timeLeft ?? "")"
+        return "\(Format.deutsch(tempo))B/s · \(hub.downloads?.queue?.timeLeft ?? "")"
     }
 
     /// Eine Aussage für die Statuskarte — passt immer zu dem, was darunter steht.
@@ -391,6 +397,8 @@ struct KennzahlKachel: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
+                // Mit und ohne Ring gleich hoch, sonst stehen die Kacheln schief.
+                .frame(minHeight: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(wert)
                         .font(.title2.weight(.bold).monospacedDigit())
@@ -553,7 +561,8 @@ struct ZentraleAnsicht: View {
                         .controlSize(.small)
                     }
                 }
-                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 14, trailing: 16))
+                .listRowSeparator(.hidden, edges: .top)
                 if let plan {
                     PlanZeile(plan: plan) {
                         switch plan.kind ?? "" {

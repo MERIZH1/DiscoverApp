@@ -44,6 +44,7 @@ struct LiveLeistung: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Label("Leistung", systemImage: "bolt.fill")
+                    .labelStyle(.kompakt)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(HubFarbe.bernstein)
                 Spacer()
@@ -87,10 +88,6 @@ struct LiveLeistung: View {
             .frame(height: 110)
             .animation(.linear(duration: 1), value: punkte.last?.t)
             .accessibilityLabel("Leistung der letzten zwei Minuten")
-
-            Text("Prozessor-Paket (RAPL) · Wert: Mittel der letzten 5 s, wie am PC-Widget · Kurve: jede Sekunde")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
 
             Divider().opacity(0.4)
 

@@ -111,6 +111,34 @@ jobs:
           cp Sources/Assets.xcassets/AppIcon.appiconset/*.png shots/ || true
           ls -l shots
 
+      # Jede Unterseite öffnen, durchrollen, fotografieren. Dauert, deshalb nur auf Wunsch.
+      - name: Rundgang
+        if: contains(github.event.head_commit.message, '[Rundgang]')
+        continue-on-error: true
+        run: |
+          mkdir -p shots/rundgang
+          bild() {
+            name=$1; mal=$2; shift 2
+            xcrun simctl terminate "$UDID" com.gallien.hub >/dev/null 2>&1 || true
+            xcrun simctl launch "$UDID" com.gallien.hub "$@" -AppleLanguages "(de)" -AppleLocale de_DE -demo YES >/dev/null
+            sleep 5
+            xcrun simctl io "$UDID" screenshot --type=jpeg "shots/rundgang/$name-1.jpg" 2>/dev/null
+            for n in $(seq 2 "$mal"); do
+              xcrun simctl spawn "$UDID" notifyutil -p com.gallien.hub.rollen
+              sleep 1.2
+              xcrun simctl io "$UDID" screenshot --type=jpeg "shots/rundgang/$name-$n.jpg" 2>/dev/null
+              if cmp -s "shots/rundgang/$name-$((n-1)).jpg" "shots/rundgang/$name-$n.jpg"; then rm "shots/rundgang/$name-$n.jpg"; break; fi
+            done
+          }
+          bild start 4 -screen start
+          bild server 4 -screen server
+          bild titel 4 -screen titel
+          for a in medien downloads qualitaet dienste updates zentrale suche; do bild "$a" 3 -screen "$a"; done
+          for s in verwaltung sicherheit strom netzwerk backup wiederherstellen platten aufraeumen landkarte aktivitaet nachtwartung \
+                   aenderungen protokollsuche konsole konten watchtower stacks neuerdienst kalender film staffel dienst dienstprotokoll \
+                   diensteinstellungen compose app anfrage profil releases; do bild "$s" 3 -seite "$s"; done
+          ls shots/rundgang | wc -l
+
       - name: Tests
         run: |
           set -o pipefail

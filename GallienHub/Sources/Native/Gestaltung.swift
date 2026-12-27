@@ -212,6 +212,12 @@ enum Format {
         return ByteCountFormatter.string(fromByteCount: wert, countStyle: .binary)
     }
 
+    /// SABnzbd schickt fertige Texte mit Dezimalpunkt: „38.4 M“ → „38,4 M“.
+    static func deutsch(_ text: String?) -> String {
+        guard let text, !text.isEmpty else { return "–" }
+        return text.replacing(/(\d)\.(\d)/) { "\($0.output.1),\($0.output.2)" }
+    }
+
     static func rate(_ wert: Double?) -> String {
         guard let wert else { return "–" }
         return ByteCountFormatter.string(fromByteCount: Int64(wert), countStyle: .binary) + "/s"
@@ -462,6 +468,21 @@ struct LeerHinweis: View {
             if let text { Text(text) }
         }
     }
+}
+
+/// Symbol dicht am Text. Listen rücken Beschriftungen sonst so weit ein,
+/// als wären sie eigene Zeilen.
+struct KompaktLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+extension LabelStyle where Self == KompaktLabel {
+    static var kompakt: KompaktLabel { KompaktLabel() }
 }
 
 /// Kleine Kennzahl mit Beschriftung darunter.

@@ -11,6 +11,7 @@ struct PCStand: Decodable, Equatable {
 /// Der eigene PC auf der Startseite: an oder aus, und ein Knopf zum Starten.
 struct PCKarte: View {
     @Environment(HubStore.self) private var hub
+    @Environment(\.openURL) private var oeffnen
     let pc: PCStand
     @State private var startet = false
 
@@ -35,7 +36,15 @@ struct PCKarte: View {
             Spacer()
             if laeuftAn {
                 ProgressView()
-            } else if pc.online != true {
+            } else if pc.online == true {
+                // Öffnet die Claude-App bei den Chats, die der PC freigegeben hat.
+                Button("Claude", systemImage: "bubble.left.and.text.bubble.right.fill") {
+                    if let url = URL(string: "https://claude.ai/code") { oeffnen(url) }
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("pc-claude")
+            } else {
                 Button("Starten", systemImage: "power") {
                     startet = true
                     Task {

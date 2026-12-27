@@ -304,10 +304,12 @@ struct TitelDetail: View {
                         if let stand = daten?.jellyfin, stand.started == true {
                             Label(stand.played == true ? "Gesehen" : "Angefangen · \(Int(stand.percent ?? 0)) %",
                                   systemImage: stand.played == true ? "checkmark.circle.fill" : "play.circle")
+                                .labelStyle(.kompakt)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(HubFarbe.gruen)
                         } else if daten?.jellyfin?.id != nil {
                             Label("Noch nicht angesehen", systemImage: "sparkles")
+                                .labelStyle(.kompakt)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(HubFarbe.akzent)
                         }
@@ -349,12 +351,14 @@ struct TitelDetail: View {
                 ArbeitsKnopf {
                     await hub.oeffneInJellyfin(stand, titel: daten.title ?? modell.ziel.titel)
                 } label: {
-                    Label(stand.started == true && stand.played != true ? "In Jellyfin weiterschauen" : "In Jellyfin ansehen",
-                          systemImage: "play.fill")
-                        .font(.body.weight(.semibold))
-                }
-                if let anteil = stand.percent, anteil > 0, stand.played != true {
-                    ProgressView(value: anteil / 100).tint(HubFarbe.gruen)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(stand.started == true && stand.played != true ? "In Jellyfin weiterschauen" : "In Jellyfin ansehen",
+                              systemImage: "play.fill")
+                            .font(.body.weight(.semibold))
+                        if let anteil = stand.percent, anteil > 0, stand.played != true {
+                            ProgressView(value: anteil / 100).tint(HubFarbe.gruen)
+                        }
+                    }
                 }
             } else if daten.hasFile == true || (daten.seasons ?? []).contains(where: { ($0.present ?? 0) > 0 }) {
                 Label("Liegt auf der Platte, Jellyfin hat es noch nicht eingelesen.", systemImage: "hourglass")
@@ -535,7 +539,7 @@ private struct DateiZeile: View {
                 Text(sprachen.prefix(4).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
             }
             ForEach(datei.reasons ?? [], id: \.self) { grund in
-                Label(grund, systemImage: "arrow.up.circle").font(.caption).foregroundStyle(HubFarbe.bernstein)
+                Label(grund, systemImage: "arrow.up.circle").labelStyle(.kompakt).font(.caption).foregroundStyle(HubFarbe.bernstein)
             }
         }
     }

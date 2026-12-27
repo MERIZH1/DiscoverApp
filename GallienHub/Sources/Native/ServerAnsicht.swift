@@ -396,8 +396,11 @@ struct VerlaufKarte: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                AxisValueLabel(format: achsenFormat)
+            AxisMarks(values: .automatic(desiredCount: 4)) { marke in
+                // Ganz rechts wäre die Uhrzeit abgeschnitten („1“ statt „13:00“).
+                if let zeit = marke.as(Date.self), ausschnitt.upperBound.timeIntervalSince(zeit) > laenge * 0.12 {
+                    AxisValueLabel(format: achsenFormat)
+                }
             }
         }
         .frame(height: 170)

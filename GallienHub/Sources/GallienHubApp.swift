@@ -14,6 +14,9 @@ struct GallienHubApp: App {
         Absturzberichte.shared.starten()
         let argumente = ProcessInfo.processInfo.arguments
         _hub = State(initialValue: HubStore(demo: argumente.contains("-demo")))
+        #if DEBUG
+        Schaukasten.hoereAufRollen()
+        #endif
     }
 
     var body: some Scene {
@@ -70,8 +73,16 @@ struct Wurzel: View {
                 AnmeldeAnsicht()
                     .transition(.opacity)
             case .bereit:
+                #if DEBUG
+                if hub.demo, let seite = Schaukasten.gewuenscht {
+                    Schaukasten(seite: seite)
+                } else {
+                    HauptAnsicht().transition(.opacity)
+                }
+                #else
                 HauptAnsicht()
                     .transition(.opacity)
+                #endif
             }
             if zeigeStartbild {
                 StartBild()

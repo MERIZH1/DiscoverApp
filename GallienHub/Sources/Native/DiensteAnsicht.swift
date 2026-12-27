@@ -12,12 +12,16 @@ struct DiensteAnsicht: View {
         NavigationStack(path: $hub.dienstePfad) {
             Group {
                 switch hub.diensteAbschnitt {
-                case 1: KatalogListe()
-                case 2: UpdateListe()
+                case 1: KatalogListe(suche: suche)
+                case 2: UpdateListe(suche: suche)
                 default: installiert
                 }
             }
+            .contentMargins(.top, 10, for: .scrollContent)
             .hubGrund()
+            // Eine Suche für alle drei Bereiche — sonst springt die Umschaltleiste beim Wechsel.
+            .searchable(text: $suche, prompt: hub.diensteAbschnitt == 1 ? "Apps suchen" : hub.diensteAbschnitt == 2 ? "Updates durchsuchen" : "Dienste durchsuchen")
+            .onChange(of: hub.diensteAbschnitt) { suche = "" }
             .navigationTitle("Dienste")
             // Großer Titel im Balken: bleibt scharf über der festen Umschaltleiste.
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -146,7 +150,6 @@ struct DiensteAnsicht: View {
                     .listRowBackground(Color.clear)
             }
         }
-        .searchable(text: $suche, prompt: "Dienste durchsuchen")
         .refreshable { await hub.ladeContainer() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -172,6 +175,7 @@ struct DiensteAnsicht: View {
 
 struct DienstZeile: View {
     @Environment(HubStore.self) private var hub
+    @Environment(\.dynamicTypeSize) private var schrift
     let dienst: Container
 
     var body: some View {
@@ -198,9 +202,12 @@ struct DienstZeile: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ZustandsPunkt(farbe: dienst.ungesund ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : Color.secondary)
-                    Text(dienst.zustandText)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                    // Große Schrift braucht den Platz für den Namen; der Punkt sagt dasselbe.
+                    if !schrift.isAccessibilitySize || dienst.gestoert {
+                        Text(dienst.zustandText)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .animation(.snappy, value: hub.dienstArbeit[dienst.id])
@@ -447,7 +454,7 @@ struct ProtokollAnsicht: View {
 
 struct KatalogListe: View {
     @Environment(HubStore.self) private var hub
-    @State private var suche = ""
+    let suche: String
 
     private var gruppen: [(String, [Katalog.App])] {
         let apps = (hub.katalog?.apps ?? []).filter {
@@ -482,7 +489,6 @@ struct KatalogListe: View {
                 .glasZeile()
             }
         }
-        .searchable(text: $suche, prompt: "Apps suchen")
         .refreshable { await hub.ladeKatalog() }
         .task { if hub.katalog == nil { await hub.ladeKatalog() } }
         .overlay { if hub.katalog == nil { ProgressView() } }
@@ -599,6 +605,7 @@ struct KatalogDetail: View {
 
 struct UpdateListe: View {
     @Environment(HubStore.self) private var hub
+    let suche: String
     @State private var prueft = false
     @State private var bestaetigen: Aktualisierungen.Eintrag?
     @State private var zuruecknehmen: Aktualisierungen.Eintrag?
@@ -607,7 +614,9 @@ struct UpdateListe: View {
     @State private var hostArbeit: [String: String] = [:]
 
     private var eintraege: [Aktualisierungen.Eintrag] {
-        (hub.aktualisierungen?.items ?? []).sorted {
+        (hub.aktualisierungen?.items ?? []).filter {
+            suche.isEmpty || ($0.name ?? "").localizedCaseInsensitiveContains(suche) || ($0.image ?? "").localizedCaseInsensitiveContains(suche)
+        }.sorted {
             ($0.available == true ? 0 : 1, $0.name ?? "") < ($1.available == true ? 0 : 1, $1.name ?? "")
         }
     }
