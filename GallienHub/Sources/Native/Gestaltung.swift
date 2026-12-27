@@ -530,6 +530,21 @@ struct LeerHinweis: View {
     }
 }
 
+/// Beschriftung für Löschen und Stoppen: In Listen bliebe das Symbol sonst weiß.
+struct RotesLabel: View {
+    let titel: String
+    let symbol: String
+
+    init(_ titel: String, symbol: String) {
+        self.titel = titel
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        Label { Text(titel) } icon: { Image(systemName: symbol).foregroundStyle(.red) }
+    }
+}
+
 /// Symbol dicht am Text. Listen rücken Beschriftungen sonst so weit ein,
 /// als wären sie eigene Zeilen.
 struct KompaktLabel: LabelStyle {

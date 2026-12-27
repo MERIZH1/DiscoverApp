@@ -334,7 +334,7 @@ struct DienstDetail: View {
                         ArbeitsZeile(text: arbeit)
                     } else if dienst.laeuft {
                         Button { frage = "restart" } label: { Label("Neu starten", systemImage: "arrow.clockwise") }
-                        Button(role: .destructive) { frage = "stop" } label: { Label("Stoppen", systemImage: "stop.fill") }
+                        Button(role: .destructive) { frage = "stop" } label: { RotesLabel("Stoppen", symbol: "stop.fill") }
                             .tint(.red)
                     } else {
                         Button { Task { await hub.steuere(dienst, "start") } } label: { Label("Starten", systemImage: "play.fill") }
@@ -528,8 +528,11 @@ struct KatalogDetail: View {
                 } else if app.vorhanden {
                     Label("Läuft bereits auf dem Server", systemImage: "checkmark.circle.fill").foregroundStyle(HubFarbe.gruen)
                 } else {
-                    TextField("Port", text: $port)
-                        .keyboardType(.numberPad)
+                    LabeledContent("Port") {
+                        TextField("Port", text: $port)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                    }
                     Button {
                         Task { await installieren() }
                     } label: {

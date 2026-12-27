@@ -394,14 +394,14 @@ struct DienstEinstellungenAnsicht: View {
             .disabled(stand.blockEditable != true)
             if stand.lastEdit != nil {
                 Button(role: .destructive) { zuruecknehmen = true } label: {
-                    Label("Letzte Änderung zurücknehmen", systemImage: "arrow.uturn.backward")
+                    RotesLabel("Letzte Änderung zurücknehmen", symbol: "arrow.uturn.backward")
                 }
                 .tint(.red)
                 .disabled(arbeit != nil)
             }
             if stand.editable == true, stand.protected != true {
                 Button(role: .destructive) { entfernen = true } label: {
-                    Label("Dienst entfernen", systemImage: "trash")
+                    RotesLabel("Dienst entfernen", symbol: "trash")
                 }
                 .tint(.red)
                 .disabled(arbeit != nil)

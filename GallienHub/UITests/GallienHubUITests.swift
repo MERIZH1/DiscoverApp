@@ -65,7 +65,7 @@ final class GallienHubUITests: XCTestCase {
         var versuche = 0
         while !(staffel.exists && staffel.isHittable), versuche < 6 { app.swipeUp(); versuche += 1 }
         staffel.tap()
-        let knopf = app.buttons["S01E01 in Jellyfin ansehen"]
+        let knopf = app.buttons["S1 E1 in Jellyfin ansehen"]
         _ = knopf.waitForExistence(timeout: 5)
         versuche = 0
         while !(knopf.exists && knopf.isHittable), versuche < 6 { app.swipeUp(); versuche += 1 }

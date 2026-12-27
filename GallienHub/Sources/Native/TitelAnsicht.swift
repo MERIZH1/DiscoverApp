@@ -423,7 +423,7 @@ struct TitelDetail: View {
                         Label("Andere Version auswählen", systemImage: "list.bullet.rectangle")
                     }
                     Button(role: .destructive) { dateiFragen = true } label: {
-                        Label("Datei löschen …", systemImage: "trash")
+                        RotesLabel("Datei löschen …", symbol: "trash")
                     }
                     .tint(.red)
                 }
@@ -513,7 +513,7 @@ struct TitelDetail: View {
     private func loeschen(_ daten: TitelDaten) -> some View {
         Section {
             Button(role: .destructive) { loeschenFragen = true } label: {
-                Label(daten.istSerie ? "Serie löschen …" : "Film löschen …", systemImage: "trash")
+                RotesLabel(daten.istSerie ? "Serie löschen …" : "Film löschen …", symbol: "trash")
             }
             .tint(.red)
         } footer: {
@@ -642,7 +642,7 @@ struct StaffelAnsicht: View {
                         let mitDatei = folgen.filter { $0.hasFile == true }
                         if !mitDatei.isEmpty {
                             Button(role: .destructive) { loeschenFragen = mitDatei } label: {
-                                Label("Alle \(mitDatei.count) Dateien der Staffel löschen …", systemImage: "trash")
+                                RotesLabel("Alle \(mitDatei.count) Dateien der Staffel löschen …", symbol: "trash")
                             }
                             .tint(.red)
                         }

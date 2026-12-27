@@ -106,7 +106,7 @@ struct ServerAnsicht: View {
                     LabeledContent("In Betrieb", value: Format.laufzeit(werte?.uptime))
                     if hub.istAdmin {
                         Button(role: .destructive) { hub.frageNachNeustart() } label: {
-                            Label(werte?.host?.rebootRequired == true ? "Neustart (empfohlen)" : "Server neu starten", systemImage: "arrow.clockwise")
+                            RotesLabel(werte?.host?.rebootRequired == true ? "Neustart (empfohlen)" : "Server neu starten", symbol: "arrow.clockwise")
                         }
                         .tint(.red)
                         .accessibilityIdentifier("neustart")

@@ -296,7 +296,7 @@ struct KontoDetail: View {
 
                 if !eigenes {
                     Section {
-                        Button(role: .destructive) { frage = .loeschen } label: { Label("Konto löschen", systemImage: "trash") }
+                        Button(role: .destructive) { frage = .loeschen } label: { RotesLabel("Konto löschen", symbol: "trash") }
                             .tint(.red)
                     }
                     .disabled(arbeit)
