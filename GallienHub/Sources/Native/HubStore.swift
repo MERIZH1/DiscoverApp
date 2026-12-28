@@ -110,12 +110,14 @@ final class HubStore {
     var medienAbschnitt = 0
     var ideenOffen = false
     var diensteAbschnitt = 0
+    /// Gerade entfernte Dienste. Ihre Seite schließt sich, statt ins Leere zu zeigen.
+    var entfernteDienste: Set<String> = []
 
     var bootstrap: Bootstrap?
     var container: [Container] = []
     var messwerte: Messwerte?
-    var verlauf: [Messverlauf.Punkt] = []
-    var verlaufBereich = "24h"
+    /// Aufgezeichnete Messwerte je Zeitraum.
+    var verlaeufe: [Zeitraum: [Messverlauf.Punkt]] = [:]
     var downloads: Downloads?
     /// Was in Jellyfin gerade läuft.
     var wiedergaben: [Wiedergabe] = []
@@ -416,7 +418,7 @@ final class HubStore {
         bootstrap = nil
         container = []
         messwerte = nil
-        verlauf = []
+        verlaeufe = [:]
         downloads = nil
         wiedergaben = []
         termine = []
@@ -581,10 +583,9 @@ final class HubStore {
         }
     }
 
-    func ladeVerlauf() async {
-        let bereich = verlaufBereich
-        if let werte: Messverlauf = await hole(.verlauf, "/api/metrics/history?range=\(bereich)"), bereich == verlaufBereich {
-            verlauf = werte.points
+    func ladeVerlauf(_ zeitraum: Zeitraum) async {
+        if let werte: Messverlauf = await hole(.verlauf, "/api/metrics/history?range=\(zeitraum.rawValue)") {
+            verlaeufe[zeitraum] = werte.points
         }
     }
 

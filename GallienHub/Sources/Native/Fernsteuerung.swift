@@ -533,7 +533,10 @@ struct DienstEinstellungenAnsicht: View {
         defer { arbeit = nil }
         guard let id = await HostAuftrag.starte(hub, "/api/host/compose/\(HubAdresse.pfad(name))", methode: "DELETE", body: [:]) else { return }
         ergebnis = await HostAuftrag.ergebnis(hub, id: id)
-        if ergebnis?.ok == true { withAnimation { entfernt = true } }
+        if ergebnis?.ok == true {
+            hub.entfernteDienste.insert(name)
+            withAnimation { entfernt = true }
+        }
         await hub.ladeContainer()
     }
 

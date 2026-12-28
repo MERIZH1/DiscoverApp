@@ -117,6 +117,14 @@ extension View {
     /// Steht der Name schon groß auf der Seite, erscheint er im Balken erst beim Rollen.
     func titelBeimRollen(_ titel: String) -> some View { modifier(TitelBeimRollen(titel: titel)) }
 
+    /// Blendet aus, was unter die durchsichtige Titelleiste rollt. Sonst
+    /// scheint es hinter dem eingeblendeten Titel durch.
+    func verblasstUnterDerLeiste() -> some View {
+        visualEffect { inhalt, geometrie in
+            inhalt.opacity(min(1, max(0, (geometrie.frame(in: .global).minY - 110) / 40)))
+        }
+    }
+
     /// Karte aus Glas. Für hervorgehobene Inhalte — normale Listen bleiben
     /// schlicht, sonst verliert das Glas seine Wirkung.
     func glasKarte(radius: CGFloat = 24, tint: Color? = nil) -> some View {

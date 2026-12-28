@@ -79,7 +79,7 @@ jobs:
           done
           # Große Systemschrift: Bleibt alles lesbar und ohne Überlappung?
           xcrun simctl ui "$UDID" content_size accessibility-large
-          for ansicht in start dienste; do
+          for ansicht in start dienste server; do
             xcrun simctl terminate "$UDID" com.gallien.hub >/dev/null 2>&1 || true
             xcrun simctl launch "$UDID" com.gallien.hub -screen "$ansicht" -AppleLanguages "(de)" -AppleLocale de_DE -demo YES
             sleep 7
@@ -133,6 +133,10 @@ jobs:
           bild start 4 -screen start
           bild server 4 -screen server
           bild titel 4 -screen titel
+          # Diagramme mit den anderen Zeiträumen.
+          bild zeitraum 3 -screen server -gallienHub.zeitraum.verlauf 30d -gallienHub.zeitraum.leistung 7d
+          bild strom-stunden 1 -seite strom -gallienHub.zeitraum.strom 24h
+          bild strom-woche 1 -seite strom -gallienHub.zeitraum.strom 7d
           for a in medien downloads qualitaet dienste updates zentrale suche; do bild "$a" 3 -screen "$a"; done
           for s in verwaltung sicherheit strom netzwerk backup wiederherstellen platten aufraeumen landkarte aktivitaet nachtwartung \
                    aenderungen protokollsuche konsole konten watchtower stacks neuerdienst kalender film staffel dienst dienstprotokoll \

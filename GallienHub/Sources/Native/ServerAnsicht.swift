@@ -132,7 +132,7 @@ struct ServerAnsicht: View {
             }
             .refreshable {
                 await hub.ladeMesswerte()
-                await hub.ladeVerlauf()
+                for zeitraum in hub.verlaeufe.keys { await hub.ladeVerlauf(zeitraum) }
             }
             .task {
                 while !Task.isCancelled {
@@ -204,9 +204,165 @@ struct VerwaltungsZeile: View {
 
 // MARK: - Verlauf
 
+/// Zeiträume, zwischen denen die Diagramme umschalten.
+enum Zeitraum: String, CaseIterable, Identifiable {
+    case live
+    case tag = "24h"
+    case woche = "7d"
+    case monat = "30d"
+
+    var id: String { rawValue }
+
+    var titel: String {
+        switch self {
+        case .live: "Live"
+        case .tag: "24 Std."
+        case .woche: "7 Tage"
+        case .monat: "30 Tage"
+        }
+    }
+
+    var sekunden: TimeInterval {
+        switch self {
+        case .live: 120
+        case .tag: 86_400
+        case .woche: 604_800
+        case .monat: 2_592_000
+        }
+    }
+}
+
+struct ZeitraumWahl: View {
+    @Binding var zeitraum: Zeitraum
+    var mitLive = false
+
+    var body: some View {
+        Picker("Zeitraum", selection: $zeitraum) {
+            ForEach(Zeitraum.allCases.filter { mitLive || $0 != .live }) { Text($0.titel).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+/// Hebt den Zoom eines Diagramms auf.
+struct ZoomZurueck: View {
+    @Binding var gezoomt: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy) { gezoomt = false }
+        } label: {
+            Image(systemName: "minus.magnifyingglass")
+        }
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .accessibilityLabel("Ganzen Zeitraum zeigen")
+    }
+}
+
+/// Verständlicher Name einer Aufgabe, dahinter klein der interne. Wird es
+/// eng, kürzt sich zuerst der interne Name.
+struct AufgabenName: View {
+    let name: String
+    let detail: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(name)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .layoutPriority(1)
+            if let detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+    }
+}
+
 struct VerlaufKarte: View {
+    @State private var groesse = Messgroesse.prozessor
+    @State private var gezoomt = false
+    @AppStorage("gallienHub.zeitraum.verlauf") private var zeitraum = Zeitraum.tag
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Menu {
+                    Picker("Messwert", selection: $groesse) {
+                        ForEach([Messgroesse.prozessor, .speicher, .temperatur], id: \.self) { Text($0.titel).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(groesse.titel)
+                            .font(.headline)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.primary)
+                }
+                Spacer()
+                if gezoomt { ZoomZurueck(gezoomt: $gezoomt) }
+                ZeitraumWahl(zeitraum: $zeitraum)
+                    .frame(width: 200)
+            }
+            VerlaufDiagramm(groesse: groesse, zeitraum: zeitraum, gezoomt: $gezoomt)
+        }
+        .glasKarte(radius: 26)
+        .padding(.horizontal, 2)
+    }
+}
+
+enum Messgroesse: Hashable {
+    case prozessor, speicher, temperatur, leistung
+
+    var titel: String {
+        switch self {
+        case .prozessor: "Prozessor"
+        case .speicher: "Speicher"
+        case .temperatur: "Temperatur"
+        case .leistung: "Leistung"
+        }
+    }
+
+    var farbe: Color {
+        switch self {
+        case .prozessor: HubFarbe.akzent
+        case .speicher: HubFarbe.violett
+        case .temperatur: HubFarbe.tuerkis
+        case .leistung: HubFarbe.bernstein
+        }
+    }
+
+    @MainActor func text(_ zahl: Double?) -> String {
+        guard let zahl else { return "–" }
+        return switch self {
+        case .temperatur: "\(Int(zahl.rounded()))°"
+        case .leistung: StromAnsicht.watt(zahl)
+        default: "\(Int(zahl.rounded())) %"
+        }
+    }
+
+    func achse(_ zahl: Double) -> String {
+        switch self {
+        case .temperatur: "\(Int(zahl))°"
+        case .leistung: "\(Int(zahl)) W"
+        default: "\(Int(zahl)) %"
+        }
+    }
+}
+
+/// Aufgezeichneter Verlauf eines Messwerts: zoomen, Punkt antippen, und
+/// darunter, was in der Zeit am meisten beschäftigt hat.
+struct VerlaufDiagramm: View {
     @Environment(HubStore.self) private var hub
-    @State private var groesse = "cpu"
+    let groesse: Messgroesse
+    let zeitraum: Zeitraum
+    @Binding var gezoomt: Bool
     /// Sichtbare Länge in Sekunden; nil = ganzer Zeitraum.
     @State private var sichtbar: TimeInterval?
     @State private var zoomBasis: TimeInterval?
@@ -218,13 +374,13 @@ struct VerlaufKarte: View {
     @State private var fenster: LastFenster?
     @State private var geladen = false
 
-    private static let bereiche: [(kennung: String, titel: String, sekunden: TimeInterval)] = [
-        ("24h", "24 Std.", 86_400), ("7d", "7 Tage", 604_800), ("30d", "30 Tage", 2_592_000),
-    ]
     private static let kleinsteLaenge: TimeInterval = 15 * 60
+    /// Immer drei Plätze: Unter dem Diagramm springt nichts, wenn die Liste kürzer wird.
+    private static let plaetze = 3
 
-    private var gesamt: TimeInterval { Self.bereiche.first { $0.kennung == hub.verlaufBereich }?.sekunden ?? 86_400 }
-    private var ende: Date { hub.verlauf.last?.zeit ?? .now }
+    private var grob: [Messverlauf.Punkt] { hub.verlaeufe[zeitraum] ?? [] }
+    private var gesamt: TimeInterval { zeitraum.sekunden }
+    private var ende: Date { grob.last?.zeit ?? .now }
     private var bereich: ClosedRange<Date> { ende.addingTimeInterval(-gesamt)...ende }
     private var laenge: TimeInterval { sichtbar ?? gesamt }
     private var ausschnitt: ClosedRange<Date> {
@@ -233,8 +389,8 @@ struct VerlaufKarte: View {
 
     /// Grober Verlauf; im gezoomten Bereich durch die feineren Punkte ersetzt.
     private var punkte: [Messverlauf.Punkt] {
-        guard let fein, let von = fein.points.first?.ts, let bis = fein.points.last?.ts else { return hub.verlauf }
-        return hub.verlauf.filter { $0.ts < von } + fein.points + hub.verlauf.filter { $0.ts > bis }
+        guard let fein, let von = fein.points.first?.ts, let bis = fein.points.last?.ts else { return grob }
+        return grob.filter { $0.ts < von } + fein.points + grob.filter { $0.ts > bis }
     }
 
     private var reihe: [(zeit: Date, wert: Double, punkt: Messverlauf.Punkt)] {
@@ -243,23 +399,29 @@ struct VerlaufKarte: View {
 
     private func wert(_ punkt: Messverlauf.Punkt) -> Double? {
         switch groesse {
-        case "memory": punkt.memory
-        case "temperature": punkt.temperature
-        default: punkt.cpu
+        case .prozessor: punkt.cpu
+        case .speicher: punkt.memory
+        case .temperatur: punkt.temperature
+        case .leistung: punkt.power
         }
     }
 
     private func spitze(_ punkt: Messverlauf.Punkt) -> Double? {
         switch groesse {
-        case "memory": punkt.memoryMax
-        case "temperature": punkt.temperatureMax
-        default: punkt.cpuMax
+        case .prozessor: punkt.cpuMax
+        case .speicher: punkt.memoryMax
+        case .temperatur: punkt.temperatureMax
+        case .leistung: punkt.powerMax
         }
     }
 
-    private func text(_ zahl: Double?) -> String {
-        guard let zahl else { return "–" }
-        return groesse == "temperature" ? "\(Int(zahl.rounded()))°" : "\(Int(zahl.rounded())) %"
+    private var skala: ClosedRange<Double> {
+        switch groesse {
+        case .temperatur: 20...100
+        // Auf volle 10 W gerundet, damit die Skala nicht bei jedem Laden wechselt.
+        case .leistung: 0...max(10, ((reihe.map { $0.wert }.max() ?? 0) * 1.1 / 10).rounded(.up) * 10)
+        default: 0...100
+        }
     }
 
     /// Sekunden, die ein Punkt an dieser Stelle zusammenfasst.
@@ -290,58 +452,16 @@ struct VerlaufKarte: View {
         return Date.FormatStyle().day().month(.twoDigits)
     }
 
-    private var farbe: Color {
-        switch groesse {
-        case "memory": HubFarbe.violett
-        case "temperature": HubFarbe.tuerkis
-        default: HubFarbe.akzent
-        }
-    }
+    private var farbe: Color { groesse.farbe }
 
     var body: some View {
-        @Bindable var hub = hub
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Menu {
-                    Picker("Messwert", selection: $groesse) {
-                        Text("Prozessor").tag("cpu")
-                        Text("Speicher").tag("memory")
-                        Text("Temperatur").tag("temperature")
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(groesse == "memory" ? "Speicher" : groesse == "temperature" ? "Temperatur" : "Prozessor")
-                            .font(.headline)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .foregroundStyle(.primary)
-                }
-                Spacer()
-                if sichtbar != nil {
-                    Button {
-                        withAnimation(.snappy) { zuruecksetzen() }
-                    } label: {
-                        Image(systemName: "minus.magnifyingglass")
-                    }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .accessibilityLabel("Ganzen Zeitraum zeigen")
-                }
-                Picker("Zeitraum", selection: $hub.verlaufBereich) {
-                    ForEach(Self.bereiche, id: \.kennung) { Text($0.titel).tag($0.kennung) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 200)
-            }
-
             if reihe.isEmpty {
                 Group {
-                    if hub.verlauf.isEmpty, !geladen || hub.ladeFehler[.verlauf] != nil {
-                        LadeZeile(fehler: hub.ladeFehler[.verlauf]) { await hub.ladeVerlauf() }
+                    if grob.isEmpty, !geladen || hub.ladeFehler[.verlauf] != nil {
+                        LadeZeile(fehler: hub.ladeFehler[.verlauf]) { await hub.ladeVerlauf(zeitraum) }
                     } else {
-                        Text(hub.verlauf.isEmpty ? "Noch keine Aufzeichnung." : "Für diesen Messwert gibt es keine Daten.")
+                        Text(grob.isEmpty ? "Noch keine Aufzeichnung." : "Für diesen Messwert gibt es keine Daten.")
                     }
                 }
                 .font(.footnote)
@@ -353,17 +473,19 @@ struct VerlaufKarte: View {
 
             details
         }
-        .glasKarte(radius: 26)
-        .padding(.horizontal, 2)
-        .task(id: hub.verlaufBereich) {
-            await hub.ladeVerlauf()
+        .task(id: zeitraum) {
+            geladen = false
+            await hub.ladeVerlauf(zeitraum)
             if !Task.isCancelled { geladen = true }
         }
         .task(id: feinSchluessel) { await ladeFein() }
         .task(id: detailSchluessel) { await ladeDetails() }
-        .onChange(of: hub.verlaufBereich) { _, _ in
+        .onChange(of: zeitraum) { _, _ in
             zuruecksetzen()
             auswahl = nil
+        }
+        .onChange(of: gezoomt) { _, neu in
+            if !neu, sichtbar != nil { withAnimation(.snappy) { zuruecksetzen() } }
         }
     }
 
@@ -388,7 +510,7 @@ struct VerlaufKarte: View {
             }
         }
         .chartXScale(domain: bereich)
-        .chartYScale(domain: groesse == "temperature" ? 20...100 : 0...100)
+        .chartYScale(domain: skala)
         .chartXSelection(value: auswahlBindung)
         .chartGesture { proxy in
             SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
@@ -402,7 +524,7 @@ struct VerlaufKarte: View {
                 AxisGridLine().foregroundStyle(.white.opacity(0.08))
                 AxisValueLabel {
                     if let zahl = wert.as(Double.self) {
-                        Text(groesse == "temperature" ? "\(Int(zahl))°" : "\(Int(zahl)) %")
+                        Text(groesse.achse(zahl))
                     }
                 }
             }
@@ -434,12 +556,14 @@ struct VerlaufKarte: View {
     private func setze(laenge neu: TimeInterval, mitte: Date) {
         guard neu < gesamt * 0.98 else { zuruecksetzen(); return }
         sichtbar = neu
+        gezoomt = true
         let spaetester = bereich.upperBound.addingTimeInterval(-neu)
         position = min(max(mitte.addingTimeInterval(-neu / 2), bereich.lowerBound), spaetester)
     }
 
     private func zuruecksetzen() {
         sichtbar = nil
+        gezoomt = false
         fein = nil
         position = bereich.lowerBound
     }
@@ -447,7 +571,7 @@ struct VerlaufKarte: View {
     private var feinSchluessel: String {
         guard let sichtbar else { return "ganz" }
         let raster = max(60, sichtbar / 4)
-        return "\(hub.verlaufBereich)-\(Int(sichtbar))-\(Int(position.timeIntervalSince1970 / raster))"
+        return "\(zeitraum.rawValue)-\(Int(sichtbar))-\(Int(position.timeIntervalSince1970 / raster))"
     }
 
     private func ladeFein() async {
@@ -488,7 +612,7 @@ struct VerlaufKarte: View {
     }
 
     private var verbraucher: [LastFenster.Verbraucher] {
-        Array(((groesse == "memory" ? fenster?.memory : fenster?.cpu) ?? []).prefix(3))
+        Array(((groesse == .speicher ? fenster?.memory : fenster?.cpu) ?? []).prefix(Self.plaetze))
     }
 
     private var detailTitel: String {
@@ -501,55 +625,63 @@ struct VerlaufKarte: View {
         if sichtbar != nil {
             return "\(ausschnitt.lowerBound.formatted(achsenFormat)) – \(ausschnitt.upperBound.formatted(achsenFormat))"
         }
-        return "Letzte \(Self.bereiche.first { $0.kennung == hub.verlaufBereich }?.titel ?? "24 Std.")"
+        return "Letzte \(zeitraum.titel)"
     }
 
     private var detailWert: String {
         if let gewaehlt {
             if let hoch = spitze(gewaehlt.punkt), hoch - gewaehlt.wert >= 5 {
-                return "\(text(gewaehlt.wert)) · Spitze \(text(hoch))"
+                return "\(groesse.text(gewaehlt.wert)) · Spitze \(groesse.text(hoch))"
             }
-            return text(gewaehlt.wert)
+            return groesse.text(gewaehlt.wert)
         }
         let werte = fenster?.summary
         let (mittel, hoch): (Double?, Double?) = switch groesse {
-        case "memory": (werte?.memoryAvg, werte?.memoryMax)
-        case "temperature": (werte?.temperatureAvg, werte?.temperatureMax)
-        default: (werte?.cpuAvg, werte?.cpuMax)
+        case .prozessor: (werte?.cpuAvg, werte?.cpuMax)
+        case .speicher: (werte?.memoryAvg, werte?.memoryMax)
+        case .temperatur: (werte?.temperatureAvg, werte?.temperatureMax)
+        case .leistung: (werte?.powerAvg, werte?.powerMax)
         }
         guard mittel != nil else { return "" }
-        return "Ø \(text(mittel)) · max \(text(hoch))"
+        return "Ø \(groesse.text(mittel)) · max \(groesse.text(hoch))"
     }
 
     private func anteil(_ eintrag: LastFenster.Verbraucher) -> String {
-        if groesse == "memory" { return Format.bytes(eintrag.bytes.map { Int64($0) }) }
+        if groesse == .speicher { return Format.bytes(eintrag.bytes.map { Int64($0) }) }
         guard let cpu = eintrag.cpu else { return "–" }
         return "\(cpu.formatted(.number.precision(.fractionLength(cpu < 10 ? 1 : 0)))) %"
     }
 
-    /// Feste Höhe, damit unter dem Diagramm nichts springt, wenn die Liste kürzer wird.
     private var details: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let liste = verbraucher
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
                 Text(detailTitel).font(.subheadline.weight(.semibold))
                 Spacer()
                 Text(detailWert).font(.subheadline.monospacedDigit()).foregroundStyle(farbe)
             }
             .lineLimit(1)
-            if fenster?.minutes == 0 {
-                Text("Für diese Zeit gibt es noch keine Aufzeichnung.").font(.footnote).foregroundStyle(.secondary)
-            }
-            ForEach(verbraucher, id: \.name) { eintrag in
-                HStack(spacing: 8) {
-                    Text(eintrag.name).lineLimit(1)
-                    Spacer()
-                    Text(anteil(eintrag)).monospacedDigit().foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(0..<Self.plaetze, id: \.self) { stelle in
+                    if stelle < liste.count {
+                        HStack(spacing: 8) {
+                            AufgabenName(name: liste[stelle].name, detail: liste[stelle].detail)
+                            Spacer(minLength: 8)
+                            Text(anteil(liste[stelle])).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                        }
+                    } else {
+                        Text(verbatim: " ").accessibilityHidden(true)
+                    }
                 }
-                .font(.footnote)
+            }
+            .font(.footnote)
+            .overlay(alignment: .topLeading) {
+                if fenster?.minutes == 0 {
+                    Text("Für diese Zeit gibt es noch keine Aufzeichnung.").font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
-        .frame(height: 86, alignment: .top)
-        .animation(.snappy, value: verbraucher)
+        .animation(.snappy, value: liste)
     }
 }
 

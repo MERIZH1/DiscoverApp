@@ -268,12 +268,16 @@ struct DienstMenue: View {
 struct DienstDetail: View {
     @Environment(HubStore.self) private var hub
     @Environment(\.openURL) private var oeffnen
+    @Environment(\.dismiss) private var schliessen
     let dienstID: String
     var name: String?
     @State private var statistik: ContainerStatistik?
+    @State private var sichtbar = false
     @State private var frage: String?
 
     private var dienst: Container? { hub.dienst(id: dienstID, name: name) }
+    /// Entfernt und wieder zurück auf dieser Seite: Hier gibt es nichts mehr zu sehen.
+    private var erledigt: Bool { sichtbar && dienst == nil && name.map { hub.entfernteDienste.contains($0) } == true }
 
     var body: some View {
         Group {
@@ -286,6 +290,13 @@ struct DienstDetail: View {
                 LeerHinweis(titel: "Dienst nicht gefunden", symbol: "shippingbox")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .onAppear { sichtbar = true }
+        .onDisappear { sichtbar = false }
+        .onChange(of: erledigt) { _, neu in
+            guard neu else { return }
+            // Erst den Übergang zu Ende laufen lassen.
+            Task { try? await Task.sleep(for: .milliseconds(450)); schliessen() }
         }
         .hubGrund()
         .kleinerTitel()
@@ -302,11 +313,13 @@ struct DienstDetail: View {
                             Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
                     }
+                    .verblasstUnterDerLeiste()
                     HStack(spacing: 6) {
                         ZustandsPunkt(farbe: dienst.ungesund ? HubFarbe.rot : dienst.laeuft ? HubFarbe.gruen : Color.secondary)
                         Text(dienst.zustandText).font(.subheadline.weight(.semibold))
                         if let status = Format.dockerStatus(dienst.status) { Text("· \(status)").font(.subheadline).foregroundStyle(.secondary) }
                     }
+                    .verblasstUnterDerLeiste()
                     HStack(spacing: 10) {
                         if dienst.startAdresse() != nil {
                             Button { Task { await hub.oeffne(dienst, mit: oeffnen) } } label: {
@@ -324,6 +337,7 @@ struct DienstDetail: View {
                         .buttonStyle(.glass)
                     }
                     .controlSize(.large)
+                    .verblasstUnterDerLeiste()
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)

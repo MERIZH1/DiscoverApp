@@ -257,6 +257,8 @@ struct Messverlauf: Decodable {
         let cpuMax: Double?
         let memoryMax: Double?
         let temperatureMax: Double?
+        let power: Double?
+        let powerMax: Double?
 
         var zeit: Date { Date(timeIntervalSince1970: TimeInterval(ts)) }
     }
@@ -271,6 +273,8 @@ struct LastFenster: Decodable, Hashable {
     struct Verbraucher: Decodable, Hashable {
         let name: String
         let container: String?
+        /// Interner Name, wenn der verständliche davon abweicht.
+        let detail: String?
         let cpu: Double?
         let peak: Double?
         let bytes: Double?
@@ -282,6 +286,8 @@ struct LastFenster: Decodable, Hashable {
         let memoryMax: Double?
         let temperatureAvg: Double?
         let temperatureMax: Double?
+        let powerAvg: Double?
+        let powerMax: Double?
     }
     let minutes: Int?
     let cpu: [Verbraucher]?

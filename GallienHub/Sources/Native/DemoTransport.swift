@@ -58,13 +58,13 @@ struct DemoTransport: HubTransport {
         case "/api/metrics/history": return verlauf(abfrage["range"] ?? "24h", von: abfrage["from"].flatMap(Int.init), bis: abfrage["to"].flatMap(Int.init))
         case "/api/metrics/top":
             return ["minutes": 60,
-                    "cpu": [["name": "Jellyfin", "container": "jellyfin", "cpu": 18.4, "peak": 61.0],
-                            ["name": "Sonarr", "container": "sonarr", "cpu": 3.2, "peak": 9.5],
-                            ["name": "System", "cpu": 1.1, "peak": 2.0]],
+                    "cpu": [["name": "Jellyfin", "container": "jellyfin", "detail": "wandelt um", "cpu": 18.4, "peak": 61.0],
+                            ["name": "Musik-Aufgabe", "container": "probelauf-b", "detail": "probelauf-b", "cpu": 3.2, "peak": 9.5],
+                            ["name": "Schreibt auf die Platte", "detail": "kworker/u8:3-events_power_efficient", "cpu": 1.1, "peak": 2.0]],
                     "memory": [["name": "Jellyfin", "container": "jellyfin", "bytes": 2_150_000_000],
                                ["name": "Immich", "container": "immich", "bytes": 1_420_000_000],
                                ["name": "Authentik", "container": "authentik", "bytes": 910_000_000]],
-                    "summary": ["cpu_avg": 14.2, "cpu_max": 63.0, "memory_avg": 41.0, "memory_max": 44.0, "temperature_avg": 47.0, "temperature_max": 58.0]]
+                    "summary": ["cpu_avg": 14.2, "cpu_max": 63.0, "memory_avg": 41.0, "memory_max": 44.0, "temperature_avg": 47.0, "temperature_max": 58.0, "power_avg": 8.6, "power_max": 31.4]]
         case "/api/integrations/sabnzbd": return downloads()
         case "/api/pc":
             return ["configured": true, "available": true, "name": "Schreibtisch-PC", "mac": "02:00:00:00:00:07", "ip": "192.168.2.44", "online": false, "starting": false]
@@ -127,7 +127,11 @@ struct DemoTransport: HubTransport {
                 return ["date": datum.formatted(.iso8601.year().month().day()), "kwh": kwh, "eur": kwh * 0.341,
                         "normaal_kwh": kwh * 0.55, "dal_kwh": kwh * 0.45, "hours": 24]
             }
-            return ["tariff": ["mode": "dubbel", "enkel": 0.34242, "normaal": 0.33637, "dal": 0.34847, "dal_from": 23, "dal_to": 7,
+            let stunden: [[String: Any]] = (0..<24).map { i in
+                let kwh = 0.011 + Double((i * 5) % 7) * 0.0012
+                return ["ts": (jetzt / 3_600 - 23 + i) * 3_600, "kwh": kwh, "eur": kwh * 0.341, "dal": i % 24 < 8]
+            }
+            return ["hours": stunden, "tariff": ["mode": "dubbel", "enkel": 0.34242, "normaal": 0.33637, "dal": 0.34847, "dal_from": 23, "dal_to": 7,
                                "weekend_dal": true, "holiday_dal": true, "extra_watts": 8],
                     "now": ["cpu_watts": 3.4, "watts": 11.4], "avg_watts": 11.2,
                     "today": tage.last ?? [:], "yesterday": tage[12],
@@ -377,10 +381,12 @@ struct DemoTransport: HubTransport {
             let x = Double(i)
             let welle = sin(x / Double(anzahl) * .pi * 4)
             let spitze = i % 37 == 0 ? 22.0 : 0
+            let leistung: Double = 7 + 2.5 * welle + spitze / 2
             return ["ts": start + i * schritt,
                     "cpu": max(3, 13 + 7 * welle + spitze + Double((i * 7) % 5)),
                     "memory": 39 + 4 * sin(x / Double(anzahl) * .pi * 2),
-                    "temperature": 44 + 5 * welle + spitze / 4]
+                    "temperature": 44 + 5 * welle + spitze / 4,
+                    "power": leistung, "power_max": leistung + 2 + spitze / 2]
         }
         return ["points": punkte, "range": bereich, "bucket": schritt]
     }
@@ -617,9 +623,9 @@ struct DemoTransport: HubTransport {
         return [
             "available": true, "ts": jetzt, "power_watts": 6.4 + 2 * sin(jetzt / 7), "cpu_percent": 18.5,
             "history": verlauf,
-            "top": [["name": "Jellyfin", "container": "jellyfin", "process": "ffmpeg", "cpu": 11.8 + 3 * sin(jetzt / 5)],
-                    ["name": "Sonarr", "container": "sonarr", "process": "Sonarr", "cpu": 3.4],
-                    ["name": "Gallien Hub", "container": "gallien-hub", "process": "gunicorn", "cpu": 1.2]] as [[String: Any]],
+            "top": [["name": "Jellyfin", "container": "jellyfin", "detail": "wandelt um", "cpu": 11.8 + 3 * sin(jetzt / 5)],
+                    ["name": "Musik-Aufgabe", "container": "probelauf-b", "detail": "probelauf-b", "cpu": 3.4],
+                    ["name": "Schreibt auf die Platte", "detail": "kworker/u8:3-events_power_efficient", "cpu": 1.2]] as [[String: Any]],
         ]
     }
 

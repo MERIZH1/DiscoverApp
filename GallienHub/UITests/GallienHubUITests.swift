@@ -154,6 +154,47 @@ final class GallienHubUITests: XCTestCase {
     }
 
     @MainActor
+    func testDiagrammeLassenSichUmschalten() {
+        let app = starte("server")
+        let woche = app.buttons.matching(identifier: "7 Tage")
+        XCTAssertTrue(woche.firstMatch.waitForExistence(timeout: 15), "Zeitraum fehlt am Prozessor")
+        woche.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["Letzte 7 Tage"].waitForExistence(timeout: 5), "Prozessor schaltet nicht um")
+        // Der zweite Umschalter gehört zur Leistung, erkennbar an „Live“ daneben.
+        let live = app.buttons["Live"].firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 5), "Zeitraum fehlt an der Leistung")
+        let ecke = app.coordinate(withNormalizedOffset: .zero)
+        ecke.withOffset(CGVector(dx: app.frame.midX, dy: live.frame.minY - 40))
+            .press(forDuration: 0.1, thenDragTo: ecke.withOffset(CGVector(dx: app.frame.midX, dy: 220)))
+        let monat = app.buttons.matching(identifier: "30 Tage").allElementsBoundByIndex.last { $0.isHittable }
+        guard let monat else { return XCTFail("30 Tage fehlen an der Leistung") }
+        monat.tap()
+        XCTAssertTrue(app.staticTexts["Letzte 30 Tage"].waitForExistence(timeout: 5), "Leistung schaltet nicht um")
+        // Kurz stehen lassen, damit der Film den Verlauf zeigt.
+        sleep(2)
+        let bild = XCTAttachment(screenshot: app.screenshot())
+        bild.lifetime = .keepAlways
+        add(bild)
+        XCTAssertTrue(live.isHittable, "Zurück zu Live fehlt")
+        live.tap()
+        XCTAssertTrue(app.staticTexts["Gerade am meisten beschäftigt"].waitForExistence(timeout: 5), "Live kommt nicht zurück")
+    }
+
+    @MainActor
+    func testStromZeigtStundenUndTage() {
+        let app = starte(seite: "strom")
+        let tag = app.buttons["24 Std."].firstMatch
+        XCTAssertTrue(tag.waitForExistence(timeout: 15), "Zeitraum fehlt beim Strom")
+        tag.tap()
+        XCTAssertTrue(app.staticTexts["Letzte 24 Std."].waitForExistence(timeout: 5), "Strom schaltet nicht auf Stunden um")
+        sleep(2)
+        app.buttons["7 Tage"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Letzte 7 Tage"].waitForExistence(timeout: 5), "Strom schaltet nicht auf Tage um")
+        sleep(2)
+        app.buttons["30 Tage"].firstMatch.tap()
+    }
+
+    @MainActor
     func testStatuskarteReagiert() {
         let app = starte()
         let karte = app.buttons["statuskarte"]

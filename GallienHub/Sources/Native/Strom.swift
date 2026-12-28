@@ -42,6 +42,12 @@ struct StromStand: Decodable {
         let eur: Double?
         let forecastEur: Double?
     }
+    struct Stunde: Decodable, Hashable {
+        let ts: Int
+        let kwh: Double
+        let eur: Double
+        let dal: Bool?
+    }
     let tariff: Tarif
     let now: Jetzt?
     let avgWatts: Double?
@@ -50,7 +56,19 @@ struct StromStand: Decodable {
     let month: Monat?
     let yearForecastEur: Double?
     let days: [Tag]?
+    /// Die letzten 24 Stunden einzeln.
+    let hours: [Stunde]?
     let recordedSince: String?
+}
+
+/// Ein Balken im Diagramm: eine Stunde oder ein Tag.
+private struct Balken: Hashable, Identifiable {
+    let datum: Date
+    let kwh: Double
+    let eur: Double
+    let normaalKwh: Double
+    let dalKwh: Double
+    var id: Date { datum }
 }
 
 struct StromAnsicht: View {
@@ -58,7 +76,8 @@ struct StromAnsicht: View {
     @State private var stand: StromStand?
     @State private var fehler: String?
     @State private var tarif: StromStand.Tarif?
-    @State private var tag: Date?
+    @State private var auswahl: Date?
+    @AppStorage("gallienHub.zeitraum.strom") private var zeitraum = Zeitraum.monat
 
     var body: some View {
         List {
@@ -106,15 +125,41 @@ struct StromAnsicht: View {
         .glasZeile()
     }
 
-    private func verlauf(_ stand: StromStand) -> some View {
+    /// Stunden für „24 Std.“, sonst Tage.
+    private var einheit: Calendar.Component { zeitraum == .tag ? .hour : .day }
+
+    private func balken(_ stand: StromStand) -> [Balken] {
+        if zeitraum == .tag {
+            return (stand.hours ?? []).map {
+                Balken(datum: Date(timeIntervalSince1970: TimeInterval($0.ts)), kwh: $0.kwh, eur: $0.eur,
+                       normaalKwh: $0.dal == true ? 0 : $0.kwh, dalKwh: $0.dal == true ? $0.kwh : 0)
+            }
+        }
         let tage = stand.days ?? []
-        let gewaehlt = tag.flatMap { t in tage.first { Calendar.current.isDate($0.datum, inSameDayAs: t) } }
+        return (zeitraum == .woche ? tage.suffix(7) : tage[...]).map {
+            Balken(datum: $0.datum, kwh: $0.kwh, eur: $0.eur, normaalKwh: $0.normaalKwh ?? 0, dalKwh: $0.dalKwh ?? 0)
+        }
+    }
+
+    private func beschriftung(_ balken: Balken) -> String {
+        zeitraum == .tag
+            ? balken.datum.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+            : balken.datum.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
+    private func verlauf(_ stand: StromStand) -> some View {
+        let tage = balken(stand)
+        let gewaehlt = auswahl.flatMap { zeit in tage.first { Calendar.current.isDate($0.datum, equalTo: zeit, toGranularity: einheit) } }
+        let kwh = gewaehlt?.kwh ?? tage.reduce(0) { $0 + $1.kwh }
+        let eur = gewaehlt?.eur ?? tage.reduce(0) { $0 + $1.eur }
         return Section {
+            ZeitraumWahl(zeitraum: $zeitraum)
+                .onChange(of: zeitraum) { _, _ in auswahl = nil }
             HStack(alignment: .firstTextBaseline) {
-                Text(gewaehlt.map { $0.datum.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) } ?? "Letzte 30 Tage")
+                Text(gewaehlt.map { beschriftung($0) } ?? "Letzte \(zeitraum.titel)")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(gewaehlt.map { "\(Self.kwh($0.kwh)) · \(Self.euro($0.eur))" } ?? Self.euro(tage.reduce(0) { $0 + $1.eur }))
+                Text("\(Self.kwh(kwh)) · \(Self.geld(eur))")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(HubFarbe.bernstein)
             }
@@ -122,13 +167,13 @@ struct StromAnsicht: View {
                 Text("Noch keine Messwerte.").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 150)
             } else {
                 Chart(tage) { eintrag in
-                    BarMark(x: .value("Tag", eintrag.datum, unit: .day), y: .value("Euro", eintrag.eur))
+                    BarMark(x: .value("Zeit", eintrag.datum, unit: einheit), y: .value("Euro", eintrag.eur))
                         .foregroundStyle(gewaehlt == nil || gewaehlt == eintrag ? HubFarbe.bernstein : HubFarbe.bernstein.opacity(0.35))
                         .cornerRadius(3)
                 }
-                .chartXSelection(value: Binding(get: { tag }, set: { neu in
+                .chartXSelection(value: Binding(get: { auswahl }, set: { neu in
                     guard let neu else { return }
-                    tag = tag.map { Calendar.current.isDate($0, inSameDayAs: neu) } == true ? nil : neu
+                    auswahl = auswahl.map { Calendar.current.isDate($0, equalTo: neu, toGranularity: einheit) } == true ? nil : neu
                 }))
                 .chartGesture { proxy in
                     SpatialTapGesture().onEnded { proxy.selectXValue(at: $0.location.x) }
@@ -137,20 +182,27 @@ struct StromAnsicht: View {
                     AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { wert in
                         AxisGridLine().foregroundStyle(.white.opacity(0.08))
                         AxisValueLabel {
-                            if let zahl = wert.as(Double.self) { Text(zahl.formatted(.currency(code: "EUR").precision(.fractionLength(2)))) }
+                            if let zahl = wert.as(Double.self) { Text(zeitraum == .tag ? Self.cent(zahl) : Self.euro(zahl)) }
                         }
                     }
                 }
                 .chartXAxis {
-                    AxisMarks(values: .stride(by: .day, count: max(1, tage.count / 5))) { _ in
-                        AxisValueLabel(format: .dateTime.day().month(.twoDigits))
+                    switch zeitraum {
+                    case .tag:
+                        AxisMarks(values: .stride(by: .hour, count: 6)) { _ in AxisValueLabel(format: .dateTime.hour().minute()) }
+                    case .woche:
+                        AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true) }
+                    default:
+                        AxisMarks(values: .stride(by: .day, count: max(1, tage.count / 5))) { _ in
+                            AxisValueLabel(format: .dateTime.day().month(.twoDigits))
+                        }
                     }
                 }
                 .frame(height: 160)
             }
             if stand.tariff.mode == "dubbel", !tage.isEmpty {
                 let gezeigt = gewaehlt.map { [$0] } ?? tage
-                Text("Normaal \(Self.kwh(gezeigt.reduce(0) { $0 + ($1.normaalKwh ?? 0) })) · Dal \(Self.kwh(gezeigt.reduce(0) { $0 + ($1.dalKwh ?? 0) }))")
+                Text("Normaal \(Self.kwh(gezeigt.reduce(0) { $0 + $1.normaalKwh })) · Dal \(Self.kwh(gezeigt.reduce(0) { $0 + $1.dalKwh }))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -230,6 +282,13 @@ struct StromAnsicht: View {
     static func euro(_ wert: Double?) -> String {
         guard let wert else { return "–" }
         return wert.formatted(.currency(code: "EUR").precision(.fractionLength(2)))
+    }
+
+    /// Unter zehn Cent sagt „0,01 €“ nichts mehr aus.
+    static func geld(_ wert: Double) -> String { wert < 0.1 ? cent(wert) : euro(wert) }
+
+    static func cent(_ wert: Double) -> String {
+        "\((wert * 100).formatted(.number.precision(.fractionLength(0...1)))) ct"
     }
 
     static func watt(_ wert: Double?) -> String {

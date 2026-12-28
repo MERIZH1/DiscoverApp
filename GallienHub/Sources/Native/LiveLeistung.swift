@@ -14,9 +14,9 @@ struct LiveMessung: Decodable {
     struct Verbraucher: Decodable, Identifiable {
         let name: String?
         let container: String?
-        let process: String?
+        let detail: String?
         let cpu: Double?
-        var id: String { "\(container ?? "host")/\(process ?? name ?? "")" }
+        var id: String { "\(container ?? "host")/\(name ?? "")" }
     }
 
     let available: Bool?
@@ -27,10 +27,13 @@ struct LiveMessung: Decodable {
     let top: [Verbraucher]?
 }
 
-/// Leistung live: Wert mit fließendem Übergang, Kurve, und wer gerade rechnet.
+/// Leistung: Wert mit fließendem Übergang, Kurve live oder über Tage, und wer rechnet.
 struct LiveLeistung: View {
     @Environment(HubStore.self) private var hub
     @State private var messung: LiveMessung?
+    @State private var beschaeftigt: [LiveMessung.Verbraucher] = []
+    @State private var gezoomt = false
+    @AppStorage("gallienHub.zeitraum.leistung") private var zeitraum = Zeitraum.live
 
     private var punkte: [LiveMessung.Punkt] { (messung?.history ?? []).filter { $0.w != nil } }
     private var watt: Double? { messung?.powerWatts ?? hub.messwerte?.powerWatts }
@@ -58,6 +61,34 @@ struct LiveLeistung: View {
             }
             .animation(.smooth(duration: 0.6), value: watt)
 
+            HStack {
+                ZeitraumWahl(zeitraum: $zeitraum, mitLive: true)
+                if gezoomt { ZoomZurueck(gezoomt: $gezoomt) }
+            }
+
+            if zeitraum == .live {
+                live
+            } else {
+                VerlaufDiagramm(groesse: .leistung, zeitraum: zeitraum, gezoomt: $gezoomt)
+            }
+        }
+        .onChange(of: zeitraum) { _, _ in gezoomt = false }
+        .task {
+            var runde = 0
+            while !Task.isCancelled {
+                if let neu: LiveMessung = try? await hub.laden("/api/metrics/live"), neu.available != false {
+                    messung = neu
+                    // Die Namen wechseln langsamer als die Kurve, sonst kann man sie nicht lesen.
+                    if runde % 3 == 0 || beschaeftigt.isEmpty { beschaeftigt = neu.top ?? [] }
+                    runde += 1
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private var live: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Chart(punkte) { punkt in
                 if let w = punkt.w {
                     AreaMark(x: .value("Zeit", punkt.zeit), y: .value("Watt", w))
@@ -94,14 +125,14 @@ struct LiveLeistung: View {
             Text("Gerade am meisten beschäftigt")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            let top = Array((messung?.top ?? []).prefix(Self.plaetze))
+            let top = Array(beschaeftigt.prefix(Self.plaetze))
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(0..<Self.plaetze, id: \.self) { stelle in
                     if stelle < top.count {
                         VerbraucherZeile(eintrag: top[stelle])
                     } else {
                         // Unsichtbarer Platzhalter mit derselben Höhe wie eine echte Zeile.
-                        VerbraucherZeile(eintrag: .init(name: " ", container: nil, process: nil, cpu: 0)).hidden()
+                        VerbraucherZeile(eintrag: .init(name: " ", container: nil, detail: nil, cpu: 0)).hidden()
                     }
                 }
             }
@@ -111,14 +142,6 @@ struct LiveLeistung: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                if let neu: LiveMessung = try? await hub.laden("/api/metrics/live"), neu.available != false {
-                    messung = neu
-                }
-                try? await Task.sleep(for: .seconds(1))
             }
         }
     }
@@ -134,19 +157,13 @@ private struct VerbraucherZeile: View {
                 Image(systemName: eintrag.container == nil ? "server.rack" : "shippingbox.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(eintrag.name ?? "Unbekannt")
+                AufgabenName(name: eintrag.name ?? "Unbekannt", detail: eintrag.detail)
                     .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                if let prozess = eintrag.process, prozess.lowercased() != (eintrag.name ?? "").lowercased() {
-                    Text(prozess)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
+                Spacer(minLength: 8)
                 Text("\(anteil, format: .number.precision(.fractionLength(anteil < 10 ? 1 : 0))) %")
                     .font(.subheadline.monospacedDigit())
                     .contentTransition(.numericText(value: anteil))
+                    .fixedSize()
             }
             ProgressView(value: min(max(anteil / 100, 0), 1))
                 .tint(HubFarbe.last(anteil))
